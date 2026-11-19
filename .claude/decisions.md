@@ -30,3 +30,4 @@
 - 2026-11-19 : tags de version : le pipeline de publication refuse un tag absent, mal nommé ou hors de main.
 - 2026-11-19 : version : publication 1.3.1 (correctif) de l'état actuel de develop, promue vers main, tag v1.3.1, release GitHub.
 - 2026-11-19 : publication : 1.3.1 publiée (main 6d1f5f4, tag v1.3.1, release GitHub, listée sur NuGet).
+- 2026-11-19 : suites de l'audit Fable : ne pas relancer l'agent Fable ni son audit ; corriger les constats qui ne demandent pas de décision, remonter les autres au propriétaire.
