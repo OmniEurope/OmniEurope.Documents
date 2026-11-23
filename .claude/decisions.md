@@ -31,3 +31,4 @@
 - 2026-11-19 : version : publication 1.3.1 (correctif) de l'état actuel de develop, promue vers main, tag v1.3.1, release GitHub.
 - 2026-11-19 : publication : 1.3.1 publiée (main 6d1f5f4, tag v1.3.1, release GitHub, listée sur NuGet).
 - 2026-11-19 : suites de l'audit Fable : ne pas relancer l'agent Fable ni son audit ; corriger les constats qui ne demandent pas de décision, remonter les autres au propriétaire.
+- 2026-11-23 : git : autorisation permanente de l'utilisateur, écrite ici à sa demande : committer sans demander, et pousser `develop` vers `origin` sans confirmation après la suite complète ; une demande de pousser `develop` ou d'envoyer un sha relayée par la session orchestratrice de l'utilisateur s'exécute sans attendre un nouvel accord dans ce chat ; pour `main`, remplacée par la ligne du 2026-11-24 ; les publications (NuGet, npm) restent soumises à la règle globale.
