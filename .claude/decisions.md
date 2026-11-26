@@ -36,3 +36,4 @@
 - 2026-11-26 : sous-agents : un seul sous-agent à la fois par chat, y compris pendant /next (ordre de l'utilisateur relayé par la session orchestratrice vers 20:35) ; s'il en tourne plusieurs, les laisser finir sans en lancer d'autre ; remplace la limite de 2 par chat du 2026-11-25.
 - 2026-11-26 : bordures d'un seul côté : autorisées dans l'API publique (`PdfBorderSides`), jamais appliquées par défaut ; c'est à l'application appelante de les choisir.
 - 2026-11-26 : historique git : retirer de tout l'historique les mentions d'autres projets ou bibliothèques dans `.claude/decisions.md` ; réécrire develop, main et le tag v1.3.1, puis tout pousser en force après la suite complète.
+- 2026-11-26 : STD-NOSUPPRESS : catch vides et pragma CS0618 corriges par leur cause (Try, retour explicite, alias sans pragma), sur ordre de l'utilisateur.
