@@ -169,7 +169,21 @@ public sealed class PdfEncryptionTests
     [InlineData("a\uFDD0")]
     [InlineData("a\uD800")]
     [InlineData("\u05D0a\u05D1")]
-    public void SaslPrep_refuses_prohibited_characters_and_broken_bidirectional_text(string input) => Assert.Throws<ArgumentException>(() => SaslPrep.Prepare(input));
+    public void SaslPrep_refuses_prohibited_characters_and_broken_bidirectional_text(string input)
+    {
+        Assert.Throws<ArgumentException>(() => SaslPrep.Prepare(input));
+        Assert.False(SaslPrep.TryPasswordBytes(input, out var bytes));
+        Assert.Null(bytes);
+    }
+
+    [Theory]
+    [InlineData("pass word")]
+    [InlineData("Ⅸ")]
+    public void SaslPrep_try_gives_the_bytes_the_throwing_form_gives(string input)
+    {
+        Assert.True(SaslPrep.TryPasswordBytes(input, out var bytes));
+        Assert.Equal(SaslPrep.PasswordBytes(input), bytes);
+    }
 
     [Fact]
     public void Passwords_are_prepared_and_cut_to_127_bytes()

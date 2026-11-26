@@ -173,15 +173,14 @@ public sealed class PdfWriterTests
         {
             var start = match.Index + match.Length;
             var end = text.IndexOf("\nendstream", start, StringComparison.Ordinal);
-            try
+
+            // Only the streams whose dictionary names the Flate filter hold zlib data.
+            var dictionary = text[Math.Max(0, text.LastIndexOf(" obj", match.Index, StringComparison.Ordinal))..match.Index];
+            if (dictionary.Contains("/FlateDecode", StringComparison.Ordinal))
             {
                 using var zlib = new ZLibStream(new MemoryStream(pdf, start, end - start), CompressionMode.Decompress);
                 using var reader = new StreamReader(zlib, Encoding.Latin1);
                 result.Add(reader.ReadToEnd());
-            }
-            catch (InvalidDataException)
-            {
-                // Not every stream is Flate data.
             }
         }
 

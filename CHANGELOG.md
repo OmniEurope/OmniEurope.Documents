@@ -4,6 +4,11 @@ Notable changes to this project are documented here, following the Keep a Change
 
 ## [Unreleased]
 
+### Changed
+
+- `WordHtmlImage.ContentType` can be set in a `with` expression; the obsolete `MediaType` reads and sets the same
+  value.
+
 ### Fixed
 
 - Excel to CSV: a number whose format displays something other than a number after its sign

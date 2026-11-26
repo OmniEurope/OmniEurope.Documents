@@ -119,16 +119,29 @@ internal sealed class TextExtractor
 
         try
         {
-            var matrix = Matrix.FromArray(_store.Get<PdfArray>(form, "Matrix")).Multiply(inherited.Ctm);
-            Run(_store.DecodeBytes(form), _store.Get<PdfDictionary>(form, "Resources") ?? resources, matrix, depth + 1, inherited);
-        }
-        catch (Exception exception) when (exception is InvalidDataException or NotSupportedException)
-        {
-            // An undecodable form is skipped.
+            if (Content(form) is { } content)
+            {
+                var matrix = Matrix.FromArray(_store.Get<PdfArray>(form, "Matrix")).Multiply(inherited.Ctm);
+                Run(content, _store.Get<PdfDictionary>(form, "Resources") ?? resources, matrix, depth + 1, inherited);
+            }
         }
         finally
         {
             _activeForms.Remove(form);
+        }
+    }
+
+    // The content of a form, null when it cannot be decoded (damaged data, a filter the reader does not support):
+    // such a form draws no letters.
+    private byte[]? Content(PdfStream form)
+    {
+        try
+        {
+            return _store.DecodeBytes(form);
+        }
+        catch (Exception exception) when (exception is InvalidDataException or NotSupportedException)
+        {
+            return null;
         }
     }
 

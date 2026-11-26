@@ -80,6 +80,29 @@ internal sealed class Jbig2HuffmanTable
         throw new InvalidDataException("A JBIG2 Huffman code matches no table line.");
     }
 
+    /// <summary>
+    /// Reads the value that closes the data (an out-of-band value) when the data holds it: data that ends first, or
+    /// last bits that match no line, leave the reader where they stop.
+    /// </summary>
+    public void SkipLast(Jbig2BitReader reader)
+    {
+        long code = 0;
+        for (var length = 1; length <= _longest && reader.TryReadBit(out var bit); length++)
+        {
+            code = (code << 1) | (uint)bit;
+            if (_codes.TryGetValue(((long)length << 32) | code, out var line))
+            {
+                reader.SkipBits(line.Kind switch
+                {
+                    Jbig2LineKind.OutOfBand => 0,
+                    Jbig2LineKind.Lower or Jbig2LineKind.Upper => 32,
+                    _ => line.RangeLength,
+                });
+                return;
+            }
+        }
+    }
+
     /// <summary>Decodes a value that may not be out of band.</summary>
     public int DecodeValue(Jbig2BitReader reader) =>
         (int)(Decode(reader) ?? throw new InvalidDataException("A JBIG2 Huffman value is out of band where a number is required."));

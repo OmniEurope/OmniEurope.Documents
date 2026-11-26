@@ -136,6 +136,7 @@ public sealed class Jpeg2000StructureTests
     {
         var data = Jpeg2000Conformance.Data(Jpeg2000Conformance.Sample("rgba-u8-cbstyle-05-bypass-termall.jp2"));
         var decoded = 0;
+        var damaged = 0;
 
         for (var cut = data.Length / 10; cut < data.Length; cut += data.Length / 10)
         {
@@ -148,10 +149,11 @@ public sealed class Jpeg2000StructureTests
             catch (InvalidDataException)
             {
                 // A cut inside the headers.
+                damaged++;
             }
         }
 
-        Assert.True(decoded >= 8, $"only {decoded} cuts decoded");
+        Assert.True(decoded >= 8, $"only {decoded} cuts decoded, {damaged} reported damaged");
     }
 
     [Fact]

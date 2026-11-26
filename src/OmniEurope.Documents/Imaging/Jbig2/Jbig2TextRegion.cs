@@ -238,17 +238,7 @@ internal sealed class Jbig2HuffmanTextValues(
     public int? NextS() => (int?)tables.Ds.Decode(reader);
 
     // At the end of a region the data may stop before it, which loses nothing.
-    public void EndStrip()
-    {
-        try
-        {
-            tables.Ds.Decode(reader);
-        }
-        catch (InvalidDataException)
-        {
-            // Nothing follows the last instance.
-        }
-    }
+    public void EndStrip() => tables.Ds.SkipLast(reader);
 
     public int StripT(int logStrips) => (int)reader.ReadBits(logStrips);
 

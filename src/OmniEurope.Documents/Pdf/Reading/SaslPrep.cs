@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: EUPL-1.2
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
 
@@ -48,7 +49,22 @@ internal static class SaslPrep
 
     /// <summary>The prepared string.</summary>
     /// <exception cref="ArgumentException">The string holds a prohibited character or breaks the bidirectional rule.</exception>
-    public static string Prepare(string text)
+    public static string Prepare(string text) =>
+        Refusal(text, out var prepared) is { } refusal ? throw new ArgumentException(refusal) : prepared;
+
+    /// <summary>The bytes ISO 32000-2 hashes: the prepared password in UTF-8, cut to its first 127 bytes.</summary>
+    /// <exception cref="ArgumentException">The password holds a prohibited character or breaks the bidirectional rule.</exception>
+    public static byte[] PasswordBytes(string password) => Truncated(Encoding.UTF8.GetBytes(Prepare(password)));
+
+    /// <summary>The bytes of <see cref="PasswordBytes"/>, or false when SASLprep refuses the password.</summary>
+    public static bool TryPasswordBytes(string password, [NotNullWhen(true)] out byte[]? bytes)
+    {
+        bytes = Refusal(password, out var prepared) is null ? Truncated(Encoding.UTF8.GetBytes(prepared)) : null;
+        return bytes is not null;
+    }
+
+    // Why SASLprep refuses the text, or null with the prepared text.
+    private static string? Refusal(string text, out string prepared)
     {
         var mapped = new StringBuilder(text.Length);
         foreach (var rune in Runes(text))
@@ -59,30 +75,22 @@ internal static class SaslPrep
             }
         }
 
-        var normalized = mapped.ToString().Normalize(NormalizationForm.FormKC);
-        var runes = Runes(normalized).ToList();
+        prepared = mapped.ToString().Normalize(NormalizationForm.FormKC);
+        var runes = Runes(prepared).ToList();
         foreach (var rune in runes)
         {
             if (In(rune, NonAsciiSpaces) || In(rune, Prohibited) || IsNonCharacter(rune))
             {
-                throw new ArgumentException($"The password holds the prohibited character U+{rune:X4}.");
+                return $"The password holds the prohibited character U+{rune:X4}.";
             }
         }
 
-        if (runes.Exists(r => In(r, RandALCat)) && (runes.Exists(IsLeftToRight) || !In(runes[0], RandALCat) || !In(runes[^1], RandALCat)))
-        {
-            throw new ArgumentException("The password mixes right-to-left and left-to-right text, or does not start and end with right-to-left text.");
-        }
-
-        return normalized;
+        return runes.Exists(r => In(r, RandALCat)) && (runes.Exists(IsLeftToRight) || !In(runes[0], RandALCat) || !In(runes[^1], RandALCat))
+            ? "The password mixes right-to-left and left-to-right text, or does not start and end with right-to-left text."
+            : null;
     }
 
-    /// <summary>The bytes ISO 32000-2 hashes: the prepared password in UTF-8, cut to its first 127 bytes.</summary>
-    public static byte[] PasswordBytes(string password)
-    {
-        var bytes = Encoding.UTF8.GetBytes(Prepare(password));
-        return bytes.Length > 127 ? bytes[..127] : bytes;
-    }
+    private static byte[] Truncated(byte[] bytes) => bytes.Length > 127 ? bytes[..127] : bytes;
 
     // Lone surrogates come out as their own code points, so the prohibition of table C.5 sees them.
     private static IEnumerable<int> Runes(string text)

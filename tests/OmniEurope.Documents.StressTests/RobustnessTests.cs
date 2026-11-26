@@ -143,14 +143,9 @@ public sealed class RobustnessTests
             _ = HtmlParser.ParseDocument(text).Body.TextContent;
             _ = new HtmlSanitizer().Sanitize(text);
             _ = HtmlToWord.Convert(text).Text;
-            try
-            {
-                _ = CsvReader.ReadAll(text);
-            }
-            catch (CsvFormatException)
-            {
-                // A documented refusal of malformed quoting.
-            }
+            // Malformed quoting may only be refused with the documented exception.
+            var refusal = Record.Exception(() => CsvReader.ReadAll(text));
+            Assert.True(refusal is null or CsvFormatException, refusal?.ToString());
         });
     }
 
@@ -168,6 +163,7 @@ public sealed class RobustnessTests
         var failures = new List<string>();
         var index = 0;
         var successes = 0;
+        var refusals = 0;
         foreach (var input in inputs)
         {
             var i = index++;
@@ -182,7 +178,7 @@ public sealed class RobustnessTests
             }
             catch (Exception exception) when (exception is InvalidDataException or DocumentFormatException or NotSupportedException or PdfPasswordException)
             {
-                // A documented refusal.
+                refusals++;
             }
             catch (Exception exception)
             {
@@ -194,6 +190,6 @@ public sealed class RobustnessTests
         // One line per failing place in the code, with how many inputs reached it.
         var places = failures.GroupBy(f => f[..f.LastIndexOf(" (first", StringComparison.Ordinal)]).Select(g => $"{g.Count()} x {g.First()}");
         Assert.True(failures.Count == 0, $"{failures.Count} of {index} inputs failed:\n" + string.Join("\n", places));
-        Assert.True(successes > 0, $"None of the {index} inputs was read successfully: the reader refuses everything.");
+        Assert.True(successes > 0, $"None of the {index} inputs was read successfully ({refusals} refused): the reader refuses everything.");
     }
 }

@@ -221,17 +221,9 @@ internal sealed class PdfSecurity
     {
         var plain = Encoding.UTF8.GetBytes(password);
         plain = plain.Length > 127 ? plain[..127] : plain;
-        byte[]? prepared = null;
-        try
-        {
-            prepared = SaslPrep.PasswordBytes(password);
-        }
-        catch (ArgumentException)
-        {
-            // Refused by SASLprep: only the plain bytes can match.
-        }
 
-        if (prepared is not null)
+        // A password SASLprep refuses can only match by its plain bytes.
+        if (SaslPrep.TryPasswordBytes(password, out var prepared))
         {
             yield return prepared;
         }

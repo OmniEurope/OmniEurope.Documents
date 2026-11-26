@@ -126,6 +126,7 @@ public sealed class WordToHtmlCspTests
             images.Select(i => i.GetAttribute("src")));
         Assert.Equal(["image1.png", "image2.jpg", "image3.png"], result.Images.Select(i => i.Name));
         Assert.Equal(["image/png", "image/jpeg", "image/png"], result.Images.Select(i => i.ContentType));
+        Assert.Equal("image/gif", (result.Images[0] with { ContentType = "image/gif" }).ContentType);
         Assert.Equal(png, result.Images[0].Data);
         Assert.NotSame(png, result.Images[0].Data);
         Assert.Equal(jpeg, result.Images[1].Data);

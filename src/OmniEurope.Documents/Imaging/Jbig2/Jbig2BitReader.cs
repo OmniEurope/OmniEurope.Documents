@@ -25,6 +25,22 @@ internal sealed class Jbig2BitReader(byte[] data, int start, int end)
         return value;
     }
 
+    /// <summary>Reads the next bit, or false at the end of the range.</summary>
+    public bool TryReadBit(out int bit)
+    {
+        bit = _bit < (long)end * 8 ? (data[_bit >> 3] >> (7 - (int)(_bit & 7))) & 1 : -1;
+        if (bit < 0)
+        {
+            return false;
+        }
+
+        _bit++;
+        return true;
+    }
+
+    /// <summary>Moves past up to <paramref name="count"/> bits, stopping at the end of the range.</summary>
+    public void SkipBits(int count) => _bit = Math.Min(_bit + count, (long)end * 8);
+
     /// <summary>Reads <paramref name="count"/> bits (up to 32) as an unsigned number.</summary>
     public long ReadBits(int count)
     {

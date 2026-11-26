@@ -42,9 +42,15 @@ internal static class PdfXref
         }
         catch (Exception exception) when (exception is InvalidDataException or InvalidCastException or IndexOutOfRangeException or ArgumentException or NotSupportedException)
         {
-            // Fall through to the repair scan.
+            // A damaged table is rebuilt by scanning the objects.
+            return Repaired(data);
         }
 
+        return Repaired(data);
+    }
+
+    private static (Dictionary<int, XrefEntry> Entries, PdfDictionary Trailer, bool Repaired, long StartXref, bool StreamXref) Repaired(byte[] data)
+    {
         var (scanned, scannedTrailer) = Scan(data);
         return (scanned, scannedTrailer, true, 0, false);
     }
