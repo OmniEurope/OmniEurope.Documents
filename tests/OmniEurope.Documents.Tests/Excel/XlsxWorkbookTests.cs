@@ -198,6 +198,36 @@ public sealed class XlsxWorkbookTests
     }
 
     [Fact]
+    public void Csv_export_neutralises_a_number_whose_format_displays_a_formula()
+    {
+        var workbook = new XlsxWorkbook();
+        var sheet = workbook.AddWorksheet("Export");
+        sheet.Cell("A1").Value = 1;
+        sheet.Cell("A1").Style = XlsxStyle.Default with { NumberFormat = "\"-2+3+cmd|' /C calc'!A0\"" };
+        sheet.Cell("B1").Value = -1234.5;
+        sheet.Cell("B1").Style = XlsxStyle.Default with { NumberFormat = "#,##0.00 \"€\"" };
+        sheet.Cell("C1").Value = -0.25;
+        sheet.Cell("C1").Style = XlsxStyle.Default with { NumberFormat = "0%" };
+        sheet.Cell("D1").Value = -123456;
+        sheet.Cell("D1").Style = XlsxStyle.Default with { NumberFormat = "0.00E+00" };
+        sheet.Cell("E1").Value = -5;
+        sheet.Cell("E1").Style = XlsxStyle.Default with { NumberFormat = "0 \"kg\"" };
+        sheet.Cell("F1").Value = -5;
+        sheet.Cell("F1").Style = XlsxStyle.Default with { NumberFormat = "0\" kg+cmd|x\"" };
+        var french = System.Globalization.CultureInfo.GetCultureInfo("fr-FR");
+
+        var options = new CsvWriterOptions { Delimiter = ';', NeutralizeFormulas = true };
+        var fields = XlsxCsvConverter.ToCsv(sheet, options, french).TrimEnd('\r', '\n').Split(';');
+
+        Assert.Equal("'-2+3+cmd|' /C calc'!A0", fields[0]);
+        Assert.StartsWith("-1", fields[1], StringComparison.Ordinal);
+        Assert.StartsWith("-25", fields[2], StringComparison.Ordinal);
+        Assert.StartsWith("-1", fields[3], StringComparison.Ordinal);
+        Assert.Equal("-5 kg", fields[4]);
+        Assert.Equal("'-5 kg+cmd|x", fields[5]);
+    }
+
+    [Fact]
     public void A_sparse_giant_sheet_is_refused_before_any_csv_is_written()
     {
         var workbook = new XlsxWorkbook();

@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: EUPL-1.2
-// The overloads without a token are the baseline these tests compare against, so they are called on purpose.
-#pragma warning disable xUnit1051
 using System.Text;
 using OmniEurope.Documents.Fonts;
 using OmniEurope.Documents.Pdf;
@@ -14,6 +12,10 @@ namespace OmniEurope.Documents.Tests.Pdf;
 public sealed class PdfRendererCancellationTests
 {
     private static readonly PdfRenderOptions Options = new() { Dpi = 72 };
+
+    // The overloads without a token are the baseline, reached through delegates so each call still names its token.
+    private static readonly Func<PdfPage, PdfRenderOptions?, PdfPageRendering> RenderPlain = PdfRenderer.Render;
+    private static readonly Func<PdfDocument, int, PdfRenderOptions?, byte[]> RenderToPngPlain = PdfRenderer.RenderToPng;
 
     private static CancellationToken Cancelled()
     {
@@ -37,11 +39,11 @@ public sealed class PdfRendererCancellationTests
         var document = PdfDocument.Open(RawPdf.Page("1 0 0 rg 20 20 60 60 re f 0 0 1 RG 4 w 20 100 m 180 100 l S"));
         using var source = new CancellationTokenSource();
 
-        var without = PdfRenderer.Render(document.GetPage(1), Options);
+        var without = RenderPlain(document.GetPage(1), Options);
         var with = PdfRenderer.Render(document.GetPage(1), Options, source.Token);
 
         Assert.Equal(without.ToPng(), with.ToPng());
-        Assert.Equal(PdfRenderer.RenderToPng(document, 1, Options), PdfRenderer.RenderToPng(document, 1, Options, source.Token));
+        Assert.Equal(RenderToPngPlain(document, 1, Options), PdfRenderer.RenderToPng(document, 1, Options, source.Token));
     }
 
     [Fact]

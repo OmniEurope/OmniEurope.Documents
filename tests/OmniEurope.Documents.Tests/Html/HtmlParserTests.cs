@@ -47,6 +47,8 @@ public sealed class HtmlParserTests
     [InlineData("&notin; &notit;", "∉ ¬it;")]
     [InlineData("&unknown &amp;", "&unknown &")]
     [InlineData("&# &#x; & ;", "&# &#x; & ;")]
+    [InlineData("&centerdot; &parallel; &timesb;", "&centerdot; &parallel; &timesb;")]
+    [InlineData("&#x110000 &#xD800; &#0; &#99999999999;x", "� � � �x")]
     public void Text_reads_character_references_with_or_without_their_semicolon(string html, string expected)
     {
         Assert.Equal(expected, HtmlParser.ParseFragment($"<p>{html}</p>").TextContent);

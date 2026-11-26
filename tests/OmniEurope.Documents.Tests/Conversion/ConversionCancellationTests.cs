@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
-// The overloads without a token are the baseline these tests compare against, so they are called on purpose.
-#pragma warning disable xUnit1051
 using OmniEurope.Documents.Conversion;
 using OmniEurope.Documents.Conversion.WordLayout;
+using OmniEurope.Documents.Excel;
 using OmniEurope.Documents.Markdown;
 using OmniEurope.Documents.Pdf.Writing;
 using OmniEurope.Documents.Word;
@@ -15,6 +14,14 @@ public sealed class ConversionCancellationTests
 {
     private const string Html = "<h1>Titre</h1><p>Un paragraphe <b>gras</b>.</p><table><tr><td>A</td><td>B</td></tr></table>";
     private const string Markdown = "# Titre\n\nUn paragraphe **gras**.\n\n| A | B |\n|---|---|\n| 1 | 2 |\n";
+
+    // The overloads without a token are the baseline, reached through delegates so each call still names its token.
+    private static readonly Func<WordDocument, WordPdfOptions?, WordPdfResult> WordPlain = WordToPdf.Convert;
+    private static readonly Func<byte[], WordPdfOptions?, WordPdfResult> WordBytesPlain = WordToPdf.Convert;
+    private static readonly Func<XlsxWorkbook, ExcelPdfOptions?, WordPdfResult> ExcelPlain = ExcelToPdf.Convert;
+    private static readonly Func<byte[], ExcelPdfOptions?, WordPdfResult> ExcelBytesPlain = ExcelToPdf.Convert;
+    private static readonly Func<string, WordPdfOptions?, WordPdfResult> HtmlPlain = HtmlToPdf.Convert;
+    private static readonly Func<string, MarkdownOptions?, WordPdfOptions?, WordPdfResult> MarkdownPlain = MarkdownToPdf.Convert;
 
     private static CancellationToken Cancelled()
     {
@@ -38,13 +45,13 @@ public sealed class ConversionCancellationTests
         var document = SampleDocuments.Report();
         using var source = new CancellationTokenSource();
 
-        var without = WordToPdf.Convert(document);
+        var without = WordPlain(document, null);
         var with = WordToPdf.Convert(document, null, source.Token);
         var fromBytes = WordToPdf.Convert(document.ToArray(), null, source.Token);
 
         Assert.Equal(without.Pdf, with.Pdf);
         Assert.Equal(without.PageCount, with.PageCount);
-        Assert.Equal(WordToPdf.Convert(document.ToArray()).Pdf, fromBytes.Pdf);
+        Assert.Equal(WordBytesPlain(document.ToArray(), null).Pdf, fromBytes.Pdf);
     }
 
     [Fact]
@@ -63,12 +70,12 @@ public sealed class ConversionCancellationTests
         var workbook = SampleDocuments.Workbook();
         using var source = new CancellationTokenSource();
 
-        var without = ExcelToPdf.Convert(workbook);
+        var without = ExcelPlain(workbook, null);
         var with = ExcelToPdf.Convert(workbook, null, source.Token);
         var fromBytes = ExcelToPdf.Convert(workbook.ToArray(), null, source.Token);
 
         Assert.Equal(without.Pdf, with.Pdf);
-        Assert.Equal(ExcelToPdf.Convert(workbook.ToArray()).Pdf, fromBytes.Pdf);
+        Assert.Equal(ExcelBytesPlain(workbook.ToArray(), null).Pdf, fromBytes.Pdf);
     }
 
     [Fact]
@@ -80,7 +87,7 @@ public sealed class ConversionCancellationTests
     {
         using var source = new CancellationTokenSource();
 
-        Assert.Equal(HtmlToPdf.Convert(Html).Pdf, HtmlToPdf.Convert(Html, null, source.Token).Pdf);
+        Assert.Equal(HtmlPlain(Html, null).Pdf, HtmlToPdf.Convert(Html, null, source.Token).Pdf);
     }
 
     [Fact]
@@ -92,7 +99,7 @@ public sealed class ConversionCancellationTests
     {
         using var source = new CancellationTokenSource();
 
-        Assert.Equal(MarkdownToPdf.Convert(Markdown).Pdf, MarkdownToPdf.Convert(Markdown, MarkdownOptions.GitHub, null, source.Token).Pdf);
+        Assert.Equal(MarkdownPlain(Markdown, null, null).Pdf, MarkdownToPdf.Convert(Markdown, MarkdownOptions.GitHub, null, source.Token).Pdf);
     }
 
     [Fact]

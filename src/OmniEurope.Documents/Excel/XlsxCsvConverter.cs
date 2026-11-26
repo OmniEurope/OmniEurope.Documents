@@ -45,8 +45,10 @@ public static class XlsxCsvConverter
                 var cell = sheet.FindCell(row, column);
                 var text = cell?.FormatValue(culture) ?? string.Empty;
 
-                // A number keeps its sign in any culture (-12,5 is not a formula); text is checked in full.
-                csv.WriteField(text, options.NeutralizeFormulas && CsvFormula.IsDangerous(text, signedNumber: cell is { ValueType: not XlsxValueType.Text }));
+                // A number keeps its sign in any culture (-12,5 is not a formula) as long as its format displays a
+                // number; text is checked in full.
+                var numberCulture = cell is { ValueType: not XlsxValueType.Text } ? culture : null;
+                csv.WriteField(text, options.NeutralizeFormulas && CsvFormula.IsDangerous(text, numberCulture));
             }
 
             csv.NextRecord();

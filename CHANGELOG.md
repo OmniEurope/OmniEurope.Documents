@@ -4,6 +4,17 @@ Notable changes to this project are documented here, following the Keep a Change
 
 ## [Unreleased]
 
+### Fixed
+
+- Excel to CSV: a number whose format displays something other than a number after its sign
+  (`"-2+3+cmd|' /C calc'!A0"`) is neutralised like text; a signed number with separators, a currency, a percent, an
+  exponent or a unit in letters (`-1 234,50 €`, `-25%`, `-1,23E+05`, `-5 kg`) keeps its sign unprefixed.
+- HTML: a numeric character reference that names no character (`&#0;`, `&#xD800;`, `&#x110000`, a value too long to
+  read) reads as U+FFFD, with or without its semicolon, instead of staying as written with a semicolon added.
+- HTML: a standard name that starts with a legacy one but that the decoder does not know (`&centerdot;`,
+  `&parallel;`, `&timesb;`) stays as written instead of being read as the legacy name followed by stray letters
+  (`¢erdot;`).
+
 ## [1.3.1] - 2026-11-19
 
 ### Changed

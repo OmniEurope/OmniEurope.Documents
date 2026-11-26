@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: EUPL-1.2
+using System.Globalization;
 using System.Net;
 using System.Text;
 
@@ -21,6 +22,14 @@ internal static class HtmlCharacterReferences
         middot nbsp not ntilde oacute ocirc ograve ordf ordm oslash otilde ouml para plusmn pound quot raquo reg sect
         shy sup1 sup2 sup3 szlig thorn times uacute ucirc ugrave uml uuml yacute yen yuml
         """.Split((char[])[' ', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries).OrderByDescending(n => n.Length)];
+
+    // Names of the HTML standard that start with a legacy name but that the base decoder does not know
+    // (&centerdot;, &parallel;): left as written, never cut into the legacy name and stray letters (¢erdot;).
+    private static readonly HashSet<string> LongerNames = new("""
+        centerdot copysr divideontimes gtcc gtcir gtdot gtlPar gtquest gtrapprox gtrarr gtrdot gtreqless gtreqqless
+        gtrless gtrsim ltcc ltcir ltdot lthree ltimes ltlarr ltquest ltrPar ltri ltrie ltrif notinE notindot notinva
+        notinvb notinvc notni notniva notnivb notnivc parallel timesb timesbar timesd
+        """.Split((char[])[' ', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal);
 
     private static readonly Dictionary<string, string> UpperCase = new(StringComparer.Ordinal)
     {
@@ -52,7 +61,8 @@ internal static class HtmlCharacterReferences
         return WebUtility.HtmlDecode(prepared is null ? text : prepared.Append(text, copied, text.Length - copied).ToString());
     }
 
-    // "&#38" or "&#x26" without its semicolon gets one; anything else is left to the decoder.
+    // "&#38" or "&#x26" without its semicolon gets one. A value that is no character (zero, a surrogate, past
+    // U+10FFFF or too long to read) becomes U+FFFD, with or without its semicolon, as the HTML standard reads it.
     private static (string? Replacement, int End) Numeric(string text, int i)
     {
         var hex = i + 2 < text.Length && text[i + 2] is 'x' or 'X';
@@ -63,7 +73,21 @@ internal static class HtmlCharacterReferences
             end++;
         }
 
-        return end > start && (end == text.Length || text[end] != ';') ? (text[i..end] + ";", end) : (null, 0);
+        if (end == start)
+        {
+            return (null, 0);
+        }
+
+        var semicolon = end < text.Length && text[end] == ';';
+        var style = hex ? NumberStyles.AllowHexSpecifier : NumberStyles.None;
+        var character = int.TryParse(text.AsSpan(start, end - start), style, CultureInfo.InvariantCulture, out var value)
+            && value is > 0 and <= 0x10FFFF and not (>= 0xD800 and <= 0xDFFF);
+        if (!character)
+        {
+            return ("&#xFFFD;", semicolon ? end + 1 : end);
+        }
+
+        return semicolon ? (null, 0) : (text[i..end] + ";", end);
     }
 
     private static (string? Replacement, int End) Named(string text, int i, bool attribute)
@@ -74,7 +98,8 @@ internal static class HtmlCharacterReferences
             runEnd++;
         }
 
-        if (runEnd == i + 1 || runEnd < text.Length && text[runEnd] == ';' && Known(text[i..(runEnd + 1)]))
+        if (runEnd == i + 1 || runEnd < text.Length && text[runEnd] == ';'
+            && (Known(text[i..(runEnd + 1)]) || LongerNames.Contains(text[(i + 1)..runEnd])))
         {
             return (null, 0);
         }
