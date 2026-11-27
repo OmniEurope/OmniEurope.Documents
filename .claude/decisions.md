@@ -37,3 +37,4 @@
 - 2026-11-26 : bordures d'un seul côté : autorisées dans l'API publique (`PdfBorderSides`), jamais appliquées par défaut ; c'est à l'application appelante de les choisir.
 - 2026-11-26 : historique git : retirer de tout l'historique les mentions d'autres projets ou bibliothèques dans `.claude/decisions.md` ; réécrire develop, main et le tag v1.3.1, puis tout pousser en force après la suite complète.
 - 2026-11-26 : STD-NOSUPPRESS : catch vides et pragma CS0618 corriges par leur cause (Try, retour explicite, alias sans pragma), sur ordre de l'utilisateur.
+- 2026-11-26 : suppressions : `refs/original` (3 refs) et `artifacts/audit13-candidate` supprimés avec l'accord de l'utilisateur ; toute autre suppression reste soumise à son accord.
