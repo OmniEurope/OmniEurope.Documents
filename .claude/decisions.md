@@ -39,3 +39,4 @@
 - 2026-11-26 : STD-NOSUPPRESS : catch vides et pragma CS0618 corriges par leur cause (Try, retour explicite, alias sans pragma), sur ordre de l'utilisateur.
 - 2026-11-26 : suppressions : `refs/original` (3 refs) et `artifacts/audit13-candidate` supprimés avec l'accord de l'utilisateur ; toute autre suppression reste soumise à son accord.
 - 2026-11-27 : pilotage : consigne de l'utilisateur relayée par la session orchestratrice (19:41) : un seul sous-agent à la fois dans ce chat  ; résultats et besoins envoyés à la session orchestratrice, jamais de message « rien de neuf » ; minuteur de 15 minutes retiré (20:10), suivi seulement tant qu'un travail de ce chat tourne, par notification de tâche de fond.
+- 2026-11-28 : pilotage : ordre de la session orchestratrice (21:36) : conformité puis dépendances à la dernière version stable, build sans avertissement, tests ; aucun push ni publication ce soir sans son feu vert ; handoff à 02:30 si modifications.
