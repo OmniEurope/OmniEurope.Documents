@@ -130,8 +130,7 @@ internal sealed class Paginator(LayoutContext context, BlockLayout blocks)
             return i;
         }
 
-        var start = _queue[i];
-        var before = AtColumnTop() ? (_natural ? 0 : start.FullSpaceBefore ?? start.SpaceBefore) : start.SpaceBefore;
+        var before = SpaceBefore(_queue[i]);
         var item = RelayLines(i, _y + before);
         var drop = item.Drop + (item is RowItem ? PageFloats.RowDrop(_page, Column, _y + before, item.Height) : 0);
         var bottom = Bottom(item);
@@ -141,6 +140,15 @@ internal sealed class Paginator(LayoutContext context, BlockLayout blocks)
             return i + 1;
         }
 
+        return Overflow(item, i, before, drop, bottom);
+    }
+
+    private double SpaceBefore(FlowItem start) =>
+        AtColumnTop() ? (_natural ? 0 : start.FullSpaceBefore ?? start.SpaceBefore) : start.SpaceBefore;
+
+    // The item passes the bottom of the column: split it, break a cannot-split row taller than a page, or move it on.
+    private int Overflow(FlowItem item, int i, double before, double drop, double bottom)
+    {
         if (item.Split(bottom - _y - before - drop) is { } parts)
         {
             return PlaceSplit(parts, i, before + drop);
