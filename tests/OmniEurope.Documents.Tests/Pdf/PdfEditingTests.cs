@@ -88,6 +88,31 @@ public sealed class PdfEditingTests
     }
 
     [Fact]
+    public void Stamping_without_an_incremental_update_cannot_be_cut_back_to_the_unstamped_file()
+    {
+        var original = PdfStamper.StampText(Pages("Contenu 1", "Contenu 2"), "Révision antérieure", new PdfStampOptions { Position = PdfStampPosition.Top });
+
+        var stamped = PdfStamper.StampText(original, "Copie partagée", new PdfStampOptions { Incremental = false });
+
+        var latin = Encoding.Latin1.GetString(stamped);
+        Assert.Equal(1, Occurrences(latin, "%%EOF"));
+        Assert.Equal(1, Occurrences(latin, "startxref"));
+        Assert.NotEqual(original, stamped[..Math.Min(original.Length, stamped.Length)]);
+        var end = latin.IndexOf("%%EOF", StringComparison.Ordinal) + "%%EOF".Length;
+        var cut = PdfDocument.Open(stamped[..end]);
+        Assert.False(cut.WasRepaired);
+        Assert.Equal(2, cut.PageCount);
+        Assert.All(cut.Pages, page => Assert.Contains("Copie partagée", page.Text));
+        Assert.Contains("Contenu 1", cut.GetPage(1).Text);
+        Assert.Contains("Contenu 2", cut.GetPage(2).Text);
+
+        // The default incremental update keeps the unstamped file in front of the stamp: cutting it gets it back.
+        var appended = PdfStamper.StampText(original, "Copie partagée");
+        var appendedCut = PdfDocument.Open(appended[..original.Length]);
+        Assert.All(appendedCut.Pages, page => Assert.DoesNotContain("Copie partagée", page.Text));
+    }
+
+    [Fact]
     public void Stamping_works_on_files_with_cross_reference_streams_and_selected_pages()
     {
         var compact = PdfCompressor.Compress(Open(Pages("Un", "Deux")));
@@ -251,6 +276,17 @@ public sealed class PdfEditingTests
     }
 
     private static PdfDocument Open(byte[] bytes) => PdfDocument.Open(bytes);
+
+    private static int Occurrences(string text, string value)
+    {
+        var count = 0;
+        for (var i = text.IndexOf(value, StringComparison.Ordinal); i >= 0; i = text.IndexOf(value, i + value.Length, StringComparison.Ordinal))
+        {
+            count++;
+        }
+
+        return count;
+    }
 
     private static PdfDocument Browser() => PdfDocument.Open(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Pdf", "browser.pdf")));
 

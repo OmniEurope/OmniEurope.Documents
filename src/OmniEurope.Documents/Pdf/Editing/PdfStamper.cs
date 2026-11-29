@@ -39,11 +39,20 @@ public sealed record PdfStampOptions
 
     /// <summary>Distance from the page edges in points. Default 14 vertically, 36 horizontally.</summary>
     public (double Horizontal, double Vertical) Margin { get; init; } = (36, 14);
+
+    /// <summary>
+    /// True (default) appends the stamp as an incremental update: the original bytes stay in front, so signatures stay
+    /// valid, but cutting the file after its first end-of-file marker gives the unstamped document back. False rewrites
+    /// the whole file without its earlier revisions (as <see cref="PdfCompressor.Compress"/> does, losslessly): the
+    /// unstamped pages can no longer be recovered by cutting the file, and any signature is no longer valid.
+    /// </summary>
+    public bool Incremental { get; init; } = true;
 }
 
 /// <summary>
 /// Draws over the pages of an existing PDF without rewriting it: the original bytes are kept and an
-/// incremental update appends the drawing (signatures and other revisions stay intact). Coordinates are
+/// incremental update appends the drawing (signatures and other revisions stay intact), unless
+/// <see cref="PdfStampOptions.Incremental"/> asks <see cref="StampText"/> for a rewritten file. Coordinates are
 /// those of a <see cref="PdfCanvas"/> on the page's crop box, before page rotation. Encrypted and damaged
 /// files are refused with <see cref="NotSupportedException"/>: the caller decides what to do with them.
 /// </summary>
@@ -95,12 +104,13 @@ public static class PdfStamper
         return PdfIncrementalWriter.Append(original, store, objects);
     }
 
-    /// <summary>Writes one line of text at the top or bottom of every page (a footer, a watermark notice).</summary>
+    /// <summary>Writes one line of text at the top or bottom of every page (a footer, a watermark notice), as an
+    /// incremental update or, with <see cref="PdfStampOptions.Incremental"/> false, in a rewritten file.</summary>
     public static byte[] StampText(byte[] original, string text, PdfStampOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(text);
         options ??= new PdfStampOptions();
-        return Stamp(original, (canvas, _) =>
+        var stamped = Stamp(original, (canvas, _) =>
         {
             var metrics = canvas.Metrics(options.Font, options.Size);
             var baseline = options.Position == PdfStampPosition.Top
@@ -116,6 +126,7 @@ public static class PdfStamper
             };
             canvas.DrawText(text, x, baseline, options.Font, options.Size, options.Color, opacity: options.Opacity);
         });
+        return options.Incremental ? stamped : PdfCompressor.Compress(PdfDocument.Open(stamped));
     }
 
     private static PdfDictionary UpdatedPage(PdfPage page, PdfCanvas canvas, PdfObjectTable table)

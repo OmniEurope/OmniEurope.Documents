@@ -4,6 +4,12 @@ Notable changes to this project are documented here, following the Keep a Change
 
 ## [Unreleased]
 
+### Added
+
+- PDF: `PdfStampOptions.Incremental = false` makes `PdfStamper.StampText` rewrite the whole file without its earlier
+  revisions, so cutting the stamped file after its first end-of-file marker no longer gives the unstamped pages back
+  (a watermark on a shared copy). The default stays an incremental update, which keeps signatures valid.
+
 ### Changed
 
 - `WordHtmlImage.ContentType` can be set in a `with` expression; the obsolete `MediaType` reads and sets the same
