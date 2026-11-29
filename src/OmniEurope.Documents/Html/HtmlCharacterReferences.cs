@@ -67,28 +67,35 @@ internal static class HtmlCharacterReferences
     {
         var hex = i + 2 < text.Length && text[i + 2] is 'x' or 'X';
         var start = i + (hex ? 3 : 2);
-        var end = start;
-        while (end < text.Length && (hex ? char.IsAsciiHexDigit(text[end]) : char.IsAsciiDigit(text[end])))
-        {
-            end++;
-        }
-
+        var end = DigitsEnd(text, start, hex);
         if (end == start)
         {
             return (null, 0);
         }
 
         var semicolon = end < text.Length && text[end] == ';';
-        var style = hex ? NumberStyles.AllowHexSpecifier : NumberStyles.None;
-        var character = int.TryParse(text.AsSpan(start, end - start), style, CultureInfo.InvariantCulture, out var value)
-            && value is > 0 and <= 0x10FFFF and not (>= 0xD800 and <= 0xDFFF);
-        if (!character)
+        if (!IsCharacter(text.AsSpan(start, end - start), hex))
         {
             return ("&#xFFFD;", semicolon ? end + 1 : end);
         }
 
         return semicolon ? (null, 0) : (text[i..end] + ";", end);
     }
+
+    private static int DigitsEnd(string text, int start, bool hex)
+    {
+        var end = start;
+        while (end < text.Length && (hex ? char.IsAsciiHexDigit(text[end]) : char.IsAsciiDigit(text[end])))
+        {
+            end++;
+        }
+
+        return end;
+    }
+
+    private static bool IsCharacter(ReadOnlySpan<char> digits, bool hex) =>
+        int.TryParse(digits, hex ? NumberStyles.AllowHexSpecifier : NumberStyles.None, CultureInfo.InvariantCulture, out var value)
+        && value is > 0 and <= 0x10FFFF and not (>= 0xD800 and <= 0xDFFF);
 
     private static (string? Replacement, int End) Named(string text, int i, bool attribute)
     {
