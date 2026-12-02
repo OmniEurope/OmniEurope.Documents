@@ -105,12 +105,23 @@ public sealed class PdfEditingTests
         Assert.All(cut.Pages, page => Assert.Contains("Copie partagée", page.Text));
         Assert.Contains("Contenu 1", cut.GetPage(1).Text);
         Assert.Contains("Contenu 2", cut.GetPage(2).Text);
+        Assert.Empty(RewrittenObjects(stamped));
 
         // The default incremental update keeps the unstamped file in front of the stamp: cutting it gets it back.
         var appended = PdfStamper.StampText(original, "Copie partagée");
         var appendedCut = PdfDocument.Open(appended[..original.Length]);
         Assert.All(appendedCut.Pages, page => Assert.DoesNotContain("Copie partagée", page.Text));
+        Assert.NotEmpty(RewrittenObjects(appended));
     }
+
+    // Object numbers whose body the file holds more than once: an earlier revision of the object is still there.
+    private static string[] RewrittenObjects(byte[] file) =>
+    [
+        .. System.Text.RegularExpressions.Regex.Matches(Encoding.Latin1.GetString(file), @"(?<![0-9])([0-9]+) [0-9]+ obj\b")
+            .GroupBy(header => header.Groups[1].Value)
+            .Where(bodies => bodies.Count() > 1)
+            .Select(bodies => bodies.Key),
+    ];
 
     [Fact]
     public void Stamping_works_on_files_with_cross_reference_streams_and_selected_pages()

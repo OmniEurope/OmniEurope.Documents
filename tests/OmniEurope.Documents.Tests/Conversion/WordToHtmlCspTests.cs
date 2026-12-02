@@ -127,6 +127,7 @@ public sealed class WordToHtmlCspTests
         Assert.Equal(["image1.png", "image2.jpg", "image3.png"], result.Images.Select(i => i.Name));
         Assert.Equal(["image/png", "image/jpeg", "image/png"], result.Images.Select(i => i.ContentType));
         Assert.Equal("image/gif", (result.Images[0] with { ContentType = "image/gif" }).ContentType);
+        AssertFormerMediaTypeNameFollowsContentType(result.Images[0]);
         Assert.Equal(png, result.Images[0].Data);
         Assert.NotSame(png, result.Images[0].Data);
         Assert.Equal(jpeg, result.Images[1].Data);
@@ -153,5 +154,21 @@ public sealed class WordToHtmlCspTests
         Assert.Contains("{font-family:'xstylescriptalert2script',sans-serif}", result.StyleSheet, StringComparison.Ordinal);
         Assert.Throws<InvalidOperationException>(() => new HtmlStyleClasses().Of("color:red}p{color:blue"));
         Assert.Throws<InvalidOperationException>(() => new HtmlStyleClasses().Of("x</style>"));
+    }
+
+    // The obsolete former name, reached by reflection so the test compiles without the obsolescence warning: it
+    // reads and writes ContentType, and the positional deconstruction gives the same value.
+    private static void AssertFormerMediaTypeNameFollowsContentType(WordHtmlImage image)
+    {
+        var former = typeof(WordHtmlImage).GetProperty("MediaType")!;
+        Assert.Equal(image.ContentType, former.GetValue(image));
+
+        var renamed = image with { };
+        former.SetValue(renamed, "image/webp");
+        Assert.Equal("image/webp", renamed.ContentType);
+
+        var (_, mediaType, _) = renamed;
+        Assert.Equal("image/webp", mediaType);
+        Assert.Equal(new WordHtmlImage(image.Name, "image/webp", image.Data), renamed);
     }
 }
