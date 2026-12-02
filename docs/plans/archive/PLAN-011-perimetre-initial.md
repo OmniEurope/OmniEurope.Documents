@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: EUPL-1.2 -->
-# PLAN-001 : Périmètre initial, zéro dépendance
+# PLAN-011 : Périmètre initial, zéro dépendance
 
 > Statut : **terminé** (2026-10-07). Décision du propriétaire du 2026-10-06 : aucune dépendance tierce dans
 > le moteur (Word, Excel, PDF, Markdown, CSV, HTML, diff, rendu), tout est écrit dans ce dépôt. Le projet de
