@@ -16,7 +16,7 @@ un plan décrit un travail, pas l'état du produit.
 
 | Plan | Travail | ADR |
 |---|---|---|
-| [PLAN-001](PLAN-001-recette.md) | Recette : aucun point ouvert (revue du 2026-12-02, commit 9cdedc2) | Aucun |
+| [PLAN-001](PLAN-001-recette.md) | Recette : aucun point ouvert (revue du 2026-12-05, suite rejouée sur 05fa44d) | Aucun |
 
 ## Plans archivés
 
