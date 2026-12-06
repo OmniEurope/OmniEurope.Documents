@@ -14,6 +14,7 @@ Notable changes to this project are documented here, following the Keep a Change
 
 - `WordHtmlImage.ContentType` can be set in a `with` expression; the obsolete `MediaType` reads and sets the same
   value.
+- xunit.v3 4.0.4 for the test projects.
 
 ### Fixed
 
