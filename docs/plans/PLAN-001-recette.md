@@ -5,10 +5,13 @@
 > (demandes, décisions à appliquer, lots, vérifications), chacun avec son état. Un point fait garde sa preuve
 > jusqu'à ce que le propriétaire le clôture ; les points clôturés partent dans `archive/PLAN-001-recette-fait.md`.
 > États : `[ ]` à faire, `[~]` en cours, `[x]` fait avec sa preuve, `[!]` bloqué avec la raison.
-> Dernière mise à jour : 2026-12-05.
+> Dernière mise à jour : 2026-12-11.
 
 ## Recette
 
 | # | Point | État | Preuve ou raison |
 |---|---|---|---|
-| - | Aucun point ouvert. | - | Revue de fin de cycle du 2026-12-05 : revue du code et revue adversariale depuis 9cdedc2, aucun défaut de code ; `.\ylaunch.ps1 -c -s` rejoué sur 05fa44d : suite rapide 6407/6407 (net10.0 3204, net11.0 3203, aucun test ignoré), couverture des lignes 97,02 % (38 872/40 067), seuil CRAP respecté sur 4132 méthodes, compilation sans avertissement. Les chiffres se reproduisent en relançant cette commande sur le commit cité. |
+| 1 | Chiffrement et ouverture des PDF chiffrés dans un navigateur (WebAssembly) : AES et MD5 écrits dans le paquet, utilisés quand la plateforme ne les fournit pas ; test d'aller-retour forcé sur l'implémentation interne ; preuve dans un vrai navigateur. | [~] | Demande du 2026-12-11. |
+| 2 | PDF vers Word, Markdown et HTML sans OCR : texte, paragraphes, tableaux simples, images ; pages scannées signalées ; point d'extension pour une reconnaissance de texte fournie par l'appelant. | [~] | Demande du 2026-12-11. |
+| 3 | Formulaires : format des champs (date avec motif, heure, nombre, pourcentage, spécial) lu et écrit ; remplissage typé puis aplatissement ; ajout d'un champ de signature vide. | [x] | 66ef629 : `PdfFormField.Format`, `PdfForm.SetFormat`, `PdfFieldValue.Date/Number`, `PdfForm.AddSignatureField`, `PdfSignatureOptions.FieldName` ; compilation sans avertissement et 138 tests ciblés verts sur develop fusionné (7b7dc52), dont la date 11/12/2026 lue dans le texte de la page après aplatissement et la signature valide dans le champ ajouté. |
+| 4 | Édition : texte à une position, tampon image, filigrane, caviardage par correspondance de texte (contenu retiré) ; informations du document (titre, auteur...) aux conversions vers PDF sans imposer le producteur. | [x] | 50ff27a et d0b36a7 : `PdfStamper.AddText/StampImage/Watermark`, `PdfRedactor.FindText/RedactText`, `Information` sur les options de conversion ; mêmes 138 tests verts sur 7b7dc52 (texte retiré du texte extrait, Info et XMP identiques en PDF/A). |
