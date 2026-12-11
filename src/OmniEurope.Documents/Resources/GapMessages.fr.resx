@@ -358,4 +358,15 @@
     <value>image intégrée non reconnue ignorée</value>
   </data>
   <!-- end of HTML, Markdown and HTML to Word -->
+  <!-- PDF to Word -->
+  <data name="PdfToWordScannedPage" xml:space="preserve">
+    <value>page {0} numérisée sans texte : gardée comme image, son texte non reconnu</value>
+  </data>
+  <data name="PdfToWordRecognizedPage" xml:space="preserve">
+    <value>page {0} numérisée : son texte lu par le module de reconnaissance en paragraphes simples, ses images et sa mise en forme non gardées</value>
+  </data>
+  <data name="PdfToWordImageUnreadable" xml:space="preserve">
+    <value>image de la page {0} omise : ses données ne peuvent pas être décodées</value>
+  </data>
+  <!-- end of PDF to Word -->
 </root>
