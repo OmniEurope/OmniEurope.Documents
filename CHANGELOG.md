@@ -9,6 +9,21 @@ Notable changes to this project are documented here, following the Keep a Change
 - PDF: `PdfStampOptions.Incremental = false` makes `PdfStamper.StampText` rewrite the whole file without its earlier
   revisions, so cutting the stamped file after its first end-of-file marker no longer gives the unstamped pages back
   (a watermark on a shared copy). The default stays an incremental update, which keeps signatures valid.
+- PDF: encryption (`PdfEditor.Encrypt`, `PdfDocumentBuilder` with a password) and opening encrypted files work in
+  Blazor WebAssembly: AES (CBC and ECB), MD5, SHA-256, SHA-384 and SHA-512 are written in the package and used where
+  the platform does not provide them, and the SASLprep compatibility normalisation of AES-256 passwords uses a
+  decomposition table shipped in the assembly there.
+- Conversion: `PdfToWord`, `PdfToMarkdown` and `PdfToHtml` convert a PDF from its text layer (paragraphs, headings,
+  emphasis, simple tables, images), without OCR; pages with no text layer are reported in `ScannedPages`, and
+  `PdfWordOptions.TextRecognizer` lets an application supply the text of such pages (`RecognizedPages`).
+- PDF forms: `PdfFormField.Format` reads the format of a field (date with its pattern, time, number, percent,
+  special) and `PdfForm.SetFormat` writes it; `PdfFieldValue.Date` and `PdfFieldValue.Number` fill a field in its
+  format; `PdfForm.AddSignatureField` adds an empty signature field, signed through `PdfSignatureOptions.FieldName`.
+- PDF editing: `PdfStamper.AddText`, `PdfStamper.StampImage` and `PdfStamper.Watermark`; `PdfRedactor.FindText` and
+  `PdfRedactor.RedactText` find and truly redact a string or a regular expression.
+- Conversion: `WordPdfOptions.Information`, `ExcelPdfOptions.Information` and `ImagePdfOptions.Information` write the
+  document information of the PDF; `PdfDocumentBuilder.Producer` and `ModificationDate` set the producer and the
+  modification date, the producer defaulting to `OmniEurope.Documents`.
 
 ### Changed
 

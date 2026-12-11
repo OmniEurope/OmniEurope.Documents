@@ -12,7 +12,7 @@ NuGet package, no user interface, no dependency, licensed under EUPL-1.2.
 |---|---|---|---|---|
 | Word (`.docx`) | yes | yes, tracked changes accepted or rejected, fields and contents updated | text and structure, charts, schema validation | to PDF, to HTML, to Markdown |
 | Excel (`.xlsx`) | yes | yes, in place without loss | cells, sheets and charts | to PDF, to CSV, to HTML |
-| PDF | yes, AES-256 encryption, PDF/A-2b and PDF/A-2u | merge, split, compress, reorder, rotate, stamp, encrypt, redact, fill and flatten forms, sign (PAdES B-B) | text, form fields, signatures verified, **no OCR** | from Word, Excel, Markdown, HTML, images; to PNG |
+| PDF | yes, AES-256 encryption, PDF/A-2b and PDF/A-2u | merge, split, compress, reorder, rotate, stamp text and images, watermark, encrypt, redact by area or text match, fill and flatten forms, field formats, signature fields, sign (PAdES B-B) | text, form fields and their formats, signatures verified, **no OCR** | from Word, Excel, Markdown, HTML, images; to PNG; to Word, Markdown and HTML from the text layer |
 | Markdown | yes | yes | yes | to PDF, to Word, to HTML |
 | CSV | yes | yes | yes | to Excel |
 
@@ -34,7 +34,24 @@ bold and italic.
 document produced) a page whose text is shown with a font it cannot resolve, since it could not tell whether that text
 lies under an area. What it cannot rewrite under an area is removed whole and reported in its gaps (forms nested too
 deep or undecodable, tiling patterns whose cell shows text or images); vector graphics and shadings under an area are
-painted over, not removed.
+painted over, not removed. `PdfRedactor.FindText` lists the areas of a string or a regular expression on every page
+and `PdfRedactor.RedactText` redacts them the same way.
+
+`PdfStamper.AddText` writes text at a position, `PdfStamper.StampImage` places an image and
+`PdfStamper.Watermark` writes text across the chosen pages (angle, opacity, in front of or behind the content). `PdfForm.SetFormat` writes the
+format of a field (date with its pattern, time, number, percent, special) that `PdfFormField.Format` reads,
+`PdfFieldValue.Date` and `PdfFieldValue.Number` fill a field in its format, and `PdfForm.AddSignatureField` adds an
+empty signature field that `PdfSigner` can sign (`PdfSignatureOptions.FieldName`). The conversions to PDF write the
+document information given in their options (`Information`: title, author, subject, keywords, creator, producer)
+in the Info dictionary and the XMP metadata; a producer left empty reads `OmniEurope.Documents`.
+
+`PdfToWord`, `PdfToMarkdown` and `PdfToHtml` rebuild paragraphs, headings, simple tables and images from the text layer
+of a PDF; a page with no text layer is listed in `ScannedPages`, and the text an application's recogniser
+(`PdfWordOptions.TextRecognizer`) returns for such a page is placed instead and listed in `RecognizedPages`.
+
+Encryption and password-protected PDFs also work in a browser (Blazor WebAssembly), where the platform offers no AES or
+MD5 and no compatibility normalisation: the package uses its own AES, MD5 and SHA-2 there and the platform's
+everywhere else.
 
 Charts (`Chart`, read from `XlsxWorksheet.Charts` and from `WordChart`) are read with their series, titles, legend
 and colours, and drawn as vector graphics in the PDF of a Word or Excel conversion: clustered, stacked, percent
@@ -87,7 +104,8 @@ Companion tools: HTML parsing and sanitising, text diff (lines and words).
 
 ## What it does not do
 
-- **No OCR**: a scanned PDF (images only) gives no text.
+- **No OCR**: a scanned PDF (images only) gives no text. `PdfToWord` reports each page without a text layer in its
+  `ScannedPages` and accepts a recogniser supplied by the application (`PdfWordOptions.TextRecognizer`).
 - **No user interface**: components that display or edit documents belong to a separate UI library, which
   can use this package.
 - **Saving a loaded `XlsxWorkbook` is not lossless**: it keeps cells, styles, merges, panes and filters only.
