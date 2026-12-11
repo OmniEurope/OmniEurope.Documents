@@ -29,6 +29,11 @@ public sealed record PdfSignatureOptions
     /// <summary>Further certificates to carry in the signature (the chain up to a trust anchor), in any order.</summary>
     public IReadOnlyList<X509Certificate2> ExtraCertificates { get; init; } = [];
 
+    /// <summary>The full name of an empty signature field of the form to sign into (one added with
+    /// <see cref="Forms.PdfForm.AddSignatureField"/>, or drawn by the form's author); null (default) adds an invisible
+    /// signature field on the first page.</summary>
+    public string? FieldName { get; init; }
+
     /// <summary>Bytes reserved in the file for the CMS signature. Default 16384.</summary>
     public int ReservedSize { get; init; } = 16384;
 }

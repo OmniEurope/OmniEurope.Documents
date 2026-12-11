@@ -71,7 +71,7 @@ internal sealed class FormFiller
 
     private void SetText(FormFieldNode field, PdfFieldValue value)
     {
-        var text = Single(field, value);
+        var (text, shown) = FieldValueFormatter.Texts(field.Name, FieldFormatScript.Read(_store, field.Dictionary), value, Single(field, value));
         var maxLength = field.MaxLen;
         if (maxLength > 0 && text.EnumerateRunes().Count() > maxLength)
         {
@@ -81,7 +81,7 @@ internal sealed class FormFiller
         _update.Edit(field.Dictionary, field.Reference).Set("V", PdfString.FromText(text));
         foreach (var widget in field.Widgets)
         {
-            _update.Edit(widget.Dictionary, widget.Reference).Set("AP", new PdfDictionary().Set("N", _appearance.Text(field, widget, text)));
+            _update.Edit(widget.Dictionary, widget.Reference).Set("AP", new PdfDictionary().Set("N", _appearance.Text(field, widget, shown)));
         }
     }
 

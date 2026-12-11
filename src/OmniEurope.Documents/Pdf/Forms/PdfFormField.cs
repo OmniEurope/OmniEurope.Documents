@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: EUPL-1.2
+using System.Globalization;
 using OmniEurope.Documents.Fonts;
 
 namespace OmniEurope.Documents.Pdf.Forms;
@@ -62,6 +63,10 @@ public sealed record PdfFormField(string Name, PdfFieldKind Kind, string? Value,
     /// <summary>The longest text a text field accepts, or null.</summary>
     public int? MaxLength { get; init; }
 
+    /// <summary>The format its format or keystroke action gives the field (<see cref="PdfFieldFormat.None"/> when it
+    /// has none, or when the script is not a standard format function).</summary>
+    public PdfFieldFormat Format { get; init; } = PdfFieldFormat.None;
+
     /// <summary>The user may not change the value (flag bit 1).</summary>
     public bool IsReadOnly => (Flags & 1) != 0;
 
@@ -114,8 +119,29 @@ public sealed record PdfFieldValue
     /// <summary>For <see cref="Check"/>: the check box is set to its (single) on state, or to <c>Off</c>.</summary>
     public bool? Checked { get; }
 
+    /// <summary>For <see cref="Date(string, DateTime)"/>: the date and time to write with the field's format.</summary>
+    internal DateTime? DateValue { get; private init; }
+
+    /// <summary>For <see cref="Number"/>: the number to write with the field's format.</summary>
+    internal decimal? NumberValue { get; private init; }
+
     /// <summary>Checks or clears a check box without naming its on state.</summary>
     public static PdfFieldValue Check(string name, bool on) => new(name, on);
+
+    /// <summary>A date, written with the text field's date or time format (<see cref="PdfFormField.Format"/>), or
+    /// as <c>yyyy-MM-dd</c> when the field has no format; <see cref="Values"/> holds that last form.</summary>
+    public static PdfFieldValue Date(string name, DateOnly date) =>
+        new(name, date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)) { DateValue = date.ToDateTime(TimeOnly.MinValue) };
+
+    /// <summary>A date and time, written with the text field's date or time format (<see cref="PdfFormField.Format"/>),
+    /// or as <c>yyyy-MM-ddTHH:mm:ss</c> when the field has no format; <see cref="Values"/> holds that last form.</summary>
+    public static PdfFieldValue Date(string name, DateTime date) =>
+        new(name, date.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture)) { DateValue = date };
+
+    /// <summary>A number: the field stores it as written in <see cref="Values"/> (invariant, <c>1234.5</c>) and its
+    /// appearance shows it with the text field's number or percent format (<see cref="PdfFormField.Format"/>).</summary>
+    public static PdfFieldValue Number(string name, decimal number) =>
+        new(name, number.ToString(CultureInfo.InvariantCulture)) { NumberValue = number };
 }
 
 /// <summary>Options of <see cref="PdfForm.Fill"/>.</summary>

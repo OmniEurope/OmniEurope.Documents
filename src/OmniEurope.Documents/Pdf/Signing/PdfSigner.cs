@@ -10,7 +10,8 @@ namespace OmniEurope.Documents.Pdf.Signing;
 
 /// <summary>
 /// PAdES baseline B-B signatures (ETSI EN 319 142-1) with a certificate the application provides: an incremental
-/// update adds an invisible signature field on the first page whose signature dictionary (<c>/Filter
+/// update adds an invisible signature field on the first page, or fills the empty signature field named by
+/// <see cref="PdfSignatureOptions.FieldName"/>, whose signature dictionary (<c>/Filter
 /// /Adobe.PPKLite /SubFilter /ETSI.CAdES.detached</c>) holds a detached CMS SignedData over its byte range, the
 /// whole file but the <c>Contents</c> string (ISO 32000-1 §12.8). Earlier revisions and signatures stay intact.
 /// <see cref="Verify"/> checks each signature of a file: byte range, digest, CMS signature and signing certificate.
@@ -18,7 +19,8 @@ namespace OmniEurope.Documents.Pdf.Signing;
 public static class PdfSigner
 {
     /// <summary>Signs the file with the certificate's RSA or ECDSA private key.</summary>
-    /// <exception cref="ArgumentException">The certificate has no RSA or ECDSA private key, or the digest is not SHA-2.</exception>
+    /// <exception cref="ArgumentException">The certificate has no RSA or ECDSA private key, the digest is not SHA-2, or
+    /// <see cref="PdfSignatureOptions.FieldName"/> names no signature field or one already signed.</exception>
     /// <exception cref="InvalidOperationException">The signature does not fit in <see cref="PdfSignatureOptions.ReservedSize"/>.</exception>
     /// <exception cref="NotSupportedException">An encrypted or damaged file, or a first page written as a direct object.</exception>
     public static byte[] Sign(byte[] original, X509Certificate2 certificate, PdfSignatureOptions? options = null)
