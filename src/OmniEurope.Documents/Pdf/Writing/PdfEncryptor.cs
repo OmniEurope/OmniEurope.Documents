@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Security.Cryptography;
+using OmniEurope.Documents.Internal.Crypto;
 using OmniEurope.Documents.Pdf.Objects;
 using OmniEurope.Documents.Pdf.Reading;
 
@@ -56,9 +57,7 @@ internal sealed class PdfEncryptor
         // Algorithm 10: P (low byte first), four 0xFF, T or F for EncryptMetadata, "adb", four random bytes, in AES-256 ECB.
         var permissions = ReservedBits | (int)(encryption.Permissions & PdfPermissions.All);
         byte[] perms = [.. BitConverter.GetBytes(permissions), 0xFF, 0xFF, 0xFF, 0xFF, (byte)(encryption.EncryptMetadata ? 'T' : 'F'), (byte)'a', (byte)'d', (byte)'b', .. permsTail];
-        using var aes = Aes.Create();
-        aes.Key = fileKey;
-        var encryptedPerms = aes.EncryptEcb(perms, PaddingMode.None);
+        var encryptedPerms = DocumentCrypto.AesEcbEncrypt(fileKey, perms);
 
         var filter = new PdfDictionary().SetName("Type", "CryptFilter").SetName("CFM", "AESV3").SetName("AuthEvent", "DocOpen").SetNumber("Length", 32);
         var dictionary = new PdfDictionary()
@@ -106,16 +105,9 @@ internal sealed class PdfEncryptor
 
     private byte[] Encrypt(byte[] data)
     {
-        using var aes = Aes.Create();
-        aes.Key = _fileKey;
         var iv = RandomNumberGenerator.GetBytes(16);
-        return [.. iv, .. aes.EncryptCbc(data, iv, PaddingMode.PKCS7)];
+        return [.. iv, .. DocumentCrypto.AesCbcEncrypt(_fileKey, iv, data, pkcs7: true)];
     }
 
-    private static byte[] NoIv(byte[] key, byte[] data)
-    {
-        using var aes = Aes.Create();
-        aes.Key = key;
-        return aes.EncryptCbc(data, new byte[16], PaddingMode.None);
-    }
+    private static byte[] NoIv(byte[] key, byte[] data) => DocumentCrypto.AesCbcEncrypt(key, new byte[16], data, pkcs7: false);
 }

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Globalization;
 using System.IO.Compression;
-using System.Security.Cryptography;
 using OmniEurope.Documents.Imaging;
+using OmniEurope.Documents.Internal.Crypto;
 
 namespace OmniEurope.Documents.Pdf.Objects;
 
@@ -66,7 +66,7 @@ internal static class PdfCompactWriter
             rows[row + 6] = (byte)field3;
         }
 
-        var id = SHA256.HashData(body.GetBuffer().AsSpan(0, (int)body.Length))[..16];
+        var id = DocumentCrypto.Sha256(body.GetBuffer().AsSpan(0, (int)body.Length))[..16];
         var xref = new PdfStream(PngCodec.Deflate(rows, CompressionLevel.SmallestSize))
             .SetName("Type", "XRef").SetNumber("Size", size).Set("W", PdfArray.OfNumbers(1, 4, 2)).SetName("Filter", "FlateDecode")
             .Set("Root", root).Set("Info", info)

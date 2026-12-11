@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Xml.Linq;
+using OmniEurope.Documents.Internal.Crypto;
 using static OmniEurope.Documents.Word.WordXml;
 
 namespace OmniEurope.Documents.Word.Writing;
@@ -58,7 +58,7 @@ internal sealed class WordWriteContext
             return known;
         }
 
-        var hash = Convert.ToHexString(SHA256.HashData(image.Data));
+        var hash = Convert.ToHexString(DocumentCrypto.Sha256(image.Data));
         if (!_byContent.TryGetValue(hash, out var name))
         {
             name = "word/media/image" + (Media.Count + 1).ToString(CultureInfo.InvariantCulture) + "." + image.Extension;

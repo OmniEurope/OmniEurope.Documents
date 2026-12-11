@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
-using System.Security.Cryptography;
 using OmniEurope.Documents.Fonts;
 using OmniEurope.Documents.Imaging;
+using OmniEurope.Documents.Internal.Crypto;
 using OmniEurope.Documents.Pdf.Objects;
 
 namespace OmniEurope.Documents.Pdf.Writing;
@@ -92,7 +92,7 @@ public sealed class PdfDocumentBuilder
     public PdfImage AddImage(byte[] file)
     {
         ArgumentNullException.ThrowIfNull(file);
-        var key = Convert.ToHexString(SHA256.HashData(file));
+        var key = Convert.ToHexString(DocumentCrypto.Sha256(file));
         if (!_images.TryGetValue(key, out var image))
         {
             image = PdfImage.Create(file, _table, ResourcePrefix + "Im" + (_images.Count + 1), IsArchive);

@@ -99,4 +99,10 @@
     <None Include="Word\Schemas\NOTICE-Ecma.txt" Pack="true" PackagePath="schemas/" />
   </ItemGroup>
 
+  <!-- Unicode compatibility decompositions, derived from the runtime's normalization: the NFKC of SASLprep where the
+       platform has none (the browser). Format and use in Internal/UnicodeCompatibility.cs. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\CompatibilityDecompositions.bin" LogicalName="OmniEurope.Documents.Resources.CompatibilityDecompositions.bin" />
+  </ItemGroup>
+
 </Project>

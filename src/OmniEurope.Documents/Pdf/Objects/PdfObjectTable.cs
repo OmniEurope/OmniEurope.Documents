@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Globalization;
-using System.Security.Cryptography;
+using OmniEurope.Documents.Internal.Crypto;
 
 namespace OmniEurope.Documents.Pdf.Objects;
 
@@ -56,7 +56,7 @@ internal sealed class PdfObjectTable(int firstNumber = 1)
             PdfSerializer.Ascii(body, "\nendobj\n");
         }
 
-        var id = SHA256.HashData(body.GetBuffer().AsSpan(0, (int)body.Length))[..16];
+        var id = DocumentCrypto.Sha256(body.GetBuffer().AsSpan(0, (int)body.Length))[..16];
         var xref = body.Position;
         PdfSerializer.Ascii(body, $"xref\n0 {_objects.Count + 1}\n0000000000 65535 f \n");
         foreach (var offset in offsets)
