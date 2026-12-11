@@ -15,7 +15,9 @@ public sealed record PdfRedactionOptions
     /// <summary>The colour the areas are painted with, and that redacted pixels take; black by default.</summary>
     public PdfColor Fill { get; init; } = PdfColor.Black;
 
-    /// <summary>Also drop the document information (only the producer is written) and the pages' XMP metadata.</summary>
+    /// <summary>Also drop the document information (only the producer is written: the library's name, the source's
+    /// producer being metadata too) and the pages' XMP metadata. Otherwise the information is kept and the producer
+    /// follows the rule of <see cref="PdfInformation"/>.</summary>
     public bool RemoveMetadata { get; init; }
 }
 
@@ -78,11 +80,44 @@ public static class PdfRedactor
         var kids = pages.Select(copy => (PdfObject)copy()).ToList();
         table.Set(tree, new PdfDictionary().SetName("Type", "Pages").Set("Kids", new PdfArray(kids)).SetNumber("Count", kids.Count));
         table.Set(catalog, new PdfDictionary().SetName("Type", "Catalog").Set("Pages", tree));
-        var info = options.RemoveMetadata ? new PdfDictionary().Set("Producer", PdfString.FromText("OmniEurope.Documents")) : PdfEditor.Information(document.Information);
+        var info = options.RemoveMetadata ? new PdfDictionary().Set("Producer", PdfString.FromText(PdfEditor.LibraryName)) : PdfEditor.Information(document.Information);
         using var output = new MemoryStream();
         table.Write(output, catalog, table.Add(info));
         return new PdfRedactionResult(output.ToArray(), totals.Glyphs, totals.Text.ToString(), totals.RemovedImages, totals.BlankedImages, totals.Annotations, totals.Gaps.Messages) { GapDetails = totals.Gaps.ToList() };
     }
+
+    /// <summary>The areas of every occurrence of <paramref name="text"/> on the pages, compared ordinally (or ignoring
+    /// case), in page order. Each line of the page layout is searched as its words joined by single spaces, so an
+    /// occurrence may span words of one line but not two lines; it gives one area covering its letters.</summary>
+    /// <exception cref="ArgumentException"><paramref name="text"/> is empty.</exception>
+    public static IReadOnlyList<PdfRedaction> FindText(PdfDocument document, string text, bool ignoreCase = false)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentException.ThrowIfNullOrEmpty(text);
+        var comparison = ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        return RedactionTextSearch.Find(document, line => RedactionTextSearch.Ordinal(line, text, comparison));
+    }
+
+    /// <summary>The areas of every non-empty match of <paramref name="pattern"/> on the pages, line by line as
+    /// <see cref="FindText(PdfDocument, string, bool)"/> searches.</summary>
+    public static IReadOnlyList<PdfRedaction> FindText(PdfDocument document, System.Text.RegularExpressions.Regex pattern)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(pattern);
+        return RedactionTextSearch.Find(document, line => RedactionTextSearch.Pattern(line, pattern));
+    }
+
+    /// <summary>Redacts every occurrence of <paramref name="text"/> (<see cref="FindText(PdfDocument, string, bool)"/>):
+    /// its glyphs are removed from the content, not only covered. With no occurrence, the document is still rewritten.</summary>
+    /// <exception cref="ArgumentException"><paramref name="text"/> is empty.</exception>
+    /// <exception cref="PdfRedactionException">See <see cref="Redact"/>.</exception>
+    public static PdfRedactionResult RedactText(PdfDocument document, string text, bool ignoreCase = false, PdfRedactionOptions? options = null) =>
+        Redact(document, FindText(document, text, ignoreCase), options);
+
+    /// <summary>Redacts every match of <paramref name="pattern"/> (<see cref="FindText(PdfDocument, System.Text.RegularExpressions.Regex)"/>).</summary>
+    /// <exception cref="PdfRedactionException">See <see cref="Redact"/>.</exception>
+    public static PdfRedactionResult RedactText(PdfDocument document, System.Text.RegularExpressions.Regex pattern, PdfRedactionOptions? options = null) =>
+        Redact(document, FindText(document, pattern), options);
 
     /// <exception cref="PdfRedactionException">See <see cref="Redact"/>.</exception>
     private static Func<PdfReference> RedactPage(PdfPage page, List<PdfRectangle> areas, PdfRedactionOptions options, PdfObjectTable table, PdfObjectCopier copier, PdfReference tree, ISet<int> numbers, Totals totals)

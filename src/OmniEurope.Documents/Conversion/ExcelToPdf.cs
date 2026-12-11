@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Globalization;
 using OmniEurope.Documents.Excel;
+using OmniEurope.Documents.Pdf;
 using OmniEurope.Documents.Word;
 
 namespace OmniEurope.Documents.Conversion;
@@ -25,6 +26,10 @@ public sealed record ExcelPdfOptions
 
     /// <summary>Options of the PDF rendering.</summary>
     public WordPdfOptions? Pdf { get; init; }
+
+    /// <summary>The document information written to the PDF, as <see cref="WordPdfOptions.Information"/> writes it
+    /// (and in its place when both are set); an entry left null takes the workbook's own title or author.</summary>
+    public PdfInformation? Information { get; init; }
 }
 
 /// <summary>
@@ -48,7 +53,11 @@ public static class ExcelToPdf
     /// <param name="cancellationToken">Cancels the conversion.</param>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     public static WordPdfResult Convert(XlsxWorkbook workbook, ExcelPdfOptions? options, CancellationToken cancellationToken) =>
-        WordToPdf.Convert(ToWord(workbook, options, cancellationToken), options?.Pdf, cancellationToken);
+        WordToPdf.Convert(ToWord(workbook, options, cancellationToken), PdfOptions(options), cancellationToken);
+
+    // The information of the Excel options wins over that of their PDF options.
+    private static WordPdfOptions? PdfOptions(ExcelPdfOptions? options) =>
+        options?.Information is { } information ? (options.Pdf ?? new WordPdfOptions()) with { Information = information } : options?.Pdf;
 
     /// <summary>Loads an .xlsx package and converts it.</summary>
     public static WordPdfResult Convert(byte[] xlsx, ExcelPdfOptions? options = null) => Convert(xlsx, options, CancellationToken.None);

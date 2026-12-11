@@ -118,6 +118,15 @@ public static class PdfEditor
         return output.ToArray();
     }
 
+    /// <summary>The producer of a file rewritten from an existing PDF: its own producer followed by the library's name,
+    /// added once (a file rewritten twice does not repeat it), or the library's name alone (see <see cref="PdfInformation"/>).</summary>
+    internal static string Producer(string? source) =>
+        string.IsNullOrEmpty(source) ? LibraryName
+        : source.EndsWith(LibraryName, StringComparison.Ordinal) ? source
+        : source + "; " + LibraryName;
+
+    internal const string LibraryName = "OmniEurope.Documents";
+
     internal static PdfDictionary Information(PdfInformation information)
     {
         var info = new PdfDictionary();
@@ -134,7 +143,7 @@ public static class PdfEditor
         Text("Subject", information.Subject);
         Text("Keywords", information.Keywords);
         Text("Creator", information.Creator);
-        Text("Producer", information.Producer is null ? "OmniEurope.Documents" : information.Producer + "; OmniEurope.Documents");
+        Text("Producer", Producer(information.Producer));
         // Both dates are those of the source: the copy keeps the document's own history.
         Date("CreationDate", information.CreationDate);
         Date("ModDate", information.ModificationDate);

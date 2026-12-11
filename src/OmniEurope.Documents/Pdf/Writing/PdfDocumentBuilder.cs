@@ -51,8 +51,15 @@ public sealed class PdfDocumentBuilder
     /// <summary>Creating application.</summary>
     public string? Creator { get; set; }
 
+    /// <summary>Producing software, written as given (Info dictionary and, under PDF/A, XMP); the library's name
+    /// <c>OmniEurope.Documents</c> when null or empty.</summary>
+    public string? Producer { get; set; }
+
     /// <summary>Creation date; none by default so equal documents stay byte-identical.</summary>
     public DateTimeOffset? CreationDate { get; set; }
+
+    /// <summary>Modification date; none by default.</summary>
+    public DateTimeOffset? ModificationDate { get; set; }
 
     /// <summary>AES-256 encryption with user and owner passwords and permissions; none by default.</summary>
     /// <remarks>A password that SASLprep refuses (control characters, mixed right-to-left text...) makes
@@ -256,7 +263,8 @@ public sealed class PdfDocumentBuilder
     private XmpProperties Properties()
     {
         string? Value(string? text) => string.IsNullOrEmpty(text) ? null : IsArchive ? XmpPacket.Clean(text) : text;
-        return new XmpProperties(Value(Title), Value(Author), Value(Subject), Value(Keywords), Value(Creator), "OmniEurope.Documents", CreationDate);
+        var producer = Value(Producer) is { Length: > 0 } given ? given : "OmniEurope.Documents";
+        return new XmpProperties(Value(Title), Value(Author), Value(Subject), Value(Keywords), Value(Creator), producer, CreationDate) { ModificationDate = ModificationDate };
     }
 
     private PdfDictionary InfoDictionary()
@@ -276,14 +284,20 @@ public sealed class PdfDocumentBuilder
         Text("Subject", properties.Subject);
         Text("Keywords", properties.Keywords);
         Text("Creator", properties.Creator);
-        if (CreationDate is { } date)
+        Text("CreationDate", PdfDate(CreationDate));
+        Text("ModDate", PdfDate(ModificationDate));
+        return info;
+    }
+
+    private static string? PdfDate(DateTimeOffset? value)
+    {
+        if (value is not { } date)
         {
-            var offset = date.Offset;
-            var sign = offset < TimeSpan.Zero ? '-' : '+';
-            info.Set("CreationDate", PdfString.FromText(FormattableString.Invariant($"D:{date:yyyyMMddHHmmss}{sign}{Math.Abs(offset.Hours):00}'{Math.Abs(offset.Minutes):00}'")));
+            return null;
         }
 
-        return info;
+        var sign = date.Offset < TimeSpan.Zero ? '-' : '+';
+        return FormattableString.Invariant($"D:{date:yyyyMMddHHmmss}{sign}{Math.Abs(date.Offset.Hours):00}'{Math.Abs(date.Offset.Minutes):00}'");
     }
 }
 

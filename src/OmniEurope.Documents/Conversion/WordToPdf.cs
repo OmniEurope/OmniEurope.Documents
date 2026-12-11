@@ -2,6 +2,7 @@
 using OmniEurope.Documents.Conversion.WordLayout;
 using OmniEurope.Documents.Fonts;
 using OmniEurope.Documents.Internal;
+using OmniEurope.Documents.Pdf;
 using OmniEurope.Documents.Pdf.Writing;
 using OmniEurope.Documents.Word;
 
@@ -19,6 +20,12 @@ public sealed record WordPdfOptions
 
     /// <summary>PDF/A-2b or PDF/A-2u output (<see cref="PdfDocumentBuilder.Conformance"/>); a plain PDF by default.</summary>
     public PdfConformance Conformance { get; init; }
+
+    /// <summary>The document information written to the PDF (Info dictionary, and XMP under PDF/A). Each entry left
+    /// null takes the document's own core property (title, author, subject, keywords); an empty string leaves the
+    /// entry out. The creator defaults to <c>OmniEurope.Documents</c>; a producer given here is written as given,
+    /// otherwise <c>OmniEurope.Documents</c>; dates are written only when given here. Null: the document's own.</summary>
+    public PdfInformation? Information { get; init; }
 }
 
 /// <summary>A converted document: the PDF, its page count and what the conversion could not render faithfully.</summary>
@@ -61,16 +68,14 @@ public static class WordToPdf
         cancellationToken.ThrowIfCancellationRequested();
         options ??= new WordPdfOptions();
         var information = document.Information;
-        var builder = new PdfDocumentBuilder
+        var builder = new PdfDocumentBuilder { Fonts = options.Fonts ?? FontLibrary.Default, Conformance = options.Conformance };
+        ConversionInformation.Apply(builder, options.Information, new PdfInformation
         {
-            Fonts = options.Fonts ?? FontLibrary.Default,
             Title = information.Title,
             Author = information.Author,
             Subject = information.Subject,
             Keywords = information.Keywords,
-            Creator = "OmniEurope.Documents",
-            Conformance = options.Conformance,
-        };
+        });
         var context = new LayoutContext(document, builder) { CancellationToken = cancellationToken };
         var pages = Paginate(context);
         ReportFloatingShapes(document, context);

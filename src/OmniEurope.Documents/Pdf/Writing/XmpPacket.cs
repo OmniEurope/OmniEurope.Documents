@@ -6,7 +6,11 @@ using System.Text;
 namespace OmniEurope.Documents.Pdf.Writing;
 
 /// <summary>The document properties an XMP packet mirrors from the information dictionary.</summary>
-internal sealed record XmpProperties(string? Title, string? Author, string? Subject, string? Keywords, string? Creator, string Producer, DateTimeOffset? CreationDate);
+internal sealed record XmpProperties(string? Title, string? Author, string? Subject, string? Keywords, string? Creator, string Producer, DateTimeOffset? CreationDate)
+{
+    /// <summary>The modification date, none by default.</summary>
+    public DateTimeOffset? ModificationDate { get; init; }
+}
 
 /// <summary>
 /// The XMP metadata packet of a PDF/A file (ISO 19005-2 §6.6): the PDF/A identification (<c>pdfaid:part</c>,
@@ -35,10 +39,8 @@ internal static class XmpPacket
         Simple(xmp, "pdf:Keywords", properties.Keywords);
         Simple(xmp, "pdf:Producer", properties.Producer);
         Simple(xmp, "xmp:CreatorTool", properties.Creator);
-        if (properties.CreationDate is { } date)
-        {
-            Simple(xmp, "xmp:CreateDate", date.ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture));
-        }
+        Simple(xmp, "xmp:CreateDate", properties.CreationDate?.ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture));
+        Simple(xmp, "xmp:ModifyDate", properties.ModificationDate?.ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture));
 
         xmp.Append("</rdf:Description>\n</rdf:RDF>\n</x:xmpmeta>\n<?xpacket end=\"w\"?>");
         return Encoding.UTF8.GetBytes(xmp.ToString());

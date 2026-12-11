@@ -23,9 +23,20 @@ public readonly record struct PdfRectangle(double Left, double Bottom, double Ri
         new(Math.Min(Left, other.Left), Math.Min(Bottom, other.Bottom), Math.Max(Right, other.Right), Math.Max(Top, other.Top));
 }
 
-/// <summary>The document information dictionary.</summary>
+/// <summary>The document information dictionary: read from a file (<see cref="PdfDocument.Information"/>), or given
+/// to a conversion (<c>new PdfInformation { Title = "...", Author = "..." }</c>).</summary>
+/// <remarks>The producer rule of the library: a producer the caller gives to a conversion is written as given; a file
+/// the library writes from scratch without one says <c>OmniEurope.Documents</c>; a file it rewrites from an existing
+/// PDF (edit, redaction) keeps that PDF's producer followed by <c>; OmniEurope.Documents</c>, added once.</remarks>
 public sealed record PdfInformation(string? Title, string? Author, string? Subject, string? Keywords, string? Creator, string? Producer,
-    DateTimeOffset? CreationDate, DateTimeOffset? ModificationDate);
+    DateTimeOffset? CreationDate, DateTimeOffset? ModificationDate)
+{
+    /// <summary>Information with no entry, to fill with an object initializer.</summary>
+    public PdfInformation()
+        : this(null, null, null, null, null, null, null, null)
+    {
+    }
+}
 
 /// <summary>
 /// An existing PDF opened for reading: pages, their text (letters with positions) and images, and the

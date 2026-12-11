@@ -318,6 +318,12 @@ public sealed class PdfCanvas
 
     internal IReadOnlyList<PdfDictionary> Annotations => _annotations;
 
+    /// <summary>Makes what is drawn next translucent until the next <see cref="RestoreState"/> (1 draws opaque).</summary>
+    internal void SetOpacity(double opacity) => Opacity(opacity);
+
+    /// <summary>Adds an image file to the document this canvas draws for.</summary>
+    internal PdfImage AddImage(byte[] file) => _document.AddImage(file);
+
     /// <summary>The fonts, images and graphics states this canvas uses.</summary>
     internal PdfDictionary BuildResources()
     {
