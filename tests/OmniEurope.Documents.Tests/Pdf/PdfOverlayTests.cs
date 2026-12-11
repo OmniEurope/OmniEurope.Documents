@@ -97,7 +97,11 @@ public sealed class PdfOverlayTests
     [Fact]
     public void A_rewritten_watermark_leaves_a_single_revision()
     {
-        var original = Pages("Un");
+        var builder = new PdfDocumentBuilder { Title = "Source" };
+        var first = builder.AddPage();
+        first.DrawText("Un", 72, 100, PdfFont.Sans, 14);
+        builder.AddBookmark("Chapitre", first, 100);
+        var original = builder.ToArray();
 
         var rewritten = PdfStamper.Watermark(original, "COPIE", new PdfWatermarkOptions { Incremental = false });
 
@@ -106,7 +110,8 @@ public sealed class PdfOverlayTests
         var document = PdfDocument.Open(rewritten);
         Assert.Contains("COPIE", document.GetPage(1).Text, StringComparison.Ordinal);
         Assert.Contains("Un", document.GetPage(1).Text, StringComparison.Ordinal);
-        Assert.Equal("OmniEurope.Documents", document.Information.Producer);
+        Assert.Equal("Source", document.Information.Title);
+        Assert.NotNull(document.Store.Get(document.Store.Catalog, "Outlines"));
     }
 
     [Fact]

@@ -15,11 +15,12 @@ public abstract record PdfOverlayOptions
     /// <summary>Opacity from 0 to 1. Default 1 (0.3 for a watermark).</summary>
     public double Opacity { get; init; } = 1;
 
-    /// <summary>True (the default) appends an incremental update and keeps the original bytes, signatures and
-    /// earlier revisions intact; encrypted and damaged files are then refused with <see cref="NotSupportedException"/>.
-    /// False writes a new file holding only the stamped pages, as <see cref="PdfEditor"/> writes one (document-level
-    /// structures such as the outline and forms are not carried over, earlier revisions and signatures are gone), which
-    /// also accepts a damaged file; an encrypted one is still refused.</summary>
+    /// <summary>The same choice as <see cref="PdfStampOptions.Incremental"/>, by the same mechanism. True (the default)
+    /// appends an incremental update: the original bytes stay in front and signatures stay valid, but cutting the file
+    /// after its first end-of-file marker gives the unstamped document back. False rewrites the whole stamped file
+    /// losslessly without its earlier revisions (as <see cref="PdfCompressor.Compress"/> does; the outline, forms and
+    /// other document-level structures are kept): the unstamped pages can no longer be recovered, and any signature is
+    /// no longer valid. Either way, encrypted and damaged files are refused with <see cref="NotSupportedException"/>.</summary>
     public bool Incremental { get; init; } = true;
 
     /// <summary>The fonts text is drawn with; the bundled fonts when null.</summary>

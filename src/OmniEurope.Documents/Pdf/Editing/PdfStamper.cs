@@ -52,7 +52,7 @@ public sealed record PdfStampOptions
 /// <summary>
 /// Draws over the pages of an existing PDF without rewriting it: the original bytes are kept and an
 /// incremental update appends the drawing (signatures and other revisions stay intact), unless
-/// <see cref="PdfStampOptions.Incremental"/> asks <see cref="StampText"/> for a rewritten file. Coordinates are
+/// <see cref="PdfStampOptions.Incremental"/> or <see cref="PdfOverlayOptions.Incremental"/> asks for a rewritten file. Coordinates are
 /// those of a <see cref="PdfCanvas"/> on the page's crop box, before page rotation. Encrypted and damaged
 /// files are refused with <see cref="NotSupportedException"/>: the caller decides what to do with them.
 /// </summary>
@@ -130,7 +130,7 @@ public static class PdfStamper
             };
             canvas.DrawText(text, x, baseline, options.Font, options.Size, options.Color, opacity: options.Opacity);
         });
-        return options.Incremental ? stamped : PdfCompressor.Compress(PdfDocument.Open(stamped));
+        return Finish(stamped, options.Incremental);
     }
 
     /// <summary>Writes one line of <paramref name="text"/> with the start of its baseline at (<paramref name="x"/>,
@@ -240,20 +240,12 @@ public static class PdfStamper
         }
 
         Func<PdfPage, bool>? pages = selected is null ? null : p => selected.Contains(p.Number);
-        if (options.Incremental)
-        {
-            return Stamp(original, draw, pages, options.Fonts, behind);
-        }
-
-        if (source.IsEncrypted)
-        {
-            throw new NotSupportedException("Encrypted PDFs cannot be stamped.");
-        }
-
-        // Rewritten before (a damaged file gets a sound cross-reference table) and after (only the stamped revision stays).
-        var stamped = Stamp(PdfEditor.ExtractPages(source, Enumerable.Range(1, source.PageCount)), draw, pages, options.Fonts, behind);
-        return PdfEditor.ExtractPages(PdfDocument.Open(stamped), Enumerable.Range(1, source.PageCount));
+        return Finish(Stamp(original, draw, pages, options.Fonts, behind), options.Incremental);
     }
+
+    // The single rewrite path of every stamp: the stamped file rewritten losslessly without its earlier revisions.
+    private static byte[] Finish(byte[] stamped, bool incremental) =>
+        incremental ? stamped : PdfCompressor.Compress(PdfDocument.Open(stamped));
 
     private static PdfDictionary UpdatedPage(PdfPage page, PdfCanvas canvas, PdfObjectTable table, bool behind)
     {
