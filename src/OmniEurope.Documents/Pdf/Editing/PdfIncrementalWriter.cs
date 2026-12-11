@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Globalization;
-using System.Security.Cryptography;
+using OmniEurope.Documents.Internal.Crypto;
 using OmniEurope.Documents.Pdf.Objects;
 using OmniEurope.Documents.Pdf.Reading;
 
@@ -33,7 +33,7 @@ internal static class PdfIncrementalWriter
 
         var size = Math.Max(store.NextObjectNumber, offsets.Keys.DefaultIfEmpty(0).Max() + 1);
         var id = (store.Trailer["ID"] as PdfArray)?.Items.FirstOrDefault() as PdfString ?? new PdfString(new byte[16], hex: true);
-        var newId = new PdfString(SHA256.HashData(output.GetBuffer().AsSpan(0, (int)output.Length))[..16], hex: true);
+        var newId = new PdfString(DocumentCrypto.Sha256(output.GetBuffer().AsSpan(0, (int)output.Length))[..16], hex: true);
         var trailer = new PdfDictionary()
             .SetNumber("Prev", store.StartXref)
             .Set("Root", store.Trailer["Root"])

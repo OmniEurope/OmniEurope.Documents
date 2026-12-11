@@ -2,6 +2,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
+using OmniEurope.Documents.Internal;
 
 namespace OmniEurope.Documents.Pdf.Reading;
 
@@ -75,7 +76,7 @@ internal static class SaslPrep
             }
         }
 
-        prepared = mapped.ToString().Normalize(NormalizationForm.FormKC);
+        prepared = UnicodeCompatibility.NormalizeKc(mapped.ToString());
         var runes = Runes(prepared).ToList();
         foreach (var rune in runes)
         {

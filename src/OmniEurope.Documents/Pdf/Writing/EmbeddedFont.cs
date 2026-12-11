@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Globalization;
 using System.IO.Compression;
-using System.Security.Cryptography;
 using System.Text;
 using OmniEurope.Documents.Fonts;
 using OmniEurope.Documents.Imaging;
+using OmniEurope.Documents.Internal.Crypto;
 using OmniEurope.Documents.Pdf.Objects;
 
 namespace OmniEurope.Documents.Pdf.Writing;
@@ -134,7 +134,7 @@ internal sealed class EmbeddedFont(TrueTypeFont font, string resourceName)
     // Six capitals derived from the glyph set, as PDF expects for subset fonts.
     private string SubsetTag()
     {
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(Font.Names.PostScriptName + string.Join(',', _glyphText.Keys)));
+        var hash = DocumentCrypto.Sha256(Encoding.UTF8.GetBytes(Font.Names.PostScriptName + string.Join(',', _glyphText.Keys)));
         return new string(hash.Take(6).Select(b => (char)('A' + (b % 26))).ToArray());
     }
 

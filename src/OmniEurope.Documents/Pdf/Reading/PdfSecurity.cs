@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Security.Cryptography;
 using System.Text;
+using OmniEurope.Documents.Internal.Crypto;
 using OmniEurope.Documents.Pdf.Objects;
 
 namespace OmniEurope.Documents.Pdf.Reading;
@@ -96,7 +97,7 @@ internal sealed class PdfSecurity
 
         var salt = method == "AESV2" ? "sAlT"u8.ToArray() : [];
         byte[] material = [.. _key, (byte)number, (byte)(number >> 8), (byte)(number >> 16), (byte)generation, (byte)(generation >> 8), .. salt];
-        var objectKey = MD5.HashData(material)[..Math.Min(_key.Length + 5, 16)];
+        var objectKey = DocumentCrypto.Md5(material)[..Math.Min(_key.Length + 5, 16)];
         return method == "AESV2" ? AesDecrypt(objectKey, data) : Rc4.Apply(objectKey, data);
     }
 
@@ -134,12 +135,12 @@ internal sealed class PdfSecurity
             input = [.. input, 0xFF, 0xFF, 0xFF, 0xFF];
         }
 
-        var key = MD5.HashData(input)[..length];
+        var key = DocumentCrypto.Md5(input)[..length];
         if (revision >= 3)
         {
             for (var i = 0; i < 50; i++)
             {
-                key = MD5.HashData(key)[..length];
+                key = DocumentCrypto.Md5(key)[..length];
             }
         }
 
@@ -153,7 +154,7 @@ internal sealed class PdfSecurity
             return Rc4.Apply(key, Padding).AsSpan().SequenceEqual(user.AsSpan(0, Math.Min(32, user.Length)));
         }
 
-        var value = Rc4.Apply(key, MD5.HashData([.. Padding, .. id]));
+        var value = Rc4.Apply(key, DocumentCrypto.Md5([.. Padding, .. id]));
         for (var i = 1; i <= 19; i++)
         {
             value = Rc4.Apply(key.Select(b => (byte)(b ^ i)).ToArray(), value);
@@ -165,12 +166,12 @@ internal sealed class PdfSecurity
     // The owner password decrypts the stored user password, which then gives the key.
     private static byte[]? OwnerKey(string password, byte[] owner, int permissions, byte[] id, int revision, int length, bool encryptMetadata, byte[] user)
     {
-        var hash = MD5.HashData(Pad(password));
+        var hash = DocumentCrypto.Md5(Pad(password));
         if (revision >= 3)
         {
             for (var i = 0; i < 50; i++)
             {
-                hash = MD5.HashData(hash);
+                hash = DocumentCrypto.Md5(hash);
             }
         }
 
@@ -243,9 +244,7 @@ internal sealed class PdfSecurity
             throw new InvalidDataException("The AES-256 encryption dictionary has no valid Perms entry.");
         }
 
-        using var aes = Aes.Create();
-        aes.Key = key;
-        var clear = aes.DecryptEcb(perms.AsSpan(0, 16), PaddingMode.None);
+        var clear = DocumentCrypto.AesEcbDecrypt(key, perms.AsSpan(0, 16));
         if (clear[9] != 'a' || clear[10] != 'd' || clear[11] != 'b' || BitConverter.ToInt32(clear, 0) != permissions)
         {
             throw new InvalidDataException("The permissions of the encrypted PDF do not match its Perms entry; the file has been altered.");
@@ -257,12 +256,7 @@ internal sealed class PdfSecurity
         ? entry[..32]
         : throw new InvalidDataException($"The {name} entry of the encrypted PDF is shorter than 32 bytes; the file is damaged.");
 
-    private static byte[] AesNoIv(byte[] key, byte[] data)
-    {
-        using var aes = Aes.Create();
-        aes.Key = key;
-        return aes.DecryptCbc(data, new byte[16], PaddingMode.None);
-    }
+    private static byte[] AesNoIv(byte[] key, byte[] data) => DocumentCrypto.AesCbcDecrypt(key, new byte[16], data, pkcs7: false);
 
     private static byte[] AesDecrypt(byte[] key, byte[] data)
     {
@@ -271,15 +265,13 @@ internal sealed class PdfSecurity
             return [];
         }
 
-        using var aes = Aes.Create();
-        aes.Key = key;
         try
         {
-            return aes.DecryptCbc(data.AsSpan(16), data.AsSpan(0, 16), PaddingMode.PKCS7);
+            return DocumentCrypto.AesCbcDecrypt(key, data.AsSpan(0, 16), data.AsSpan(16), pkcs7: true);
         }
         catch (CryptographicException)
         {
-            return aes.DecryptCbc(data.AsSpan(16), data.AsSpan(0, 16), PaddingMode.None);
+            return DocumentCrypto.AesCbcDecrypt(key, data.AsSpan(0, 16), data.AsSpan(16), pkcs7: false);
         }
     }
 
