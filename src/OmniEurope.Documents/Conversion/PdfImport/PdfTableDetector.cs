@@ -10,10 +10,10 @@ namespace OmniEurope.Documents.Conversion.PdfImport;
 /// a table being at least two consecutive rows of two segments or more that keep to the same columns (each segment
 /// over its own column and clear of its neighbours), a row with fewer segments just below a row going on with the
 /// cells it lies under (a cell wrapped on several lines). Kept conservative: every row of the table fills every
-/// column, the rows follow each other closely, and columns that read as running text (every column
-/// with more than three words a line on average, or most cells over more than two lines) are left as paragraphs. The table takes the place of the first block
-/// of the reading order holding one of its lines; the lines of a block around the table stay paragraphs. A block
-/// whose lines change size by more than 15 % is first cut there (a heading set close above its text), and a list
+/// column, the rows follow each other closely, and columns that read as running text (every column with more than
+/// three words a line on average, or most cells over more than two lines) are left as paragraphs. The table takes
+/// the place of the first block of the reading order holding one of its lines; the lines of a block around the
+/// table stay paragraphs. A block whose lines change size by more than 15 % is first cut there (a heading set close above its text), and a list
 /// marker set apart from its text (a bullet, <c>1.</c>) is joined to it.
 /// </summary>
 internal static class PdfTableDetector

@@ -104,24 +104,27 @@ internal static class PdfParagraphBuilder
         }
     }
 
-    // Pieces of one style merged into a run; the space before a change of style stays in the run before it.
+    // Pieces of one style merged into a run; the space at a change of style goes to the run without bold or italic,
+    // the one before it when both are plain.
     private static List<(string Text, RunStyle Style)> Runs(List<(string Separator, string Text, RunStyle Style)> pieces)
     {
         var runs = new List<(StringBuilder Text, RunStyle Style)>();
-        foreach (var (separator, text, style) in pieces)
+        foreach (var (space, text, style) in pieces)
         {
+            var separator = space;
             if (runs.Count > 0 && runs[^1].Style == style)
             {
                 runs[^1].Text.Append(separator).Append(text);
                 continue;
             }
 
-            if (runs.Count > 0)
+            if (runs.Count > 0 && runs[^1].Style.IsPlain)
             {
                 runs[^1].Text.Append(separator);
+                separator = string.Empty;
             }
 
-            runs.Add((new StringBuilder(text), style));
+            runs.Add((new StringBuilder(separator).Append(text), style));
         }
 
         return runs.Select(r => (r.Text.ToString(), r.Style)).ToList();
@@ -137,6 +140,8 @@ internal static class PdfParagraphBuilder
 
     private readonly record struct RunStyle(bool Bold, bool Italic, double Size)
     {
+        public bool IsPlain => !Bold && !Italic;
+
         public static RunStyle Of(PdfLetter letter) => new(FontStyle.IsBold(letter.FontName), FontStyle.IsItalic(letter.FontName), Math.Round(letter.FontSize, 1));
     }
 }

@@ -29,8 +29,8 @@ public sealed class PdfToWordTests
         Assert.Contains(paragraphs, p => p.StyleId == "Heading2" && p.Text == "Chiffres");
         Assert.Contains(paragraphs, p => p.Text == LongText);
         var runs = paragraphs.Single(p => p.Text.StartsWith("Un mot", StringComparison.Ordinal)).Inlines.OfType<WordText>().ToList();
-        Assert.Equal("important", Assert.Single(runs, r => r.Properties.Bold == true).Text);
-        Assert.Equal("italique", Assert.Single(runs, r => r.Properties.Italic == true).Text);
+        Assert.Equal("important", Assert.Single(runs, r => r.Properties.Bold == true).Value);
+        Assert.Equal("italique", Assert.Single(runs, r => r.Properties.Italic == true).Value);
         var table = Assert.Single(blocks.OfType<WordTable>());
         Assert.Equal(3, table.Rows.Count);
         Assert.All(table.Rows, r => Assert.Equal(3, r.Cells.Count));
@@ -101,9 +101,9 @@ public sealed class PdfToWordTests
     {
         var result = PdfToHtml.Convert(ReportPdf(), null, null, Token);
 
-        Assert.Contains(">Rapport annuel</h1>", result.Html, StringComparison.Ordinal);
-        Assert.Contains(">Chiffres</h2>", result.Html, StringComparison.Ordinal);
-        Assert.Contains("important</", result.Html, StringComparison.Ordinal);
+        Assert.Matches("<h1[^>]*>(<strong>)?Rapport annuel(</strong>)?</h1>", result.Html);
+        Assert.Matches("<h2[^>]*>(<strong>)?Chiffres(</strong>)?</h2>", result.Html);
+        Assert.Contains("<strong>important</strong>", result.Html, StringComparison.Ordinal);
         Assert.Equal(1, Count(result.Html, "<table"));
         Assert.Equal(3, Count(result.Html, "<tr"));
         Assert.Contains(">Alice<", result.Html, StringComparison.Ordinal);
