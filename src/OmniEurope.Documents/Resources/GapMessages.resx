@@ -358,4 +358,15 @@
     <value>unrecognised embedded image skipped</value>
   </data>
   <!-- end of HTML, Markdown and HTML to Word -->
+  <!-- PDF to Word -->
+  <data name="PdfToWordScannedPage" xml:space="preserve">
+    <value>page {0} is a scanned image without text: kept as a picture, its text not recognized</value>
+  </data>
+  <data name="PdfToWordRecognizedPage" xml:space="preserve">
+    <value>page {0} is a scanned image: its text read by the recognizer as plain paragraphs, its pictures and formatting not kept</value>
+  </data>
+  <data name="PdfToWordImageUnreadable" xml:space="preserve">
+    <value>picture on page {0} left out: its data cannot be decoded</value>
+  </data>
+  <!-- end of PDF to Word -->
 </root>
