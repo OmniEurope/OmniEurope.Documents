@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 using OmniEurope.Documents.Imaging;
+using OmniEurope.Documents.Pdf;
 using OmniEurope.Documents.Pdf.Writing;
 
 namespace OmniEurope.Documents.Conversion;
@@ -21,6 +22,10 @@ public sealed record ImagePdfOptions
 
     /// <summary>PDF/A-2b or PDF/A-2u output (<see cref="PdfDocumentBuilder.Conformance"/>); a plain PDF by default.</summary>
     public PdfConformance Conformance { get; init; }
+
+    /// <summary>The document information written to the PDF, as <see cref="WordPdfOptions.Information"/> writes it; an
+    /// entry left null takes <see cref="Title"/> for the title and nothing for the others.</summary>
+    public PdfInformation? Information { get; init; }
 }
 
 /// <summary>
@@ -41,7 +46,8 @@ public static class ImagesToPdf
             throw new ArgumentOutOfRangeException(nameof(options), "The margin leaves no room for the image on the page.");
         }
 
-        var builder = new PdfDocumentBuilder { Title = options.Title, Creator = "OmniEurope.Documents", Conformance = options.Conformance };
+        var builder = new PdfDocumentBuilder { Conformance = options.Conformance };
+        ConversionInformation.Apply(builder, options.Information, new PdfInformation { Title = options.Title });
         var count = 0;
         foreach (var data in images)
         {
