@@ -20,8 +20,22 @@ internal static class FormulaFunctions
 
     public static FormulaValue Call(FormulaEvaluator evaluator, CallNode call) =>
         Registry.TryGetValue(call.Name, out var function)
-            ? call.Arguments.Count < function.Min || call.Arguments.Count > function.Max ? FormulaValue.ValueError : function.Compute(evaluator, call.Arguments)
+            ? call.Arguments.Count < function.Min || call.Arguments.Count > function.Max ? FormulaValue.ValueError : Guarded(() => function.Compute(evaluator, call.Arguments))
             : FormulaValue.Name;
+
+    // A wildcard match (COUNTIF, MATCH, SEARCH...) that runs past its time limit on a hostile text is an argument the
+    // function cannot read: #VALUE!, like every other unreadable argument.
+    internal static FormulaValue Guarded(Func<FormulaValue> compute)
+    {
+        try
+        {
+            return compute();
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return FormulaValue.ValueError;
+        }
+    }
 
     private static Dictionary<string, FormulaFunction> Build()
     {

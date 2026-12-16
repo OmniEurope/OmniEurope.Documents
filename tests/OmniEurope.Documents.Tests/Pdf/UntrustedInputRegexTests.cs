@@ -13,15 +13,66 @@ public sealed class UntrustedInputRegexTests
     [Fact]
     public void Every_static_pattern_of_the_package_has_a_match_timeout()
     {
-        var fields = typeof(PdfXref).Assembly.GetTypes()
+        var assemblies = new[] { typeof(PdfXref).Assembly, typeof(OmniEurope.Documents.Fonts.DocumentFonts).Assembly };
+        var fields = assemblies.SelectMany(a => a.GetTypes())
             .SelectMany(t => t.GetFields(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.DeclaredOnly))
-            .Where(f => f.FieldType == typeof(Regex) && !f.IsLiteral)
+            .Where(f => !f.IsLiteral && HoldsRegex(f.FieldType))
             .ToList();
 
         Assert.True(fields.Count >= 10, "the patterns of the package are expected as static fields");
-        Assert.All(fields, f => Assert.NotEqual(Regex.InfiniteMatchTimeout, ((Regex)f.GetValue(null)!).MatchTimeout));
+        Assert.True(fields.Any(f => f.FieldType.IsArray), "arrays of patterns (tuples included) must be covered");
+        foreach (var field in fields)
+        {
+            var patterns = Patterns(field.GetValue(null)).ToList();
+            Assert.NotEmpty(patterns);
+            Assert.All(patterns, p => Assert.NotEqual(Regex.InfiniteMatchTimeout, p.MatchTimeout));
+        }
     }
 
+    [Fact]
+    public void The_pattern_walk_finds_a_pattern_inside_an_array_of_tuples()
+    {
+        var unbounded = new Regex("a");
+        object value = new (Regex Pattern, int Index)[] { (unbounded, 1) };
+        Assert.True(HoldsRegex(value.GetType()));
+        Assert.Same(unbounded, Assert.Single(Patterns(value)));
+    }
+
+    // A field type holds a pattern when it is one, or an array, collection or tuple whose element types do.
+    private static bool HoldsRegex(Type type) =>
+        type == typeof(Regex)
+        || (type.IsArray && HoldsRegex(type.GetElementType()!))
+        || (type.IsGenericType && type.GetGenericArguments().Any(HoldsRegex));
+
+    private static IEnumerable<Regex> Patterns(object? value)
+    {
+        switch (value)
+        {
+            case Regex regex:
+                yield return regex;
+                break;
+            case System.Collections.IEnumerable items and not string:
+                foreach (var item in items)
+                {
+                    foreach (var inner in Patterns(item))
+                    {
+                        yield return inner;
+                    }
+                }
+
+                break;
+            case System.Runtime.CompilerServices.ITuple tuple:
+                for (var i = 0; i < tuple.Length; i++)
+                {
+                    foreach (var inner in Patterns(tuple[i]))
+                    {
+                        yield return inner;
+                    }
+                }
+
+                break;
+        }
+    }
     [Fact]
     public void The_type1_encoding_pattern_is_bounded_and_non_backtracking()
     {
