@@ -41,6 +41,8 @@ Notable changes to this project are documented here, following the Keep a Change
 - HTML: a standard name that starts with a legacy one but that the decoder does not know (`&centerdot;`,
   `&parallel;`, `&timesb;`) stays as written instead of being read as the legacy name followed by stray letters
   (`¢erdot;`).
+- Word and Excel to HTML: the style sheet written in the page head can no longer close its `style` element: every `</` is written `<\/`, which a style sheet reads as the same characters.
+- PDF rendering: the patterns that read a Type 1 font program match in linear time and stop after five seconds, so a crafted font cannot keep a conversion busy.
 
 ## [1.3.1] - 2026-11-19
 
