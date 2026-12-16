@@ -154,27 +154,10 @@ internal static class WordStructureReader
             return page;
         }
 
-        var size = sectPr.Element(W + "pgSz");
-        var margins = sectPr.Element(W + "pgMar");
-        var columns = sectPr.Element(W + "cols");
         var numbers = sectPr.Element(W + "pgNumType");
-        return page with
+        var sized = PageSizeAndMargins(page, sectPr.Element(W + "pgSz"), sectPr.Element(W + "pgMar"));
+        return PageColumns(sized, sectPr.Element(W + "cols")) with
         {
-            Width = Twips(Attr(size, "w")) ?? page.Width,
-            Height = Twips(Attr(size, "h")) ?? page.Height,
-            Landscape = Attr(size, "orient") == "landscape",
-            MarginTop = Math.Abs(Twips(Attr(margins, "top")) ?? page.MarginTop),
-            MarginBottom = Math.Abs(Twips(Attr(margins, "bottom")) ?? page.MarginBottom),
-            MarginLeft = Twips(Attr(margins, "left")) ?? page.MarginLeft,
-            MarginRight = Twips(Attr(margins, "right")) ?? page.MarginRight,
-            HeaderDistance = Twips(Attr(margins, "header")) ?? page.HeaderDistance,
-            FooterDistance = Twips(Attr(margins, "footer")) ?? page.FooterDistance,
-            Gutter = Twips(Attr(margins, "gutter")) ?? 0,
-            Columns = Math.Max(1, Int(Attr(columns, "num")) ?? 1),
-            ColumnSpacing = Twips(Attr(columns, "space")) ?? page.ColumnSpacing,
-            ColumnSeparator = Attr(columns, "sep") is "1" or "true" or "on",
-            ColumnWidths = ColumnWidths(columns),
-            ColumnSpacings = ColumnSpacings(columns, Twips(Attr(columns, "space")) ?? page.ColumnSpacing),
             TitlePage = OnOff(sectPr, "titlePg") ?? false,
             Start = SectionStart(Val(sectPr, "type")),
             PageNumberStart = Int(Attr(numbers, "start")),
@@ -183,6 +166,29 @@ internal static class WordStructureReader
             VerticalAlignment = VerticalAlignment(Val(sectPr, "vAlign")),
         };
     }
+
+    private static WordPageSetup PageSizeAndMargins(WordPageSetup page, XElement? size, XElement? margins) => page with
+    {
+        Width = Twips(Attr(size, "w")) ?? page.Width,
+        Height = Twips(Attr(size, "h")) ?? page.Height,
+        Landscape = Attr(size, "orient") == "landscape",
+        MarginTop = Math.Abs(Twips(Attr(margins, "top")) ?? page.MarginTop),
+        MarginBottom = Math.Abs(Twips(Attr(margins, "bottom")) ?? page.MarginBottom),
+        MarginLeft = Twips(Attr(margins, "left")) ?? page.MarginLeft,
+        MarginRight = Twips(Attr(margins, "right")) ?? page.MarginRight,
+        HeaderDistance = Twips(Attr(margins, "header")) ?? page.HeaderDistance,
+        FooterDistance = Twips(Attr(margins, "footer")) ?? page.FooterDistance,
+        Gutter = Twips(Attr(margins, "gutter")) ?? 0,
+    };
+
+    private static WordPageSetup PageColumns(WordPageSetup page, XElement? columns) => page with
+    {
+        Columns = Math.Max(1, Int(Attr(columns, "num")) ?? 1),
+        ColumnSpacing = Twips(Attr(columns, "space")) ?? page.ColumnSpacing,
+        ColumnSeparator = Attr(columns, "sep") is "1" or "true" or "on",
+        ColumnWidths = ColumnWidths(columns),
+        ColumnSpacings = ColumnSpacings(columns, Twips(Attr(columns, "space")) ?? page.ColumnSpacing),
+    };
 
     private static WordPageVerticalAlignment VerticalAlignment(string? value) => value switch
     {
