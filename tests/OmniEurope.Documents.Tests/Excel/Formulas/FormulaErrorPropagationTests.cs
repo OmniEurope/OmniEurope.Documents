@@ -104,7 +104,36 @@ public sealed class FormulaErrorPropagationTests
     [InlineData("MOD(2,D1)", "#DIV/0!")]
     [InlineData("POWER(D1,2)", "#DIV/0!")]
     [InlineData("POWER(2,D1)", "#DIV/0!")]
+    [InlineData("ROUND(D1,1)", "#DIV/0!")]
+    [InlineData("ROUND(1,D1)", "#DIV/0!")]
+    [InlineData("CEILING(D1,1)", "#DIV/0!")]
+    [InlineData("CEILING(4,D1)", "#DIV/0!")]
+    [InlineData("CEILING(4,0)", "#DIV/0!")]
+    [InlineData("SUMPRODUCT(A1:A3,A1:A2)", "#VALUE!")]
+    [InlineData("SUMPRODUCT(D1:D2,A1:A2)", "#DIV/0!")]
+    [InlineData("SUMIF(A1:A5,\">0\",D1:D5)", "#DIV/0!")]
+    [InlineData("COUNTIFS(A1:A5,\">0\",A1:A2,\">0\")", "#VALUE!")]
     public void Mathematical_functions(string formula, string error)
+    {
+        Assert.Equal(Error(error), Evaluate(formula));
+    }
+
+    [Theory]
+    [InlineData("CEILING(0,0)", 0.0)]
+    [InlineData("ROUND(1.5,30)", 1.5)]
+    [InlineData("ROUND(1E16,2)", 1e16)]
+    public void Mathematical_functions_at_the_edge_of_their_domain(string formula, double expected)
+    {
+        Assert.Equal(expected, (double)Evaluate(formula)!, 12);
+    }
+
+    [Theory]
+    [InlineData("IF(D1,1,2)", "#DIV/0!")]
+    [InlineData("IFS(TRUE,1,FALSE)", "#VALUE!")]
+    [InlineData("CHOOSE(D1,\"a\")", "#DIV/0!")]
+    [InlineData("SWITCH(D1,1,\"a\")", "#DIV/0!")]
+    [InlineData("SWITCH(1,D1,\"a\")", "#DIV/0!")]
+    public void Logical_functions(string formula, string error)
     {
         Assert.Equal(Error(error), Evaluate(formula));
     }
