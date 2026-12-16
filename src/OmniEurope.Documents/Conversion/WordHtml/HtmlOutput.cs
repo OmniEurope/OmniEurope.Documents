@@ -17,6 +17,10 @@ internal sealed class HtmlOutput
 
     public void Raw(string markup) => _html.Append(markup);
 
+    /// <summary>The text of a <c>style</c> element: every <c>&lt;/</c> is written <c>&lt;\/</c>, which a style sheet reads
+    /// as the same characters inside a string, so the sheet can never close its element or open another one.</summary>
+    public void StyleText(string css) => _html.Append(css.Replace("</", "<\\/", StringComparison.Ordinal));
+
     public void Line() => _html.Append('\n');
 
     public void Text(string text) => Encode(text, _html);
