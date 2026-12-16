@@ -147,22 +147,7 @@ internal static class JpegPlanes
 /// <summary>Forward DCT and quantisation of every block of a component, in MCU order.</summary>
 internal static class JpegForward
 {
-    private static readonly float[] Basis = BuildBasis();
-
-    private static float[] BuildBasis()
-    {
-        var basis = new float[64];
-        for (var u = 0; u < 8; u++)
-        {
-            var scale = u == 0 ? 1 / Math.Sqrt(2) : 1;
-            for (var x = 0; x < 8; x++)
-            {
-                basis[(u * 8) + x] = (float)(scale / 2 * Math.Cos(((2 * x) + 1) * u * Math.PI / 16));
-            }
-        }
-
-        return basis;
-    }
+    private static readonly float[] Basis = JpegDctBasis.Values;
 
     /// <summary>Quantised coefficients (natural order) of the component's blocks: block rows of
     /// <c>blocksPerLine</c>, padded to whole MCUs of the frame.</summary>

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: EUPL-1.2
+using OmniEurope.Documents.Internal;
 using OmniEurope.Documents.Pdf.Text;
 
 namespace OmniEurope.Documents.Pdf.Rendering;
@@ -106,11 +107,7 @@ internal sealed class PathBuilder
         var steps = Math.Clamp((int)Math.Ceiling(Math.Sqrt(length) * 1.5), 2, 100);
         for (var i = 1; i <= steps; i++)
         {
-            var t = i / (double)steps;
-            var u = 1 - t;
-            points.Add((
-                (u * u * u * p0.X) + (3 * u * u * t * p1.X) + (3 * u * t * t * p2.X) + (t * t * t * p3.X),
-                (u * u * u * p0.Y) + (3 * u * u * t * p1.Y) + (3 * u * t * t * p2.Y) + (t * t * t * p3.Y)));
+            points.Add(CubicBezier.At(p0, p1, p2, p3, i / (double)steps));
         }
     }
 

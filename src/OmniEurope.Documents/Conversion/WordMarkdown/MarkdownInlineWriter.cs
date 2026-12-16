@@ -15,7 +15,6 @@ namespace OmniEurope.Documents.Conversion.WordMarkdown;
 /// </summary>
 internal sealed class MarkdownInlineWriter(MarkdownContext context, WordParagraphProperties paragraph, string indent, bool singleLine, WordRunProperties? baseline = null)
 {
-    private static readonly string[] SafeSchemes = ["http", "https", "mailto"];
     private static readonly string[] MarkerOrder = ["~~", "**", "*"];
 
     private readonly StringBuilder _text = new();
@@ -288,10 +287,9 @@ internal sealed class MarkdownInlineWriter(MarkdownContext context, WordParagrap
     {
         if (link.Target is { } target)
         {
-            var compact = new string(target.Where(c => !char.IsControl(c) && !char.IsWhiteSpace(c)).ToArray());
-            if (MarkdownUrl.SchemeOf(compact) is { } scheme && SafeSchemes.Contains(scheme, StringComparer.OrdinalIgnoreCase))
+            if (WordLinkTargets.Safe(target) is { } safe)
             {
-                return MarkdownUrl.Normalize(compact);
+                return safe;
             }
 
             context.Gaps.Add(DocumentGap.Of(MarkdownGapCodes.MarkdownLinksOtherSchemeTextOnly));

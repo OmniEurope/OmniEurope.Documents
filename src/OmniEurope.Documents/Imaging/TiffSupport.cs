@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
+using OmniEurope.Documents.Internal;
+
 namespace OmniEurope.Documents.Imaging;
 
 /// <summary>Geometry of a TIFF page and of its strips or tiles.</summary>
@@ -140,11 +142,7 @@ internal static class TiffLzw
         var totalBits = (long)data.Length * 8;
         while (bit + width <= totalBits && o < expected)
         {
-            var code = 0;
-            for (var i = 0; i < width; i++, bit++)
-            {
-                code = (code << 1) | ((data[bit >> 3] >> (7 - (int)(bit & 7))) & 1);
-            }
+            var code = MsbBits.ReadCode(data, ref bit, width);
 
             if (code == 257)
             {

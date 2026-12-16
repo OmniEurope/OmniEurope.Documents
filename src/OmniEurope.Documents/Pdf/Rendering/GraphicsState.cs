@@ -5,7 +5,7 @@ using OmniEurope.Documents.Pdf.Text;
 namespace OmniEurope.Documents.Pdf.Rendering;
 
 /// <summary>The graphics state saved by <c>q</c> and restored by <c>Q</c>.</summary>
-internal sealed record GraphicsState
+internal sealed record GraphicsState : PdfTextParameters
 {
     public Matrix Ctm { get; set; } = Matrix.Identity;
 
@@ -58,20 +58,6 @@ internal sealed record GraphicsState
     public double DashPhase { get; set; }
 
     public RenderFont? Font { get; set; }
-
-    public double FontSize { get; set; } = 1;
-
-    public double CharSpacing { get; set; }
-
-    public double WordSpacing { get; set; }
-
-    public double HorizontalScale { get; set; } = 1;
-
-    public double Leading { get; set; }
-
-    public double Rise { get; set; }
-
-    public int RenderMode { get; set; }
 
     /// <summary>A colour from operands in a colour space, as RGB.</summary>
     public static PdfColor ToRgb(PdfColorSpace space, double[] operands)

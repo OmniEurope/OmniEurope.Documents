@@ -13,7 +13,6 @@ namespace OmniEurope.Documents.Conversion.WordHtml;
 /// </summary>
 internal sealed class HtmlInlineWriter(HtmlContext context, HtmlOutput output, WordParagraphProperties paragraph, CellStyle? cell, WordRunProperties paragraphRun)
 {
-    private static readonly string[] SafeSchemes = ["http", "https", "mailto"];
     private readonly List<string> _tags = [];
     private RunKey? _open;
 
@@ -188,10 +187,9 @@ internal sealed class HtmlInlineWriter(HtmlContext context, HtmlOutput output, W
     {
         if (link.Target is { } target)
         {
-            var compact = new string(target.Where(c => !char.IsControl(c) && !char.IsWhiteSpace(c)).ToArray());
-            if (MarkdownUrl.SchemeOf(compact) is { } scheme && SafeSchemes.Contains(scheme, StringComparer.OrdinalIgnoreCase))
+            if (WordLinkTargets.Safe(target) is { } safe)
             {
-                return MarkdownUrl.Normalize(compact);
+                return safe;
             }
 
             context.Gaps.Add(DocumentGap.Of(HtmlGapCodes.HtmlLinksOtherSchemeWithoutAddress));

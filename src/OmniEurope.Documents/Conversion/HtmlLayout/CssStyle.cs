@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Globalization;
+using OmniEurope.Documents.Internal;
 using OmniEurope.Documents.Word;
 
 namespace OmniEurope.Documents.Conversion.HtmlLayout;
@@ -45,20 +46,7 @@ internal static class CssStyle
         ("font-family", (v, r, _) => v.Split(',')[0].Trim().Trim('"', '\'') is { Length: > 0 } font ? r with { Font = font, FontTheme = null } : r),
     ];
 
-    public static Dictionary<string, string> Parse(string? style)
-    {
-        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var declaration in (style ?? string.Empty).Split(';'))
-        {
-            var colon = declaration.IndexOf(':');
-            if (colon > 0)
-            {
-                result[declaration[..colon].Trim()] = declaration[(colon + 1)..].Replace("!important", string.Empty, StringComparison.OrdinalIgnoreCase).Trim();
-            }
-        }
-
-        return result;
-    }
+    public static Dictionary<string, string> Parse(string? style) => CssDeclarations.Parse(style);
 
     /// <summary>Character formatting set by the declarations, on top of <paramref name="current"/>.</summary>
     public static WordRunProperties Run(Dictionary<string, string> css, WordRunProperties current, double baseSize)

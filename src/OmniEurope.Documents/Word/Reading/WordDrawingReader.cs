@@ -133,20 +133,7 @@ internal sealed class WordDrawingReader(WordContentReader owner)
     };
 
     // The declarations of a CSS style attribute ("width:120pt;height:3cm"), by property name.
-    internal static Dictionary<string, string> Css(string? style)
-    {
-        var declarations = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var declaration in (style ?? string.Empty).Split(';'))
-        {
-            var colon = declaration.IndexOf(':');
-            if (colon > 0)
-            {
-                declarations[declaration[..colon].Trim()] = declaration[(colon + 1)..].Trim();
-            }
-        }
-
-        return declarations;
-    }
+    internal static Dictionary<string, string> Css(string? style) => CssDeclarations.Parse(style);
 
     private WordPicture? Picture(string? relationshipId, double width, double height)
     {

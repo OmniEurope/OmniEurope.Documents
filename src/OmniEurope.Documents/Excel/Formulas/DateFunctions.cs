@@ -32,8 +32,7 @@ internal static class DateFunctions
     // DATE(year, month, day): a year below 1900 counts from 1900; months and days past their range carry over.
     private static FormulaValue Date(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments)
     {
-        var parts = arguments.Select(a => Number(evaluator, a)).ToList();
-        if (parts.Find(p => p.IsError) is { IsError: true } error)
+        if (Parts(evaluator, arguments, out var parts) is { IsError: true } error)
         {
             return error;
         }
@@ -58,14 +57,20 @@ internal static class DateFunctions
 
     private static FormulaValue Time(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments)
     {
-        var parts = arguments.Select(a => Number(evaluator, a)).ToList();
-        if (parts.Find(p => p.IsError) is { IsError: true } error)
+        if (Parts(evaluator, arguments, out var parts) is { IsError: true } error)
         {
             return error;
         }
 
         var seconds = (Math.Truncate(parts[0].Number) * 3600) + (Math.Truncate(parts[1].Number) * 60) + Math.Truncate(parts[2].Number);
         return seconds < 0 ? FormulaValue.Num : FormulaValue.Of(seconds % 86400 / 86400);
+    }
+
+    // The numeric arguments in order; the result is the first error among them, else a non-error value.
+    private static FormulaValue Parts(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments, out List<FormulaValue> parts)
+    {
+        parts = [.. arguments.Select(a => Number(evaluator, a))];
+        return parts.Find(p => p.IsError) is { IsError: true } error ? error : FormulaValue.Blank;
     }
 
     private static FormulaValue InRange(FormulaEvaluator evaluator, double serial) =>

@@ -120,17 +120,7 @@ public sealed class WordEditor
     {
         ArgumentException.ThrowIfNullOrEmpty(search);
         ArgumentNullException.ThrowIfNull(replacement);
-        var count = 0;
-        foreach (var part in TextParts)
-        {
-            var root = _package.GetXml(part)?.Root;
-            foreach (var paragraph in root is null ? [] : WordRunScanner.Paragraphs(root).ToList())
-            {
-                count += WordTextReplacer.Replace(paragraph, search, replacement, comparison);
-            }
-        }
-
-        return count;
+        return ReplaceInParagraphs(paragraph => WordTextReplacer.Replace(paragraph, search, replacement, comparison));
     }
 
     /// <summary>Replaces each key by its value (for example <c>{{name}}</c> placeholders) in one pass, with the
@@ -153,13 +143,19 @@ public sealed class WordEditor
             return 0;
         }
 
+        return ReplaceInParagraphs(paragraph => WordTextReplacer.Replace(paragraph, pairs, StringComparison.Ordinal));
+    }
+
+    // The sum of what the replacement returns for every paragraph of every text part.
+    private int ReplaceInParagraphs(Func<XElement, int> replace)
+    {
         var count = 0;
         foreach (var part in TextParts)
         {
             var root = _package.GetXml(part)?.Root;
             foreach (var paragraph in root is null ? [] : WordRunScanner.Paragraphs(root).ToList())
             {
-                count += WordTextReplacer.Replace(paragraph, pairs, StringComparison.Ordinal);
+                count += replace(paragraph);
             }
         }
 

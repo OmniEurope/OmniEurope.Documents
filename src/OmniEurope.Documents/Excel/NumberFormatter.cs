@@ -321,7 +321,7 @@ internal static class NumberSection
         return filled;
     }
 
-    private static string Group(string digits, string separator)
+    internal static string Group(string digits, string separator)
     {
         var builder = new StringBuilder();
         for (var i = 0; i < digits.Length; i++)

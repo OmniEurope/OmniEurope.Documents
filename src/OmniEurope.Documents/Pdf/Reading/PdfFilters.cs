@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.IO.Compression;
+using OmniEurope.Documents.Internal;
 using OmniEurope.Documents.Pdf.Objects;
 
 namespace OmniEurope.Documents.Pdf.Reading;
@@ -233,11 +234,7 @@ internal static class PdfFilters
         var total = (long)data.Length * 8;
         while (bit + width <= total)
         {
-            var code = 0;
-            for (var i = 0; i < width; i++, bit++)
-            {
-                code = (code << 1) | ((data[bit >> 3] >> (7 - (int)(bit & 7))) & 1);
-            }
+            var code = MsbBits.ReadCode(data, ref bit, width);
 
             if (code == 256)
             {

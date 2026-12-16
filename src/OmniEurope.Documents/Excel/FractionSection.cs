@@ -149,7 +149,7 @@ internal static class FractionSection
 
         var placeholders = layout.Integer;
         var text = string.Concat(placeholders.Select(p => filled[p]));
-        filled[placeholders[0]] = Group(text, numbers.NumberGroupSeparator);
+        filled[placeholders[0]] = NumberSection.Group(text, numbers.NumberGroupSeparator);
         foreach (var p in placeholders.Skip(1))
         {
             filled[p] = string.Empty;
@@ -203,22 +203,6 @@ internal static class FractionSection
     private static string Padding(string placeholder) => placeholder switch { "0" => "0", "?" => " ", _ => string.Empty };
 
     private static string Digits(double value) => value.ToString("F0", CultureInfo.InvariantCulture);
-
-    private static string Group(string digits, string separator)
-    {
-        var builder = new StringBuilder();
-        for (var i = 0; i < digits.Length; i++)
-        {
-            if (i > 0 && (digits.Length - i) % 3 == 0 && char.IsAsciiDigit(digits[i - 1]))
-            {
-                builder.Append(separator);
-            }
-
-            builder.Append(digits[i]);
-        }
-
-        return builder.ToString();
-    }
 }
 
 /// <summary>Where the parts of a fraction section sit among its tokens.</summary>
