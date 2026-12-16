@@ -39,7 +39,11 @@ internal sealed class Type1Font
 
     public Dictionary<string, byte[]> CharStrings { get; }
 
-    public static Type1Font Parse(byte[] program, int length1, int length2)
+    /// <exception cref="InvalidDataException">A pattern ran past its time limit on a hostile program (the timeout is the inner exception).</exception>
+    public static Type1Font Parse(byte[] program, int length1, int length2) =>
+        Internal.RegexLimits.ReadBounded(() => Read(program, length1, length2), "A Type 1 font program");
+
+    private static Type1Font Read(byte[] program, int length1, int length2)
     {
         var (clear, encrypted) = Split(program, length1, length2);
         var header = System.Text.Encoding.Latin1.GetString(clear);
