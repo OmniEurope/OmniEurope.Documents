@@ -19,7 +19,7 @@ namespace OmniEurope.Documents.Conversion.PdfImport;
 internal static class PdfTableDetector
 {
     private const double MaxWordsPerTextLine = 3;
-    private static readonly Regex ListMarker = new(@"^([•◦▪‣·*\-–o]|\(?\d{1,3}[.)]|\(?[a-zA-Z][.)]|\(?[ivxIVX]{1,4}[.)])$", RegexOptions.CultureInvariant);
+    private static readonly Regex ListMarker = new(@"^([•◦▪‣·*\-–o]|\(?\d{1,3}[.)]|\(?[a-zA-Z][.)]|\(?[ivxIVX]{1,4}[.)])$", RegexOptions.CultureInvariant, Internal.RegexLimits.MatchTimeout);
 
     public static List<PdfPageItem> Detect(IReadOnlyList<PdfTextBlock> blocks)
     {

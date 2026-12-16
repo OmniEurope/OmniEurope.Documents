@@ -206,6 +206,6 @@ internal static class FormulaFunctions
             }
         }
 
-        return new Regex((whole ? builder.Append('$') : builder).ToString(), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline | RegexOptions.NonBacktracking);
+        return new Regex((whole ? builder.Append('$') : builder).ToString(), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline | RegexOptions.NonBacktracking, Internal.RegexLimits.MatchTimeout);
     }
 }
