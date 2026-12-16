@@ -32,55 +32,51 @@ public sealed class Jpeg2000DecoderTests
         Assert.Throws<NotSupportedException>(() => Jpeg2000Decoder.Decode(Patch(Gray, siz + 40, 0x7F)));
     }
 
-    public static TheoryData<string> Damaged => new()
+    // Each damage as the bytes it produces; the theory data is the list of its names.
+    private static readonly Dictionary<string, Func<byte[]>> DamagedData = new()
     {
-        "garbage", "empty", "no codestream box", "box past its container", "SIZ length", "no component", "tile index", "no COD", "no QCD",
-        "code-block size", "precinct exponent", "progression order", "quantization style", "too few step sizes", "cut in the main header",
-        "channel definition", "component mapping", "palette column", "tile-part length", "empty image", "tile origin", "first tile outside",
-        "too many tiles", "no subsampling", "far more samples than data", "no tile", "segment past the data", "no SOD", "code-block height",
-        "code-block area", "decomposition levels", "palette past its box", "no colour channel",
+        ["garbage"] = () => [1, 2, 3, 4, 5, 6, 7, 8],
+        ["empty"] = () => [],
+        ["no codestream box"] = () => [.. Box("jP  ", [0x0D, 0x0A, 0x87, 0x0A]), .. Box("jp2h", Box("colr", [1, 0, 0, 0, 0, 0, 17]))],
+        ["box past its container"] = () => [.. Box("jP  ", [0x0D, 0x0A, 0x87, 0x0A]), 0x7F, 0, 0, 0, .. "jp2h"u8.ToArray(), .. Gray],
+        ["SIZ length"] = () => Patch(Gray, Segment(Gray, 0xFF51) + 3, 0x30),
+        ["no component"] = () => Patch(Patch(Gray, Segment(Gray, 0xFF51) + 39, 0), Segment(Gray, 0xFF51) + 3, 38),
+        ["tile index"] = () => Patch(Gray, Segment(Gray, 0xFF90) + 5, 9),
+        ["no COD"] = () => Without(Gray, 0xFF52),
+        ["no QCD"] = () => Without(Gray, 0xFF5C),
+        ["code-block size"] = () => Patch(Gray, Segment(Gray, 0xFF52) + 10, 9),
+        ["precinct exponent"] = () => PrecinctExponent(),
+        ["progression order"] = () => Patch(Gray, Segment(Gray, 0xFF52) + 5, 7),
+        ["quantization style"] = () => Patch(Gray, Segment(Gray, 0xFF5C) + 4, 0x43),
+        ["too few step sizes"] = () => TooFewStepSizes(),
+        ["cut in the main header"] = () => Gray[..30],
+        ["channel definition"] = () => Jp2(Gray, Box("cdef", [0, 1, 0, 9, 0, 0, 0, 1])),
+        ["component mapping"] = () => Jp2(Gray, Box("cmap", [0, 3, 0, 0])),
+        ["palette column"] = () => Jp2(Gray, Box("cmap", [0, 0, 1, 0])),
+        ["empty image"] = () => Siz(Gray, 12, 500),
+        ["tile origin"] = () => Siz(Gray, 28, 1),
+        ["first tile outside"] = () => Siz(Siz(Gray, 12, 50), 20, 40),
+        ["too many tiles"] = () => Siz(Siz(Siz(Siz(Gray, 4, 1000), 8, 1000), 20, 1), 24, 1),
+        ["no subsampling"] = () => Patch(Gray, Segment(Gray, 0xFF51) + 41, 0),
+        ["far more samples than data"] = () => Siz(Siz(Gray, 4, 8192), 8, 8192),
+        ["no tile"] = () => Gray[..Segment(Gray, 0xFF90)],
+        ["segment past the data"] = () => Gray[..(Segment(Gray, 0xFF52) + 6)],
+        ["no SOD"] = () => Gray[..(Segment(Gray, 0xFF90) + 12)],
+        ["code-block height"] = () => Patch(Gray, Segment(Gray, 0xFF52) + 11, 9),
+        ["code-block area"] = () => Patch(Patch(Gray, Segment(Gray, 0xFF52) + 10, 5), Segment(Gray, 0xFF52) + 11, 6),
+        ["decomposition levels"] = () => Patch(Gray, Segment(Gray, 0xFF52) + 9, 33),
+        ["palette past its box"] = () => Jp2(Gray, Box("pclr", [0, 9, 1, 7, 1, 2])),
+        ["no colour channel"] = () => Jp2(Gray, Box("cdef", [0, 1, 0, 0, 0, 1, 0, 0])),
+        ["tile-part length"] = () => Patch(Patch(Patch(Patch(Gray, Segment(Gray, 0xFF90) + 6, 0), Segment(Gray, 0xFF90) + 7, 0), Segment(Gray, 0xFF90) + 8, 0), Segment(Gray, 0xFF90) + 9, 5),
     };
+
+    public static TheoryData<string> Damaged => [.. DamagedData.Keys];
 
     [Theory]
     [MemberData(nameof(Damaged))]
     public void Damaged_data_is_reported_as_such(string damage)
     {
-        var data = damage switch
-        {
-            "garbage" => [1, 2, 3, 4, 5, 6, 7, 8],
-            "empty" => [],
-            "no codestream box" => [.. Box("jP  ", [0x0D, 0x0A, 0x87, 0x0A]), .. Box("jp2h", Box("colr", [1, 0, 0, 0, 0, 0, 17]))],
-            "box past its container" => [.. Box("jP  ", [0x0D, 0x0A, 0x87, 0x0A]), 0x7F, 0, 0, 0, .. "jp2h"u8.ToArray(), .. Gray],
-            "SIZ length" => Patch(Gray, Segment(Gray, 0xFF51) + 3, 0x30),
-            "no component" => Patch(Patch(Gray, Segment(Gray, 0xFF51) + 39, 0), Segment(Gray, 0xFF51) + 3, 38),
-            "tile index" => Patch(Gray, Segment(Gray, 0xFF90) + 5, 9),
-            "no COD" => Without(Gray, 0xFF52),
-            "no QCD" => Without(Gray, 0xFF5C),
-            "code-block size" => Patch(Gray, Segment(Gray, 0xFF52) + 10, 9),
-            "precinct exponent" => PrecinctExponent(),
-            "progression order" => Patch(Gray, Segment(Gray, 0xFF52) + 5, 7),
-            "quantization style" => Patch(Gray, Segment(Gray, 0xFF5C) + 4, 0x43),
-            "too few step sizes" => TooFewStepSizes(),
-            "cut in the main header" => Gray[..30],
-            "channel definition" => Jp2(Gray, Box("cdef", [0, 1, 0, 9, 0, 0, 0, 1])),
-            "component mapping" => Jp2(Gray, Box("cmap", [0, 3, 0, 0])),
-            "palette column" => Jp2(Gray, Box("cmap", [0, 0, 1, 0])),
-            "empty image" => Siz(Gray, 12, 500),
-            "tile origin" => Siz(Gray, 28, 1),
-            "first tile outside" => Siz(Siz(Gray, 12, 50), 20, 40),
-            "too many tiles" => Siz(Siz(Siz(Siz(Gray, 4, 1000), 8, 1000), 20, 1), 24, 1),
-            "no subsampling" => Patch(Gray, Segment(Gray, 0xFF51) + 41, 0),
-            "far more samples than data" => Siz(Siz(Gray, 4, 8192), 8, 8192),
-            "no tile" => Gray[..Segment(Gray, 0xFF90)],
-            "segment past the data" => Gray[..(Segment(Gray, 0xFF52) + 6)],
-            "no SOD" => Gray[..(Segment(Gray, 0xFF90) + 12)],
-            "code-block height" => Patch(Gray, Segment(Gray, 0xFF52) + 11, 9),
-            "code-block area" => Patch(Patch(Gray, Segment(Gray, 0xFF52) + 10, 5), Segment(Gray, 0xFF52) + 11, 6),
-            "decomposition levels" => Patch(Gray, Segment(Gray, 0xFF52) + 9, 33),
-            "palette past its box" => Jp2(Gray, Box("pclr", [0, 9, 1, 7, 1, 2])),
-            "no colour channel" => Jp2(Gray, Box("cdef", [0, 1, 0, 0, 0, 1, 0, 0])),
-            _ => Patch(Patch(Patch(Patch(Gray, Segment(Gray, 0xFF90) + 6, 0), Segment(Gray, 0xFF90) + 7, 0), Segment(Gray, 0xFF90) + 8, 0), Segment(Gray, 0xFF90) + 9, 5),
-        };
+        var data = DamagedData[damage]();
 
         Assert.Throws<InvalidDataException>(() => Jpeg2000Decoder.Decode(data));
     }
