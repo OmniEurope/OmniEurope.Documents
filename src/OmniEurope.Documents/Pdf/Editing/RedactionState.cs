@@ -6,28 +6,8 @@ using OmniEurope.Documents.Pdf.Text;
 namespace OmniEurope.Documents.Pdf.Editing;
 
 /// <summary>The graphics and text state the rewriter follows to place glyphs and images.</summary>
-internal sealed record RedactionState
+internal sealed record RedactionState : PdfTextPosition
 {
-    public Matrix Ctm { get; set; } = Matrix.Identity;
-
-    public Matrix Tm { get; set; } = Matrix.Identity;
-
-    public Matrix Tlm { get; set; } = Matrix.Identity;
-
-    public PdfFontDecoder? Font { get; set; }
-
-    public double FontSize { get; set; } = 1;
-
-    public double CharSpacing { get; set; }
-
-    public double WordSpacing { get; set; }
-
-    public double HorizontalScale { get; set; } = 1;
-
-    public double Leading { get; set; }
-
-    public double Rise { get; set; }
-
     /// <summary>The tiling pattern named in the resources as the fill (or stroke) colour, when that is a pattern.</summary>
     public string? FillPattern { get; set; }
 
@@ -37,9 +17,6 @@ internal sealed record RedactionState
 
     public double MiterLimit { get; set; } = 10;
 
-    /// <summary>The text rendering mode (Tr): 0 fill, 1 stroke, 2 both, 3 invisible, 4 to 7 as 0 to 3 and clip.</summary>
-    public int RenderMode { get; set; }
-
     /// <summary>The pattern colours the glyphs shown now are painted with, by the rendering mode.</summary>
     public IEnumerable<string> TextPatterns()
     {
@@ -47,14 +24,6 @@ internal sealed record RedactionState
         var strokes = RenderMode is 1 or 2 or 5 or 6;
         return new[] { fills ? FillPattern : null, strokes ? StrokePattern : null }.OfType<string>();
     }
-
-    public void MoveLine(double tx, double ty)
-    {
-        Tlm = new Matrix(1, 0, 0, 1, tx, ty).Multiply(Tlm);
-        Tm = Tlm;
-    }
-
-    public void Advance(double tx) => Tm = new Matrix(1, 0, 0, 1, tx, 0).Multiply(Tm);
 
     /// <summary>Follows the operators that move the text or change the transformation (ISO 32000-1 §8.4.4, §9.3, §9.4).</summary>
     public void Apply(ContentOperation operation, RedactionRewriter rewriter)

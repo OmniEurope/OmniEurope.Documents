@@ -205,30 +205,20 @@ internal static class MathFunctions
     }
 
     // 0^0 and a negative number to a fractional power are #NUM!; 0 to a negative power is #DIV/0!.
-    private static FormulaValue Power(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments)
-    {
-        var x = Number(evaluator, arguments[0]);
-        var y = Number(evaluator, arguments[1]);
-        if (x.IsError || y.IsError)
-        {
-            return x.IsError ? x : y;
-        }
-
-        return x.Number == 0 && y.Number < 0 ? FormulaValue.Div0
-            : FormulaValue.Of(x.Number == 0 && y.Number == 0 ? double.NaN : Math.Pow(x.Number, y.Number));
-    }
+    private static FormulaValue Power(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments) =>
+        OfNumbers(evaluator, arguments, (x, y) => x == 0 && y < 0 ? FormulaValue.Div0
+            : FormulaValue.Of(x == 0 && y == 0 ? double.NaN : Math.Pow(x, y)));
 
     // The remainder with the sign of the divisor: MOD(-3, 2) is 1.
-    private static FormulaValue Mod(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments)
+    private static FormulaValue Mod(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments) =>
+        OfNumbers(evaluator, arguments, (x, y) => y == 0 ? FormulaValue.Div0 : FormulaValue.Of(x - (y * Math.Floor(x / y))));
+
+    // The result of two numeric arguments, or the first error among them (the first argument's before the second's).
+    private static FormulaValue OfNumbers(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments, Func<double, double, FormulaValue> compute)
     {
         var x = Number(evaluator, arguments[0]);
         var y = Number(evaluator, arguments[1]);
-        if (x.IsError || y.IsError)
-        {
-            return x.IsError ? x : y;
-        }
-
-        return y.Number == 0 ? FormulaValue.Div0 : FormulaValue.Of(x.Number - (y.Number * Math.Floor(x.Number / y.Number)));
+        return x.IsError ? x : y.IsError ? y : compute(x.Number, y.Number);
     }
 
     /// <summary>

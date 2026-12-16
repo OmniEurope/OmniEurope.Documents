@@ -5,22 +5,7 @@ namespace OmniEurope.Documents.Imaging;
 internal static class JpegIdct
 {
     // cos((2x + 1) u pi / 16) scaled by C(u) / 2, with C(0) = 1/sqrt(2).
-    private static readonly float[] Basis = BuildBasis();
-
-    private static float[] BuildBasis()
-    {
-        var basis = new float[64];
-        for (var u = 0; u < 8; u++)
-        {
-            var scale = u == 0 ? 1 / Math.Sqrt(2) : 1;
-            for (var x = 0; x < 8; x++)
-            {
-                basis[(u * 8) + x] = (float)(scale / 2 * Math.Cos(((2 * x) + 1) * u * Math.PI / 16));
-            }
-        }
-
-        return basis;
-    }
+    private static readonly float[] Basis = JpegDctBasis.Values;
 
     /// <summary>A plane of <c>BlocksPerLine * 8</c> by <c>BlocksPerColumn * 8</c> samples.</summary>
     public static JpegPlane Plane(JpegComponent component, ushort[] quant)

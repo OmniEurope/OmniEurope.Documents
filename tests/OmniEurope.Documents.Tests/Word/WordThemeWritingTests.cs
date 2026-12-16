@@ -81,4 +81,38 @@ public sealed class WordThemeWritingTests
 
         Assert.DoesNotContain("word/theme/theme1.xml", DocxFactory.Entries(document.ToArray()).Keys);
     }
+
+    [Fact]
+    public void A_document_naming_theme_fonts_without_a_loaded_theme_is_written_with_a_default_theme_holding_them()
+    {
+        var document = new WordDocument();
+        document.Body.Add(new WordParagraph());
+        document.Styles.MajorFont = "Georgia";
+        document.Styles.MinorFont = "Verdana";
+
+        var bytes = document.ToArray();
+
+        var theme = XDocument.Parse(DocxFactory.Part(bytes, "word/theme/theme1.xml"));
+        Assert.Equal("Georgia", (string?)theme.Descendants(A + "majorFont").Single().Element(A + "latin")!.Attribute("typeface"));
+        Assert.Equal("Verdana", (string?)theme.Descendants(A + "minorFont").Single().Element(A + "latin")!.Attribute("typeface"));
+        Assert.Equal("4472C4", (string?)theme.Descendants(A + "accent1").Single().Element(A + "srgbClr")!.Attribute("val"));
+        Assert.Equal(3, theme.Descendants(A + "fillStyleLst").Single().Elements().Count());
+        var report = WordSchemaValidator.Validate(bytes);
+        Assert.True(report.IsValid, string.Join(Environment.NewLine, report.Errors));
+        var reloaded = WordDocument.Load(bytes);
+        Assert.Equal(("Georgia", "Verdana"), (reloaded.Styles.MajorFont, reloaded.Styles.MinorFont));
+    }
+
+    [Fact]
+    public void A_document_naming_only_one_theme_font_uses_it_for_both_font_sets()
+    {
+        var document = new WordDocument();
+        document.Body.Add(new WordParagraph());
+        document.Styles.MinorFont = "Verdana";
+
+        var theme = XDocument.Parse(DocxFactory.Part(document.ToArray(), "word/theme/theme1.xml"));
+
+        Assert.Equal("Verdana", (string?)theme.Descendants(A + "majorFont").Single().Element(A + "latin")!.Attribute("typeface"));
+        Assert.Equal("Verdana", (string?)theme.Descendants(A + "minorFont").Single().Element(A + "latin")!.Attribute("typeface"));
+    }
 }

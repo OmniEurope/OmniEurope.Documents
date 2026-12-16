@@ -223,36 +223,5 @@ internal sealed class TextExtractor
         public int Depth { get; } = depth;
     }
 
-    private sealed record TextState
-    {
-        public Matrix Ctm { get; set; } = Matrix.Identity;
-
-        public Matrix Tm { get; set; } = Matrix.Identity;
-
-        public Matrix Tlm { get; set; } = Matrix.Identity;
-
-        public PdfFontDecoder? Font { get; set; }
-
-        public double FontSize { get; set; } = 1;
-
-        public double CharSpacing { get; set; }
-
-        public double WordSpacing { get; set; }
-
-        public double HorizontalScale { get; set; } = 1;
-
-        public double Leading { get; set; }
-
-        public double Rise { get; set; }
-
-        public int RenderMode { get; set; }
-
-        public void MoveLine(double tx, double ty)
-        {
-            Tlm = new Matrix(1, 0, 0, 1, tx, ty).Multiply(Tlm);
-            Tm = Tlm;
-        }
-
-        public void Advance(double tx) => Tm = new Matrix(1, 0, 0, 1, tx, 0).Multiply(Tm);
-    }
+    private sealed record TextState : PdfTextPosition;
 }

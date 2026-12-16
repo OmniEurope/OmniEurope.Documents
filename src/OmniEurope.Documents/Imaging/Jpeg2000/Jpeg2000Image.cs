@@ -87,26 +87,15 @@ internal sealed class Jpeg2000Image(J2kImageSize size, Jpeg2000Plane[] component
     public Jpeg2000Lab? Lab { get; init; }
 
     /// <summary>The colour channels as 8-bit samples, interleaved, on the full image grid (subsampled ones repeated).</summary>
-    public byte[] Interleaved(int channels)
-    {
-        var output = new byte[(long)Width * Height * channels];
-        var o = 0;
-        for (var y = 0; y < Height; y++)
-        {
-            for (var x = 0; x < Width; x++)
-            {
-                for (var c = 0; c < channels; c++)
-                {
-                    output[o++] = c < Colors.Length ? Colors[c].At(Size.X0 + x, Size.Y0 + y) : (byte)0;
-                }
-            }
-        }
-
-        return output;
-    }
+    public byte[] Interleaved(int channels) =>
+        Interleave(channels, (c, x, y) => c < Colors.Length ? Colors[c].At(x, y) : (byte)0);
 
     /// <summary>The components' samples as they are (palette indices), interleaved, clipped to 255.</summary>
-    public byte[] Indices(int channels)
+    public byte[] Indices(int channels) =>
+        Interleave(channels, (c, x, y) => c < Components.Length ? (byte)Math.Clamp(Components[c].Raw(x, y), 0, 255) : (byte)0);
+
+    // One byte per channel of every pixel of the image area, in row order; "sample" gives channel c at the grid position (x, y).
+    private byte[] Interleave(int channels, Func<int, int, int, byte> sample)
     {
         var output = new byte[(long)Width * Height * channels];
         var o = 0;
@@ -116,7 +105,7 @@ internal sealed class Jpeg2000Image(J2kImageSize size, Jpeg2000Plane[] component
             {
                 for (var c = 0; c < channels; c++)
                 {
-                    output[o++] = c < Components.Length ? (byte)Math.Clamp(Components[c].Raw(Size.X0 + x, Size.Y0 + y), 0, 255) : (byte)0;
+                    output[o++] = sample(c, Size.X0 + x, Size.Y0 + y);
                 }
             }
         }

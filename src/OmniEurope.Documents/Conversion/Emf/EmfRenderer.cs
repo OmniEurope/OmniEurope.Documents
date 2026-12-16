@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.Text;
 using OmniEurope.Documents.Conversion.WordLayout;
 using OmniEurope.Documents.Imaging;
+using OmniEurope.Documents.Internal;
 using OmniEurope.Documents.Pdf;
 using OmniEurope.Documents.Pdf.Writing;
 
@@ -299,11 +300,7 @@ internal sealed class EmfPlayer(PaintContext paint, EmfTransform output, (double
             var (p0, p1, p2, p3) = (points[i - 1], points[i], points[i + 1], points[i + 2]);
             for (var step = 1; step <= 12; step++)
             {
-                var t = step / 12.0;
-                var u = 1 - t;
-                result.Add((
-                    (u * u * u * p0.X) + (3 * u * u * t * p1.X) + (3 * u * t * t * p2.X) + (t * t * t * p3.X),
-                    (u * u * u * p0.Y) + (3 * u * u * t * p1.Y) + (3 * u * t * t * p2.Y) + (t * t * t * p3.Y)));
+                result.Add(CubicBezier.At(p0, p1, p2, p3, step / 12.0));
             }
         }
 
