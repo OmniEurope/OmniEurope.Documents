@@ -334,13 +334,21 @@ internal sealed class PdfFontDecoder
 
         var clear = Encoding.Latin1.GetString(store.DecodeBytes(program).AsSpan(0, Math.Min(64 * 1024, (int)store.Number(program, "Length1", 64 * 1024))));
         var result = new Dictionary<int, string>();
-        foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(clear, @"dup\s+(\d+)\s*/([^\s/\[\]{}()<>%]+)\s+put"))
+        try
         {
-            var code = int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
-            if (code < 256 && GlyphNames.ToUnicode(match.Groups[2].Value) is { } text)
+            foreach (System.Text.RegularExpressions.Match match in Rendering.Fonts.Type1Font.EncodingPattern.Matches(clear))
             {
-                result[code] = text;
+                var code = int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+                if (code < 256 && GlyphNames.ToUnicode(match.Groups[2].Value) is { } text)
+                {
+                    result[code] = text;
+                }
             }
+        }
+        catch (System.Text.RegularExpressions.RegexMatchTimeoutException)
+        {
+            // A font program that takes too long to read has no usable built-in encoding: the base encoding stays.
+            return null;
         }
 
         return result.Count > 0 ? result : null;

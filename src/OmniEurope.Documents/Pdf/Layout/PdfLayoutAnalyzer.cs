@@ -266,7 +266,8 @@ internal static class XyCut
 /// <summary>Marks running headers, footers and page numbers.</summary>
 internal static class Decorations
 {
-    private static readonly Regex Digits = new(@"\d+", RegexOptions.CultureInvariant);
+    private static readonly Regex Digits = new(@"\d+", RegexOptions.CultureInvariant, Internal.RegexLimits.MatchTimeout);
+    private static readonly Regex PageNumber = new(@"^(page\s*)?[-–]?\s*\d+(\s*(/|sur|of|de)\s*\d+)?\s*[-–]?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Internal.RegexLimits.MatchTimeout);
 
     public static List<PdfPageLayout> Mark(List<PdfPageLayout> pages)
     {
@@ -325,6 +326,6 @@ internal static class Decorations
     private static bool IsPageNumber(PdfTextBlock block)
     {
         var text = block.Text.Trim();
-        return text.Length is > 0 and < 16 && Regex.IsMatch(text, @"^(page\s*)?[-–]?\s*\d+(\s*(/|sur|of|de)\s*\d+)?\s*[-–]?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        return text.Length is > 0 and < 16 && PageNumber.IsMatch(text);
     }
 }

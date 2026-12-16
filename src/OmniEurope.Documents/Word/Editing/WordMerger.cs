@@ -398,5 +398,5 @@ internal sealed class WordMerger(WordEditor target, WordEditor source)
         }
     }
 
-    private static readonly Regex TrailingDigits = new(@"\d+$", RegexOptions.CultureInvariant);
+    private static readonly Regex TrailingDigits = new(@"\d+$", RegexOptions.CultureInvariant, Internal.RegexLimits.MatchTimeout);
 }

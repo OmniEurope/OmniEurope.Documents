@@ -25,7 +25,7 @@ internal sealed class HtmlWordWriter
         "dd", "dt", "dl", "form", "fieldset", "details", "summary", "body", "html", "caption", "legend",
     };
 
-    private static readonly Regex Spaces = new(@"\s+", RegexOptions.CultureInvariant);
+    private static readonly Regex Spaces = new(@"\s+", RegexOptions.CultureInvariant, Internal.RegexLimits.MatchTimeout);
 
     private readonly WordDocument _document;
     private readonly CssClassRules _rules;

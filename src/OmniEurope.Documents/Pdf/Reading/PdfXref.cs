@@ -18,6 +18,9 @@ internal readonly record struct XrefEntry(long Offset, int Generation, int Strea
 /// </summary>
 internal static class PdfXref
 {
+    // The lookbehind rules out the non-backtracking engine, so the scan of a damaged file is bounded by time instead.
+    internal static readonly System.Text.RegularExpressions.Regex ObjectHeader = new(@"(?<![0-9])(\d{1,10})\s+(\d{1,5})\s+obj\b", System.Text.RegularExpressions.RegexOptions.CultureInvariant, Internal.RegexLimits.MatchTimeout);
+
     public static (Dictionary<int, XrefEntry> Entries, PdfDictionary Trailer, bool Repaired, long StartXref, bool StreamXref) Load(byte[] data)
     {
         try
@@ -200,12 +203,19 @@ internal static class PdfXref
         var entries = new Dictionary<int, XrefEntry>();
         var trailer = new PdfDictionary();
         var text = Encoding.Latin1.GetString(data);
-        foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(text, @"(?<![0-9])(\d{1,10})\s+(\d{1,5})\s+obj\b"))
+        try
         {
-            if (int.TryParse(match.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var number))
+            foreach (System.Text.RegularExpressions.Match match in ObjectHeader.Matches(text))
             {
-                entries[number] = new XrefEntry(match.Index, int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture), 0, 0);
+                if (int.TryParse(match.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var number))
+                {
+                    entries[number] = new XrefEntry(match.Index, int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture), 0, 0);
+                }
             }
+        }
+        catch (System.Text.RegularExpressions.RegexMatchTimeoutException exception)
+        {
+            throw new InvalidDataException("The object scan of a damaged file took too long.", exception);
         }
 
         var position = 0;

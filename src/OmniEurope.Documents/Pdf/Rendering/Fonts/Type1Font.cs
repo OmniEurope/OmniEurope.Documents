@@ -16,9 +16,9 @@ internal sealed class Type1Font
     private const ushort CharStringKey = 4330;
     private const int MaxSubroutine = 0xFFFF;
     // A font program is untrusted input: the patterns match in linear time and give up after a fixed delay.
-    private static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan MatchTimeout = Internal.RegexLimits.MatchTimeout;
     private static readonly Regex MatrixPattern = Pattern(@"/FontMatrix\s*\[([^\]]*)\]");
-    private static readonly Regex EncodingPattern = Pattern(@"dup\s+(\d+)\s*/([^\s/\[\]{}()<>%]+)\s+put");
+    internal static readonly Regex EncodingPattern = Pattern(@"dup\s+(\d+)\s*/([^\s/\[\]{}()<>%]+)\s+put");
     private static readonly Regex SubroutinePattern = Pattern(@"dup\s+(\d+)\s+(\d+)\s+(RD|-\|)\s");
     private static readonly Regex CharStringPattern = Pattern(@"/([^\s/\[\]{}()<>%]+)\s+(\d+)\s+(RD|-\|)\s");
 
