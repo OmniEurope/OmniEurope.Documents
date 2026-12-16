@@ -39,7 +39,7 @@ internal static class HtmlPageStyle
         }
 
         head.Open("style", ("nonce", nonce));
-        head.Raw(css);
+        head.StyleText(css);
         head.Close("style");
     }
 }

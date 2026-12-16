@@ -15,8 +15,12 @@ internal sealed class Type1Font
     private const ushort EexecKey = 55665;
     private const ushort CharStringKey = 4330;
     private const int MaxSubroutine = 0xFFFF;
-    private static readonly Regex MatrixPattern = new(@"/FontMatrix\s*\[([^\]]*)\]", RegexOptions.CultureInvariant);
-    private static readonly Regex EncodingPattern = new(@"dup\s+(\d+)\s*/([^\s/\[\]{}()<>%]+)\s+put", RegexOptions.CultureInvariant);
+    // A font program is untrusted input: the patterns match in linear time and give up after a fixed delay.
+    private static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(5);
+    private static readonly Regex MatrixPattern = Pattern(@"/FontMatrix\s*\[([^\]]*)\]");
+    private static readonly Regex EncodingPattern = Pattern(@"dup\s+(\d+)\s*/([^\s/\[\]{}()<>%]+)\s+put");
+    private static readonly Regex SubroutinePattern = Pattern(@"dup\s+(\d+)\s+(\d+)\s+(RD|-\|)\s");
+    private static readonly Regex CharStringPattern = Pattern(@"/([^\s/\[\]{}()<>%]+)\s+(\d+)\s+(RD|-\|)\s");
 
     private Type1Font(Matrix matrix, Dictionary<int, string> encoding, List<byte[]> subrs, Dictionary<string, byte[]> charStrings)
     {
@@ -124,7 +128,7 @@ internal sealed class Type1Font
         var subrStart = text.IndexOf("/Subrs", StringComparison.Ordinal);
         if (subrStart >= 0)
         {
-            ReadBinaries(plain, text, subrStart, charStart < 0 ? text.Length : charStart, @"dup\s+(\d+)\s+(\d+)\s+(RD|-\|)\s", (key, data) =>
+            ReadBinaries(plain, text, subrStart, charStart < 0 ? text.Length : charStart, SubroutinePattern, (key, data) =>
             {
                 // Subroutine numbers past 65,535 are not real programs: such an entry would grow the table by
                 // billions of slots, so it is skipped.
@@ -144,15 +148,16 @@ internal sealed class Type1Font
 
         if (charStart >= 0)
         {
-            ReadBinaries(plain, text, charStart, text.Length, @"/([^\s/\[\]{}()<>%]+)\s+(\d+)\s+(RD|-\|)\s", (key, data) => charStrings[key] = Charstring(data, lenIV));
+            ReadBinaries(plain, text, charStart, text.Length, CharStringPattern, (key, data) => charStrings[key] = Charstring(data, lenIV));
         }
 
         return (subrs, charStrings);
     }
 
-    private static void ReadBinaries(byte[] plain, string text, int start, int end, string pattern, Action<string, byte[]> add)
+    private static Regex Pattern(string pattern) => new(pattern, RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, MatchTimeout);
+
+    private static void ReadBinaries(byte[] plain, string text, int start, int end, Regex regex, Action<string, byte[]> add)
     {
-        var regex = new Regex(pattern, RegexOptions.CultureInvariant);
         var position = start;
         while (position < end && regex.Match(text, position) is { Success: true } match && match.Index < end)
         {

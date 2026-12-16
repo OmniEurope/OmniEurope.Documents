@@ -164,42 +164,51 @@ internal static class PdfAChecker
         var text = Encoding.Latin1.GetString(pdf);
         foreach (var (number, offset) in offsets)
         {
-            var head = ObjectPattern.Match(text, (int)offset);
-            var close = text.IndexOf("endobj", (int)offset, StringComparison.Ordinal);
-            if (!head.Success || head.Index != offset || head.Groups[1].Value != number.ToString(CultureInfo.InvariantCulture) || close < 1 || text[close - 1] != '\n')
+            if (!IsDelimited(text, number, offset))
             {
                 violations.Add($"6.1.9: object {number} is not delimited by obj and endobj lines");
                 continue;
             }
 
-            if (store.Resolve(new PdfReference(number, 0)) is not PdfStream stream)
+            if (store.Resolve(new PdfReference(number, 0)) is PdfStream stream)
             {
-                continue;
+                CheckStream(text, store, (number, offset), stream, violations);
             }
+        }
+    }
 
-            var keyword = text.IndexOf("stream", (int)offset, StringComparison.Ordinal);
-            var dataStart = keyword + (text[keyword + 6] == '\r' ? 8 : 7);
-            var length = ((PdfNumber)stream["Length"]!).IntValue;
-            if (text[keyword + 6] is not ('\n' or '\r') || text.Substring(dataStart + length, 10) != "\nendstream")
-            {
-                violations.Add($"6.1.7.1: stream {number} is not framed by its keywords and Length");
-            }
+    private static bool IsDelimited(string text, int number, long offset)
+    {
+        var head = ObjectPattern.Match(text, (int)offset);
+        var close = text.IndexOf("endobj", (int)offset, StringComparison.Ordinal);
+        return head.Success && head.Index == offset && head.Groups[1].Value == number.ToString(CultureInfo.InvariantCulture) && close >= 1 && text[close - 1] == '\n';
+    }
 
-            if (stream.ContainsKey("F") || stream.ContainsKey("FFilter") || stream.ContainsKey("FDecodeParms"))
-            {
-                violations.Add($"6.1.7.1: stream {number} refers to an external file");
-            }
+    private static void CheckStream(string text, PdfObjectStore store, (int Number, long Offset) at, PdfStream stream, List<string> violations)
+    {
+        var (number, offset) = at;
+        var keyword = text.IndexOf("stream", (int)offset, StringComparison.Ordinal);
+        var dataStart = keyword + (text[keyword + 6] == '\r' ? 8 : 7);
+        var length = ((PdfNumber)stream["Length"]!).IntValue;
+        if (text[keyword + 6] is not ('\n' or '\r') || text.Substring(dataStart + length, 10) != "\nendstream")
+        {
+            violations.Add($"6.1.7.1: stream {number} is not framed by its keywords and Length");
+        }
 
-            var filters = store.Get(stream, "Filter") switch
-            {
-                PdfName name => [name.Value],
-                PdfArray array => array.Items.OfType<PdfName>().Select(n => n.Value).ToList(),
-                _ => new List<string>(),
-            };
-            if (filters.Any(f => f is "LZWDecode" or "Crypt"))
-            {
-                violations.Add($"6.1.7.2: stream {number} uses {string.Join(", ", filters)}");
-            }
+        if (stream.ContainsKey("F") || stream.ContainsKey("FFilter") || stream.ContainsKey("FDecodeParms"))
+        {
+            violations.Add($"6.1.7.1: stream {number} refers to an external file");
+        }
+
+        var filters = store.Get(stream, "Filter") switch
+        {
+            PdfName name => [name.Value],
+            PdfArray array => array.Items.OfType<PdfName>().Select(n => n.Value).ToList(),
+            _ => new List<string>(),
+        };
+        if (filters.Any(f => f is "LZWDecode" or "Crypt"))
+        {
+            violations.Add($"6.1.7.2: stream {number} uses {string.Join(", ", filters)}");
         }
     }
 
@@ -340,15 +349,7 @@ internal static class PdfAChecker
     {
         var type = (store.Get(dictionary, "Type") as PdfName)?.Value;
         var subtype = (store.Get(dictionary, "Subtype") as PdfName)?.Value;
-        if (subtype == "Image")
-        {
-            Image(store, dictionary, violations);
-        }
-        else if (subtype is "PS" || dictionary.ContainsKey("Subtype2") || (subtype == "Form" && (dictionary.ContainsKey("OPI") || dictionary.ContainsKey("Ref"))))
-        {
-            violations.Add("6.2.9: a PostScript, OPI or reference XObject");
-        }
-
+        XObject(store, dictionary, subtype, violations);
         if (type == "ExtGState" || dictionary.ContainsKey("ca") || dictionary.ContainsKey("CA"))
         {
             GraphicsState(store, dictionary, violations);
@@ -367,6 +368,18 @@ internal static class PdfAChecker
         if (store.Get(dictionary, "S") is PdfName action && ForbiddenActions.Contains(action.Value))
         {
             violations.Add("6.5.1: a " + action.Value + " action");
+        }
+    }
+
+    private static void XObject(PdfObjectStore store, PdfDictionary dictionary, string? subtype, List<string> violations)
+    {
+        if (subtype == "Image")
+        {
+            Image(store, dictionary, violations);
+        }
+        else if (subtype is "PS" || dictionary.ContainsKey("Subtype2") || (subtype == "Form" && (dictionary.ContainsKey("OPI") || dictionary.ContainsKey("Ref"))))
+        {
+            violations.Add("6.2.9: a PostScript, OPI or reference XObject");
         }
     }
 
@@ -455,24 +468,33 @@ internal static class PdfAChecker
                 nesting = 0;
             }
 
-            if (op is "k" or "K" || (op is "cs" or "CS" && operation.Operands.FirstOrDefault() is PdfName { Value: "DeviceCMYK" }))
+            if (IsCmyk(operation))
             {
                 violations.Add("6.2.4.3: CMYK colour under an RGB output intent");
             }
 
-            font = op == "Tf" && operation.Operands.Count >= 2 ? store.Get(store.Get<PdfDictionary>(resources, "Font"), ((PdfName)operation.Operands[^2]).Value) as PdfDictionary : font;
+            font = op == "Tf" && operation.Operands.Count >= 2 ? FontNamed(store, resources, operation) : font;
             foreach (var shown in Shown(operation))
             {
                 Codes(store, font, shown, level, violations);
             }
 
-            if (op == "Do" && depth < 8 && store.Get(store.Get<PdfDictionary>(resources, "XObject"), ((PdfName)operation.Operands[0]).Value) is PdfStream { } form
-                && store.Get(form, "Subtype") is PdfName { Value: "Form" })
+            if (op == "Do" && depth < 8 && FormNamed(store, resources, operation) is { } form)
             {
                 Content(store, store.DecodeBytes(form), store.Get<PdfDictionary>(form, "Resources") ?? resources, level, violations, depth + 1);
             }
         }
     }
+
+    private static bool IsCmyk(ContentOperation operation) =>
+        operation.Operator is "k" or "K" || (operation.Operator is "cs" or "CS" && operation.Operands.FirstOrDefault() is PdfName { Value: "DeviceCMYK" });
+
+    private static PdfDictionary? FontNamed(PdfObjectStore store, PdfDictionary? resources, ContentOperation operation) =>
+        store.Get(store.Get<PdfDictionary>(resources, "Font"), ((PdfName)operation.Operands[^2]).Value) as PdfDictionary;
+
+    private static PdfStream? FormNamed(PdfObjectStore store, PdfDictionary? resources, ContentOperation operation) =>
+        store.Get(store.Get<PdfDictionary>(resources, "XObject"), ((PdfName)operation.Operands[0]).Value) is PdfStream form
+        && store.Get(form, "Subtype") is PdfName { Value: "Form" } ? form : null;
 
     private static IEnumerable<PdfString> Shown(ContentOperation operation) => operation.Operator switch
     {

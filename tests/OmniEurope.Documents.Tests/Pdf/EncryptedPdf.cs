@@ -86,7 +86,20 @@ internal static class EncryptedPdf
         };
         var encryptMetadata = cipher is not (PdfCipher.Aes128 or PdfCipher.Aes128ClearStrings);
 
-        // Algorithm 3: the O entry.
+        var o = OwnerEntry(revision, length, userPassword, ownerPassword);
+        var key = FileKey(revision, length, userPassword, o, encryptMetadata);
+        var u = UserEntry(revision, key);
+        var filters = revision == 4
+            ? "/CF << /StdCF << /CFM /AESV2 /AuthEvent /DocOpen /Length 16 >> >> /StmF /StdCF /StrF " + (cipher == PdfCipher.Aes128ClearStrings ? "/Identity" : "/StdCF") + " /EncryptMetadata false "
+            : string.Empty;
+        var version = revision switch { 2 => 1, 3 => 2, _ => 4 };
+        var dictionary = $"<< /Filter /Standard /V {version} /R {revision} /Length {length * 8} {filters}/O <{Convert.ToHexString(o)}> /U <{Convert.ToHexString(u)}> /P {Permissions} >>";
+        return (key, Ascii(dictionary));
+    }
+
+    // Algorithm 3: the O entry.
+    private static byte[] OwnerEntry(int revision, int length, string userPassword, string ownerPassword)
+    {
         var ownerHash = MD5.HashData(Pad(ownerPassword.Length > 0 ? ownerPassword : userPassword));
         for (var i = 0; revision >= 3 && i < 50; i++)
         {
@@ -100,7 +113,12 @@ internal static class EncryptedPdf
             o = Rc4(Xor(ownerKey, i), o);
         }
 
-        // Algorithm 2: the file key.
+        return o;
+    }
+
+    // Algorithm 2: the file key.
+    private static byte[] FileKey(int revision, int length, string userPassword, byte[] o, bool encryptMetadata)
+    {
         var p = BitConverter.GetBytes(Permissions);
         byte[] input = [.. Pad(userPassword), .. o, .. p, .. FileId, .. encryptMetadata ? Array.Empty<byte>() : [0xFF, 0xFF, 0xFF, 0xFF]];
         var key = MD5.HashData(input)[..length];
@@ -109,31 +127,25 @@ internal static class EncryptedPdf
             key = MD5.HashData(key)[..length];
         }
 
-        // Algorithms 4 and 5: the U entry.
-        byte[] u;
-        if (revision == 2)
-        {
-            u = Rc4(key, Padding);
-        }
-        else
-        {
-            var check = Rc4(key, MD5.HashData([.. Padding, .. FileId]));
-            for (var i = 1; i <= 19; i++)
-            {
-                check = Rc4(Xor(key, i), check);
-            }
-
-            u = [.. check, .. new byte[16]];
-        }
-
-        var filters = revision == 4
-            ? "/CF << /StdCF << /CFM /AESV2 /AuthEvent /DocOpen /Length 16 >> >> /StmF /StdCF /StrF " + (cipher == PdfCipher.Aes128ClearStrings ? "/Identity" : "/StdCF") + " /EncryptMetadata false "
-            : string.Empty;
-        var version = revision switch { 2 => 1, 3 => 2, _ => 4 };
-        var dictionary = $"<< /Filter /Standard /V {version} /R {revision} /Length {length * 8} {filters}/O <{Convert.ToHexString(o)}> /U <{Convert.ToHexString(u)}> /P {Permissions} >>";
-        return (key, Ascii(dictionary));
+        return key;
     }
 
+    // Algorithms 4 and 5: the U entry.
+    private static byte[] UserEntry(int revision, byte[] key)
+    {
+        if (revision == 2)
+        {
+            return Rc4(key, Padding);
+        }
+
+        var check = Rc4(key, MD5.HashData([.. Padding, .. FileId]));
+        for (var i = 1; i <= 19; i++)
+        {
+            check = Rc4(Xor(key, i), check);
+        }
+
+        return [.. check, .. new byte[16]];
+    }
     private static (byte[] Key, byte[] Dictionary) Revision5Or6(string userPassword, string ownerPassword, int revision)
     {
         var fileKey = RandomNumberGenerator.GetBytes(32);

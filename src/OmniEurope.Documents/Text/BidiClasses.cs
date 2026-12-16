@@ -30,8 +30,12 @@ internal static class BidiClasses
             return listed;
         }
 
-        var block = Block(codePoint);
-        return CharUnicodeInfo.GetUnicodeCategory(codePoint) switch
+        return ByCategory(codePoint, CharUnicodeInfo.GetUnicodeCategory(codePoint), Block(codePoint));
+    }
+
+    private static BidiClass ByCategory(int codePoint, UnicodeCategory category, BidiClass? block)
+    {
+        return category switch
         {
             UnicodeCategory.NonSpacingMark or UnicodeCategory.EnclosingMark => BidiClass.NSM,
             UnicodeCategory.DecimalDigitNumber => block == BidiClass.R ? BidiClass.R : BidiClass.L,
@@ -41,7 +45,7 @@ internal static class BidiClasses
             UnicodeCategory.Control or UnicodeCategory.Format => BidiClass.BN,
             UnicodeCategory.CurrencySymbol => BidiClass.ET,
             UnicodeCategory.OtherNotAssigned => Unassigned(codePoint, block),
-            var category when IsPunctuationOrSymbol(category) => block ?? BidiClass.ON,
+            _ when IsPunctuationOrSymbol(category) => block ?? BidiClass.ON,
             _ => block ?? BidiClass.L,
         };
     }

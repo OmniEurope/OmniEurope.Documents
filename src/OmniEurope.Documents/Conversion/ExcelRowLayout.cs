@@ -106,14 +106,14 @@ internal sealed class ExcelRowLayout
         var (left, right) = (c, c);
         while (Room(left, right) < needed)
         {
-            if ((directions.Left && left == _range.FirstColumn) || (directions.Right && right == _range.LastColumn))
+            if (AtEdge(left, right, directions))
             {
                 return null;
             }
 
             var growLeft = directions.Left && Free(left - 1);
             var growRight = directions.Right && Free(right + 1);
-            if (directions.Left && directions.Right ? !(growLeft && growRight) : !(growLeft || growRight))
+            if (!CanGrow(directions, growLeft, growRight))
             {
                 break;
             }
@@ -129,6 +129,14 @@ internal sealed class ExcelRowLayout
 
         return left == right && Room(c, c) >= needed ? null : new ExcelRun(left, right);
     }
+
+    // The run reached the edge of the range in a direction it may grow to.
+    private bool AtEdge(int left, int right, (bool Left, bool Right) directions) =>
+        (directions.Left && left == _range.FirstColumn) || (directions.Right && right == _range.LastColumn);
+
+    // A run that may grow on both sides grows only when both neighbours are free, else when one is.
+    private static bool CanGrow((bool Left, bool Right) directions, bool growLeft, bool growRight) =>
+        directions.Left && directions.Right ? growLeft && growRight : growLeft || growRight;
 
     // Each column is its own cell, except a merged range: one cell over its columns.
     private List<ExcelSegment> Segments()

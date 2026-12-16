@@ -24,6 +24,13 @@ internal static class WordPropertyWriter
         Add(element, Flag("strike", p.Strike));
         Add(element, Flag("dstrike", p.DoubleStrike));
         Add(element, Flag("vanish", p.Hidden));
+        AddAppearance(element, p);
+        return element.HasElements ? element : null;
+    }
+
+    // The colour, size, underline, shading, alignment and language of a run, after its flags.
+    private static void AddAppearance(XElement element, WordRunProperties p)
+    {
         Add(element, p.Color is null ? null : ValElement("color", p.Color));
         Add(element, p.CharacterSpacing is { } spacing ? ValElement("spacing", ToTwips(spacing)) : null);
         Add(element, p.Position is { } position ? ValElement("position", Format((int)Math.Round(position * 2))) : null);
@@ -40,7 +47,6 @@ internal static class WordPropertyWriter
         }) : null);
         Add(element, Flag("rtl", p.RightToLeft));
         Add(element, Language(p));
-        return element.HasElements ? element : null;
     }
 
     private static XElement? Fonts(WordRunProperties p)

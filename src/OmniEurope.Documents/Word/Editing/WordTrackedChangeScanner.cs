@@ -152,12 +152,7 @@ internal static class WordTrackedChangeScanner
 
         if (parent == W + "rPr")
         {
-            return element.Parent!.Parent?.Name != W + "pPr" ? null : name switch
-            {
-                "ins" => WordTrackedChangeKind.ParagraphMarkInsertion,
-                "del" => WordTrackedChangeKind.ParagraphMarkDeletion,
-                _ => WordTrackedChangeKind.Move,
-            };
+            return element.Parent!.Parent?.Name != W + "pPr" ? null : ParagraphMarkKind(name);
         }
 
         if (parent == W + "numPr")
@@ -177,6 +172,13 @@ internal static class WordTrackedChangeScanner
             _ => WordTrackedChangeKind.Move,
         };
     }
+
+    private static WordTrackedChangeKind ParagraphMarkKind(string name) => name switch
+    {
+        "ins" => WordTrackedChangeKind.ParagraphMarkInsertion,
+        "del" => WordTrackedChangeKind.ParagraphMarkDeletion,
+        _ => WordTrackedChangeKind.Move,
+    };
 
     private static ScannedChange Single(WordTrackedChangeKind kind, string partName, XElement element) =>
         new(kind, partName, element, Attr(element, "id"), [element]);

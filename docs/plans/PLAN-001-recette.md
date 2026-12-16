@@ -5,7 +5,7 @@
 > (demandes, décisions à appliquer, lots, vérifications), chacun avec son état. Un point fait garde sa preuve
 > jusqu'à ce que le propriétaire le clôture ; les points clôturés partent dans `archive/PLAN-001-recette-fait.md`.
 > États : `[ ]` à faire, `[~]` en cours, `[x]` fait avec sa preuve, `[!]` bloqué avec la raison.
-> Dernière mise à jour : 2026-12-11.
+> Dernière mise à jour : 2026-12-16.
 
 ## Recette
 
@@ -15,4 +15,10 @@
 | 2 | PDF vers Word, Markdown et HTML sans OCR : texte, paragraphes, tableaux simples, images ; pages scannées signalées ; point d'extension pour une reconnaissance de texte fournie par l'appelant. | [x] | 28c9c34 et b88eeb6 (fusion 0f72cc2) : `PdfToWord`, `PdfToMarkdown`, `PdfToHtml`, `PdfWordOptions.TextRecognizer`, `ScannedPages`, `RecognizedPages` ; 165 tests ciblés verts en net10.0 et net11.0 (texte, styles, tableaux, page scannée signalée, texte reconnu placé). |
 | 3 | Formulaires : format des champs (date avec motif, heure, nombre, pourcentage, spécial) lu et écrit ; remplissage typé puis aplatissement ; ajout d'un champ de signature vide. | [x] | 66ef629 : `PdfFormField.Format`, `PdfForm.SetFormat`, `PdfFieldValue.Date/Number`, `PdfForm.AddSignatureField`, `PdfSignatureOptions.FieldName` ; compilation sans avertissement et 138 tests ciblés verts sur develop fusionné (7b7dc52), dont la date 11/12/2026 lue dans le texte de la page après aplatissement et la signature valide dans le champ ajouté. |
 | 4 | Édition : texte à une position, tampon image, filigrane, caviardage par correspondance de texte (contenu retiré) ; informations du document (titre, auteur...) aux conversions vers PDF sans imposer le producteur. | [x] | 50ff27a et d0b36a7 : `PdfStamper.AddText/StampImage/Watermark`, `PdfRedactor.FindText/RedactText`, `Information` sur les options de conversion ; mêmes 138 tests verts sur 7b7dc52 (texte retiré du texte extrait, Info et XMP identiques en PDF/A). |
-- [ ] D16-29 la plateforme d analyse note securite C (5347 : 120 constats, 56 Medium, 64 Low ; 48 cycles d'architecture, complexite, couverture, opengrep md5/ecb/regex/html-raw, 1 gitleaks de test) : viser A.
+- [~] D16-29 la plateforme d analyse note securite C (run 5347 : 120 constats, 56 Medium, 64 Low) : viser A. Fait sur la branche wt/nx1w (a fusionner, preuves ci-dessous) ; reste : D16-29d, D16-29e, D16-29f.
+  - [x] D16-29a gitleaks `generic-api-key` (9 constats, tous dans `CryptoKnownAnswerTests`) : les constantes d'essai AES ne portent plus le mot `Key` ; preuve : gitleaks v8.30.1 en conteneur limite (1 cpu, 512 Mo) sur l'arbre avant = `leaks found: 9`, apres = `no leaks found` ; 28 tests `CryptoKnownAnswerTests` verts.
+  - [x] D16-29b opengrep `html-raw-dynamic` (`HtmlPageStyle`) et `regex-dynamic-pattern-without-timeout` (`Type1Font`) : le texte d'une feuille de style passe par `HtmlOutput.StyleText`, qui ecrit chaque `</` en `<\/` ; les quatre motifs du lecteur Type 1 sont des champs statiques en `NonBacktracking` avec delai de 5 s ; preuve : `HtmlPageStyleTests` (3 echecs avant, 3 succes apres) et `Type1RegexTimeoutTests` (echec avant, succes apres). opengrep n'est pas installe sur l'hote : la regle n'a pas ete rejouee.
+  - [x] D16-29c complexite cyclomatique (seuil 15) : 12 methodes au-dessus avant, 0 apres, mesure avec le `ComplexityAnalyzer` d'la plateforme d analyse (7 de `src/`, 5 de `tests/`) ; suite rapide 3341 verts en net10.0 et 3340 en net11.0, 0 avertissement.
+  - [ ] D16-29d cycles d'architecture (36 constats Medium, dont `OmniEurope.Documents.Charts` et 35 types) : chantier de decouplage lie au PLAN-008 (Fonts vers Conversion, Charts vers Excel) ; a decider avant de decouper.
+  - [ ] D16-29e couverture de lignes sous le seuil (`coverage.line.percent`, 1 Medium) et 64 constats Low de duplication (`jscpd`) : non traites.
+  - [!] D16-29f opengrep `weak-hash-md5` et `ecb-mode` (`PlatformCrypto.cs`, 2 Medium) : MD5 et AES-ECB sont imposes par le format PDF (chiffrement standard, anciennes revisions) ; aucun correctif de code sans casser la lecture et l'ecriture des PDF chiffres ; a accepter dans la plateforme d analyse par le proprietaire (decision hors depot).

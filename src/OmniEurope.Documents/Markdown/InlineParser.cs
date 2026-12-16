@@ -183,30 +183,26 @@ internal sealed class InlineParser(MarkdownOptions options, IReadOnlyDictionary<
         _position += count;
         var before = start == 0 ? '\n' : PreviousCodePoint(start);
         var after = _position >= _subject.Length ? '\n' : NextCodePoint(_position);
+        var (canOpen, canClose) = Flanking(c, before, after);
+        var item = AppendText(_subject.Substring(start, count));
+        if ((canOpen || canClose) && (c != '~' || count <= 2))
+        {
+            _list.PushDelimiter(item, c, count, canOpen, canClose);
+        }
+    }
+
+    // Whether a run of c can open and can close emphasis, from the code points around it.
+    private static (bool CanOpen, bool CanClose) Flanking(char c, int before, int after)
+    {
         var beforeSpace = IsWhitespace(before);
         var afterSpace = IsWhitespace(after);
         var beforePunct = InlineList.IsPunctuation(before);
         var afterPunct = InlineList.IsPunctuation(after);
         var leftFlanking = !afterSpace && (!afterPunct || beforeSpace || beforePunct);
         var rightFlanking = !beforeSpace && (!beforePunct || afterSpace || afterPunct);
-        bool canOpen;
-        bool canClose;
-        if (c == '_')
-        {
-            canOpen = leftFlanking && (!rightFlanking || beforePunct);
-            canClose = rightFlanking && (!leftFlanking || afterPunct);
-        }
-        else
-        {
-            canOpen = leftFlanking;
-            canClose = rightFlanking;
-        }
-
-        var item = AppendText(_subject.Substring(start, count));
-        if ((canOpen || canClose) && (c != '~' || count <= 2))
-        {
-            _list.PushDelimiter(item, c, count, canOpen, canClose);
-        }
+        return c == '_'
+            ? (leftFlanking && (!rightFlanking || beforePunct), rightFlanking && (!leftFlanking || afterPunct))
+            : (leftFlanking, rightFlanking);
     }
 
     private int NextCodePoint(int index) =>

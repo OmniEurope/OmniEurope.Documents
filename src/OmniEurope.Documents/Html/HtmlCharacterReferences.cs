@@ -105,8 +105,7 @@ internal static class HtmlCharacterReferences
             runEnd++;
         }
 
-        if (runEnd == i + 1 || runEnd < text.Length && text[runEnd] == ';'
-            && (Known(text[i..(runEnd + 1)]) || LongerNames.Contains(text[(i + 1)..runEnd])))
+        if (runEnd == i + 1 || IsWholeName(text, i, runEnd))
         {
             return (null, 0);
         }
@@ -126,6 +125,10 @@ internal static class HtmlCharacterReferences
 
         return ($"&{UpperCase.GetValueOrDefault(name, name)};", semicolon ? after + 1 : after);
     }
+
+    // A run of letters and digits closed by a semicolon that is a complete reference, or the start of a longer one.
+    private static bool IsWholeName(string text, int i, int runEnd) =>
+        runEnd < text.Length && text[runEnd] == ';' && (Known(text[i..(runEnd + 1)]) || LongerNames.Contains(text[(i + 1)..runEnd]));
 
     private static bool Known(string reference) => WebUtility.HtmlDecode(reference) != reference;
 }
