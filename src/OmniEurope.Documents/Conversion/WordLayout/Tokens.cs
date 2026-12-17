@@ -34,7 +34,7 @@ internal sealed class PaintContext(PdfCanvas canvas, LayoutContext layout)
     public List<Action>? Front { get; set; }
 
     /// <summary>Where the floating shapes of the page body were placed, by anchor.</summary>
-    public IReadOnlyDictionary<AnchorToken, (double X, double Y)> Floats { get; init; } = new Dictionary<AnchorToken, (double X, double Y)>();
+    public IReadOnlyDictionary<Token, (double X, double Y)> Floats { get; init; } = new Dictionary<Token, (double X, double Y)>();
 
     public string FieldText(string kind) => new FieldValues(PageNumber, PageFormat, PageCount, SectionPages).Text(kind);
 }

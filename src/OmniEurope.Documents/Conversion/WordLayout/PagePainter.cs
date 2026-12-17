@@ -35,7 +35,7 @@ internal sealed class PagePainter(LayoutContext context, bool bookmarks)
                 Margins = (page.BodyLeft, page.Setup.MarginTop, page.BodyWidth, page.Setup.Height - page.Setup.MarginTop - page.Setup.MarginBottom),
                 Column = (page.BodyLeft, page.BodyWidth),
                 PageSize = (page.Setup.Width, page.Setup.Height),
-                Floats = page.Floats.GroupBy(f => f.Token).ToDictionary(g => g.Key, g => (g.Last().X, g.Last().Y)),
+                Floats = page.Floats.GroupBy(f => f.Token).ToDictionary(g => (Token)g.Key, g => (g.Last().X, g.Last().Y)),
             };
             Stack(paint, page.Header, page.BodyLeft, page.Setup.HeaderDistance, page.BodyWidth);
             Stack(paint, page.Footer, page.BodyLeft, page.Setup.Height - page.Setup.FooterDistance - page.FooterHeight, page.BodyWidth);

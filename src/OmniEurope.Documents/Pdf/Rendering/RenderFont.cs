@@ -25,11 +25,93 @@ internal sealed class RenderContext(FontLibrary fonts)
     {
         if (!_fonts.TryGetValue(dictionary, out var font))
         {
-            font = RenderFont.Load(store, dictionary, this);
+            font = RenderFonts.Load(store, dictionary, Fonts, Gap);
             _fonts[dictionary] = font;
         }
 
         return font;
+    }
+}
+
+/// <summary>Loads the font a PDF font dictionary draws with: its embedded program, else a bundled look-alike.</summary>
+internal static class RenderFonts
+{
+    public static RenderFont Load(PdfObjectStore store, PdfDictionary font, FontLibrary fonts, Action<DocumentGap> gap)
+    {
+        var decoder = new PdfFontDecoder(store, font);
+        var subtype = store.Get(font, "Subtype") is PdfName s ? s.Value : "Type1";
+        if (subtype == "Type3")
+        {
+            return new Type3RenderFont(store, font, decoder);
+        }
+
+        var descendant = decoder.IsComposite && store.Get<PdfArray>(font, "DescendantFonts") is { Count: > 0 } array ? store.Resolve(array[0]) as PdfDictionary : null;
+        var embedded = Embedded(store, decoder, descendant ?? font, gap);
+        if (embedded is not null)
+        {
+            return embedded;
+        }
+
+        if (!IsStandard(decoder.BaseFont))
+        {
+            gap(DocumentGap.Of(RenderGapCodes.RenderFontNotEmbedded));
+        }
+
+        return new BundledRenderFont(decoder, fonts);
+    }
+
+    private static RenderFont? Embedded(PdfObjectStore store, PdfFontDecoder decoder, PdfDictionary font, Action<DocumentGap> gap)
+    {
+        var descriptor = decoder.Descriptor;
+        try
+        {
+            if (store.Get(descriptor, "FontFile2") is PdfStream trueType)
+            {
+                return new TrueTypeRenderFont(decoder, TrueTypeFont.Load(store.DecodeBytes(trueType)), CidToGid(store, font));
+            }
+
+            if (store.Get(descriptor, "FontFile3") is PdfStream compact)
+            {
+                return CompactRenderFont.Create(decoder, store.DecodeBytes(compact), store.Get(compact, "Subtype") is PdfName sub ? sub.Value : string.Empty, CidToGid(store, font));
+            }
+
+            if (store.Get(descriptor, "FontFile") is PdfStream type1)
+            {
+                return Type1RenderFont.Create(decoder, store.DecodeBytes(type1), (int)store.Number(type1, "Length1"), (int)store.Number(type1, "Length2"));
+            }
+        }
+        catch (Exception exception) when (exception is InvalidDataException or NotSupportedException or FormatException or IndexOutOfRangeException or ArgumentException)
+        {
+            gap(DocumentGap.Of(RenderGapCodes.RenderEmbeddedFontUnreadable));
+        }
+
+        return null;
+    }
+
+    // CIDToGIDMap of a CIDFontType2: a stream of big-endian glyph ids indexed by CID, or Identity (null).
+    private static ushort[]? CidToGid(PdfObjectStore store, PdfDictionary font)
+    {
+        if (store.Get(font, "CIDToGIDMap") is not PdfStream map)
+        {
+            return null;
+        }
+
+        var bytes = store.DecodeBytes(map);
+        var result = new ushort[bytes.Length / 2];
+        for (var i = 0; i < result.Length; i++)
+        {
+            result[i] = (ushort)((bytes[2 * i] << 8) | bytes[(2 * i) + 1]);
+        }
+
+        return result;
+    }
+
+    private static bool IsStandard(string baseFont)
+    {
+        var name = baseFont.Contains('+') ? baseFont[(baseFont.IndexOf('+') + 1)..] : baseFont;
+        return name.StartsWith("Helvetica", StringComparison.Ordinal) || name.StartsWith("Times", StringComparison.Ordinal)
+            || name.StartsWith("Courier", StringComparison.Ordinal) || name.StartsWith("Arial", StringComparison.Ordinal)
+            || name is "Symbol" or "ZapfDingbats";
     }
 }
 
@@ -61,84 +143,6 @@ internal abstract class RenderFont(PdfFontDecoder decoder)
     public virtual Type3Glyph? Procedure(DecodedGlyph glyph) => null;
 
     protected abstract GlyphShape? Outline(DecodedGlyph glyph);
-
-    public static RenderFont Load(PdfObjectStore store, PdfDictionary font, RenderContext context)
-    {
-        var decoder = new PdfFontDecoder(store, font);
-        var subtype = store.Get(font, "Subtype") is PdfName s ? s.Value : "Type1";
-        if (subtype == "Type3")
-        {
-            return new Type3RenderFont(store, font, decoder);
-        }
-
-        var descendant = decoder.IsComposite && store.Get<PdfArray>(font, "DescendantFonts") is { Count: > 0 } array ? store.Resolve(array[0]) as PdfDictionary : null;
-        var embedded = Embedded(store, decoder, descendant ?? font, context);
-        if (embedded is not null)
-        {
-            return embedded;
-        }
-
-        if (!IsStandard(decoder.BaseFont))
-        {
-            context.Gap(DocumentGap.Of(RenderGapCodes.RenderFontNotEmbedded));
-        }
-
-        return new BundledRenderFont(decoder, context.Fonts);
-    }
-
-    private static RenderFont? Embedded(PdfObjectStore store, PdfFontDecoder decoder, PdfDictionary font, RenderContext context)
-    {
-        var descriptor = decoder.Descriptor;
-        try
-        {
-            if (store.Get(descriptor, "FontFile2") is PdfStream trueType)
-            {
-                return new TrueTypeRenderFont(decoder, TrueTypeFont.Load(store.DecodeBytes(trueType)), CidToGid(store, font));
-            }
-
-            if (store.Get(descriptor, "FontFile3") is PdfStream compact)
-            {
-                return CompactRenderFont.Create(decoder, store.DecodeBytes(compact), store.Get(compact, "Subtype") is PdfName sub ? sub.Value : string.Empty, CidToGid(store, font));
-            }
-
-            if (store.Get(descriptor, "FontFile") is PdfStream type1)
-            {
-                return Type1RenderFont.Create(decoder, store.DecodeBytes(type1), (int)store.Number(type1, "Length1"), (int)store.Number(type1, "Length2"));
-            }
-        }
-        catch (Exception exception) when (exception is InvalidDataException or NotSupportedException or FormatException or IndexOutOfRangeException or ArgumentException)
-        {
-            context.Gap(DocumentGap.Of(RenderGapCodes.RenderEmbeddedFontUnreadable));
-        }
-
-        return null;
-    }
-
-    // CIDToGIDMap of a CIDFontType2: a stream of big-endian glyph ids indexed by CID, or Identity (null).
-    private static ushort[]? CidToGid(PdfObjectStore store, PdfDictionary font)
-    {
-        if (store.Get(font, "CIDToGIDMap") is not PdfStream map)
-        {
-            return null;
-        }
-
-        var bytes = store.DecodeBytes(map);
-        var result = new ushort[bytes.Length / 2];
-        for (var i = 0; i < result.Length; i++)
-        {
-            result[i] = (ushort)((bytes[2 * i] << 8) | bytes[(2 * i) + 1]);
-        }
-
-        return result;
-    }
-
-    private static bool IsStandard(string baseFont)
-    {
-        var name = baseFont.Contains('+') ? baseFont[(baseFont.IndexOf('+') + 1)..] : baseFont;
-        return name.StartsWith("Helvetica", StringComparison.Ordinal) || name.StartsWith("Times", StringComparison.Ordinal)
-            || name.StartsWith("Courier", StringComparison.Ordinal) || name.StartsWith("Arial", StringComparison.Ordinal)
-            || name is "Symbol" or "ZapfDingbats";
-    }
 
     /// <summary>The first code point of a glyph's text, or 0.</summary>
     protected static int CodePoint(DecodedGlyph glyph) =>
