@@ -180,11 +180,12 @@ internal static class XlsxChartReader
     /// </summary>
     public static void Fill(XlsxWorkbook workbook)
     {
+        var book = new XlsxFormulaBook(workbook);
         foreach (var sheet in workbook.Worksheets)
         {
             foreach (var chart in sheet.Charts.Select(c => c.Chart))
             {
-                var source = new CellSource(workbook, sheet, Math.Min(ChartReader.MaxPoints, ChartReader.MaxChartPoints / Math.Max(1, chart.Series.Count)));
+                var source = new CellSource(workbook, book, sheet, Math.Min(ChartReader.MaxPoints, ChartReader.MaxChartPoints / Math.Max(1, chart.Series.Count)));
                 foreach (var series in chart.Series)
                 {
                     Fill(series, source);
@@ -214,9 +215,9 @@ internal static class XlsxChartReader
     }
 
     /// <summary>The cells a series formula names, and their values for a chart.</summary>
-    private sealed class CellSource(XlsxWorkbook workbook, XlsxWorksheet sheet, int limit)
+    private sealed class CellSource(XlsxWorkbook workbook, XlsxFormulaBook book, XlsxWorksheet sheet, int limit)
     {
-        private readonly FormulaEvaluator _evaluator = new(workbook, DateTime.Now) { Sheet = sheet };
+        private readonly FormulaEvaluator _evaluator = new(book, DateTime.Now) { Sheet = book.Of(sheet) };
 
         /// <summary>A reference named more cells than the limit and was read as empty.</summary>
         public bool Exceeded { get; private set; }
@@ -224,7 +225,7 @@ internal static class XlsxChartReader
         // The cells of a reference to one area, row by row (missing cells are null); empty for anything else.
         public List<(XlsxWorksheet Sheet, int Row, int Column)> Cells(string? formula)
         {
-            if (formula is null || Parse(formula) is not ReferenceNode { Area: var area } || _evaluator.SheetOf(area) is not { } owner)
+            if (formula is null || Parse(formula) is not ReferenceNode { Area: var area } || Owner(area) is not { } owner)
             {
                 return [];
             }
@@ -250,6 +251,10 @@ internal static class XlsxChartReader
             return cells;
         }
 
+        // The worksheet an area belongs to, or null when the workbook has no sheet of that name.
+        private XlsxWorksheet? Owner(FormulaArea area) =>
+            area.Sheet is null ? sheet : workbook.Worksheets.FirstOrDefault(s => s.Name.Equals(area.Sheet, StringComparison.OrdinalIgnoreCase));
+
         public double? Number((XlsxWorksheet Sheet, int Row, int Column) at) =>
             Value(at) is { Kind: ValueKind.Number } value ? value.Number : null;
 
@@ -271,10 +276,10 @@ internal static class XlsxChartReader
             var cell = at.Sheet.FindCell(at.Row, at.Column);
             if (cell is not { ValueType: XlsxValueType.Empty, Formula: { } formula } || Parse(formula) is not { } node)
             {
-                return FormulaValue.FromCell(cell);
+                return XlsxFormulaBook.ValueOf(cell);
             }
 
-            _evaluator.Sheet = at.Sheet;
+            _evaluator.Sheet = book.Of(at.Sheet);
             _evaluator.Current = (at.Row, at.Column);
             try
             {
@@ -283,11 +288,11 @@ internal static class XlsxChartReader
             catch (FormulaLimitException)
             {
                 // Past the engine's memory bound, as the recalculation does: the cell keeps its stored (empty) value.
-                return FormulaValue.FromCell(cell);
+                return XlsxFormulaBook.ValueOf(cell);
             }
             finally
             {
-                _evaluator.Sheet = sheet;
+                _evaluator.Sheet = book.Of(sheet);
             }
         }
 

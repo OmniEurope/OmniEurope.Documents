@@ -4,25 +4,15 @@ using System.Text.RegularExpressions;
 namespace OmniEurope.Documents.Excel.Formulas;
 
 /// <summary>A worksheet function: its argument count and how it computes from its unevaluated arguments.</summary>
-internal sealed record FormulaFunction(int Min, int Max, Func<FormulaEvaluator, IReadOnlyList<FormulaNode>, FormulaValue> Compute);
+internal sealed record FormulaFunction(int Min, int Max, Func<IFormulaContext, IReadOnlyList<FormulaNode>, FormulaValue> Compute);
 
 /// <summary>
-/// The functions the engine computes, and the helpers they share: number lists as SUM reads them, criteria as
-/// COUNTIF reads them. Arguments arrive unevaluated, so IF and IFERROR evaluate only the branch they return.
+/// The helpers the functions share: number lists as SUM reads them, criteria as COUNTIF reads them. Arguments
+/// arrive unevaluated, so IF and IFERROR evaluate only the branch they return. The functions themselves are listed
+/// by <see cref="FormulaRegistry"/>.
 /// </summary>
 internal static class FormulaFunctions
 {
-    private static readonly Dictionary<string, FormulaFunction> Registry = Build();
-
-    public static IEnumerable<string> Names => Registry.Keys;
-
-    public static bool IsKnown(string name) => Registry.ContainsKey(name);
-
-    public static FormulaValue Call(FormulaEvaluator evaluator, CallNode call) =>
-        Registry.TryGetValue(call.Name, out var function)
-            ? call.Arguments.Count < function.Min || call.Arguments.Count > function.Max ? FormulaValue.ValueError : Guarded(() => function.Compute(evaluator, call.Arguments))
-            : FormulaValue.Name;
-
     // A wildcard match (COUNTIF, MATCH, SEARCH...) that runs past its time limit on a hostile text is an argument the
     // function cannot read: #VALUE!, like every other unreadable argument.
     internal static FormulaValue Guarded(Func<FormulaValue> compute)
@@ -37,22 +27,11 @@ internal static class FormulaFunctions
         }
     }
 
-    private static Dictionary<string, FormulaFunction> Build()
-    {
-        var registry = new Dictionary<string, FormulaFunction>(StringComparer.Ordinal);
-        MathFunctions.Register(registry);
-        LogicalFunctions.Register(registry);
-        LookupFunctions.Register(registry);
-        TextFunctions.Register(registry);
-        DateFunctions.Register(registry);
-        return registry;
-    }
-
     /// <summary>
     /// The values of the arguments for a function that reads lists (SUM, COUNT): every element of a range or an
     /// array, then each direct argument; <c>Direct</c> tells which values came from a direct argument.
     /// </summary>
-    public static IEnumerable<(FormulaValue Value, bool Direct)> Elements(FormulaEvaluator evaluator, IEnumerable<FormulaNode> arguments)
+    public static IEnumerable<(FormulaValue Value, bool Direct)> Elements(IFormulaContext evaluator, IEnumerable<FormulaNode> arguments)
     {
         foreach (var argument in arguments)
         {
@@ -78,7 +57,7 @@ internal static class FormulaFunctions
     /// are skipped), and direct arguments converted (text that reads as a number, TRUE as 1). The first error met
     /// is returned instead.
     /// </summary>
-    public static (List<double> Numbers, FormulaValue? Error) Numbers(FormulaEvaluator evaluator, IEnumerable<FormulaNode> arguments)
+    public static (List<double> Numbers, FormulaValue? Error) Numbers(IFormulaContext evaluator, IEnumerable<FormulaNode> arguments)
     {
         var numbers = new List<double>();
         foreach (var (value, direct) in Elements(evaluator, arguments))
@@ -108,10 +87,10 @@ internal static class FormulaFunctions
     }
 
     /// <summary>One number argument, or the error it gives.</summary>
-    public static FormulaValue Number(FormulaEvaluator evaluator, FormulaNode argument) => evaluator.Evaluate(argument).ToNumber();
+    public static FormulaValue Number(IFormulaContext evaluator, FormulaNode argument) => evaluator.Evaluate(argument).ToNumber();
 
     /// <summary>An optional number argument (a blank or missing argument gives <paramref name="fallback"/>).</summary>
-    public static FormulaValue Number(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments, int index, double fallback)
+    public static FormulaValue Number(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments, int index, double fallback)
     {
         if (index >= arguments.Count)
         {
@@ -123,7 +102,7 @@ internal static class FormulaFunctions
     }
 
     /// <summary>One text argument, or the error it gives.</summary>
-    public static FormulaValue TextOf(FormulaEvaluator evaluator, FormulaNode argument) => evaluator.Evaluate(argument).ToText();
+    public static FormulaValue TextOf(IFormulaContext evaluator, FormulaNode argument) => evaluator.Evaluate(argument).ToText();
 
     /// <summary>The elements of an argument as a two-dimensional array (a single value is a 1 x 1 array).</summary>
     public static FormulaValue[,] Grid(FormulaValue value) => value.Kind == ValueKind.Array ? value.Array : new[,] { { value } };
@@ -191,7 +170,7 @@ internal static class FormulaFunctions
             return false;
         }
 
-        var order = FormulaEvaluator.CompareValues(value, target);
+        var order = FormulaOrder.Compare(value, target);
         return op switch
         {
             "<" => order < 0,

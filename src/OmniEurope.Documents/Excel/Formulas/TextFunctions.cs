@@ -36,7 +36,7 @@ internal static class TextFunctions
         registry["T"] = new(1, 1, (e, a) => e.Evaluate(a[0]).Scalar() is { Kind: ValueKind.Text } t ? t : FormulaValue.Of(string.Empty));
     }
 
-    private static FormulaValue Join(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments, string delimiter, bool skipEmpty, bool flatten)
+    private static FormulaValue Join(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments, string delimiter, bool skipEmpty, bool flatten)
     {
         var parts = new List<string>();
         foreach (var argument in arguments)
@@ -61,14 +61,14 @@ internal static class TextFunctions
         return joined.Length > 32767 ? FormulaValue.ValueError : FormulaValue.Of(joined);
     }
 
-    private static FormulaValue TextJoin(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments)
+    private static FormulaValue TextJoin(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments)
     {
         var delimiter = TextOf(evaluator, arguments[0]);
         var skip = evaluator.Evaluate(arguments[1]).ToBoolean();
         return delimiter.IsError ? delimiter : skip.IsError ? skip : Join(evaluator, arguments.Skip(2).ToList(), delimiter.Text, skip.Boolean, flatten: true);
     }
 
-    private static FormulaValue Cut(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments, Func<string, int, string> cut)
+    private static FormulaValue Cut(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments, Func<string, int, string> cut)
     {
         var text = TextOf(evaluator, arguments[0]);
         var count = Number(evaluator, arguments, 1, 1);
@@ -80,7 +80,7 @@ internal static class TextFunctions
         return count.Number < 0 ? FormulaValue.ValueError : FormulaValue.Of(cut(text.Text, (int)Math.Min(int.MaxValue, Math.Truncate(count.Number))));
     }
 
-    private static FormulaValue Mid(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments)
+    private static FormulaValue Mid(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments)
     {
         var text = TextOf(evaluator, arguments[0]);
         var start = Number(evaluator, arguments[1]);
@@ -101,7 +101,7 @@ internal static class TextFunctions
             : FormulaValue.Of(text.Text.Substring(from, (int)Math.Min(text.Text.Length - from, Math.Truncate(count.Number))));
     }
 
-    private static FormulaValue Change(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments, Func<string, string> change) =>
+    private static FormulaValue Change(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments, Func<string, string> change) =>
         TextOf(evaluator, arguments[0]) is { IsError: false } text ? FormulaValue.Of(change(text.Text)) : TextOf(evaluator, arguments[0]);
 
     // Each letter after a non-letter is capital, the others small.
@@ -118,7 +118,7 @@ internal static class TextFunctions
         return builder.ToString();
     }
 
-    private static FormulaValue Repeat(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments)
+    private static FormulaValue Repeat(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments)
     {
         var text = TextOf(evaluator, arguments[0]);
         var count = Number(evaluator, arguments[1]);
@@ -132,7 +132,7 @@ internal static class TextFunctions
     }
 
     // SUBSTITUTE(text, old, new, [instance]): every occurrence, or only the given one.
-    private static FormulaValue Substitute(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments)
+    private static FormulaValue Substitute(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments)
     {
         var text = TextOf(evaluator, arguments[0]);
         var old = TextOf(evaluator, arguments[1]);
@@ -173,7 +173,7 @@ internal static class TextFunctions
     }
 
     // REPLACE(text, start, count, new): characters by position.
-    private static FormulaValue Replace(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments)
+    private static FormulaValue Replace(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments)
     {
         var text = TextOf(evaluator, arguments[0]);
         var start = Number(evaluator, arguments[1]);
@@ -196,7 +196,7 @@ internal static class TextFunctions
     }
 
     // FIND is case-sensitive without wildcards; SEARCH ignores case and accepts * and ?.
-    private static FormulaValue Find(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments, bool ignoreCase)
+    private static FormulaValue Find(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments, bool ignoreCase)
     {
         var sought = TextOf(evaluator, arguments[0]);
         var within = TextOf(evaluator, arguments[1]);
@@ -224,7 +224,7 @@ internal static class TextFunctions
     }
 
     // TEXT(value, format) formats as a cell with that number format would show it (invariant separators).
-    private static FormulaValue Format(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments)
+    private static FormulaValue Format(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments)
     {
         var value = evaluator.Evaluate(arguments[0]).Scalar();
         var format = TextOf(evaluator, arguments[1]);

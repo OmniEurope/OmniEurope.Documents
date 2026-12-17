@@ -16,19 +16,20 @@ internal enum ValueKind
 
 /// <summary>
 /// An explicit range larger than the used cells of its sheet: only the used part is held, and the blank rest is
-/// allocated, under the formula budget, for an operation that really needs every element.
+/// allocated, under the formula budget, for an operation that really needs every element. Generic in its element
+/// so that it does not depend on <see cref="FormulaValue"/>, which holds it.
 /// </summary>
-internal sealed class FormulaPartialRange(FormulaValue[,] stored, int rows, int columns, Func<FormulaValue[,]> allocate)
+internal sealed class FormulaPartialRange<T>(T[,] stored, int rows, int columns, Func<T[,]> allocate)
 {
-    private FormulaValue[,]? _expanded;
+    private T[,]? _expanded;
 
-    public FormulaValue[,] Stored { get; } = stored;
+    public T[,] Stored { get; } = stored;
 
     public int Rows { get; } = rows;
 
     public int Columns { get; } = columns;
 
-    public FormulaValue[,] Expanded
+    public T[,] Expanded
     {
         get
         {
@@ -89,18 +90,18 @@ internal readonly struct FormulaValue
     public FormulaValue[,] Array => _array switch
     {
         FormulaValue[,] array => array,
-        FormulaPartialRange range => range.Expanded,
+        FormulaPartialRange<FormulaValue> range => range.Expanded,
         _ => new FormulaValue[1, 1],
     };
 
     /// <summary>The elements held in memory: any element beyond them, up to <see cref="Rows"/> and <see cref="Columns"/>, is blank.</summary>
-    public FormulaValue[,] Stored => _array is FormulaPartialRange range ? range.Stored : Array;
+    public FormulaValue[,] Stored => _array is FormulaPartialRange<FormulaValue> range ? range.Stored : Array;
 
     /// <summary>The rows of the array as the formula sees them.</summary>
-    public int Rows => _array is FormulaPartialRange range ? range.Rows : Array.GetLength(0);
+    public int Rows => _array is FormulaPartialRange<FormulaValue> range ? range.Rows : Array.GetLength(0);
 
     /// <summary>The columns of the array as the formula sees them.</summary>
-    public int Columns => _array is FormulaPartialRange range ? range.Columns : Array.GetLength(1);
+    public int Columns => _array is FormulaPartialRange<FormulaValue> range ? range.Columns : Array.GetLength(1);
 
     public bool IsError => Kind == ValueKind.Error;
 
@@ -113,19 +114,9 @@ internal readonly struct FormulaValue
 
     public static FormulaValue Of(FormulaValue[,] array) => new(ValueKind.Array, 0, null, array);
 
-    public static FormulaValue Of(FormulaPartialRange range) => new(ValueKind.Array, 0, null, range);
+    public static FormulaValue Of(FormulaPartialRange<FormulaValue> range) => new(ValueKind.Array, 0, null, range);
 
     public static FormulaValue Fail(string code) => new(ValueKind.Error, 0, code, null);
-
-    /// <summary>The value of a cell as the workbook holds it (a date is its serial number).</summary>
-    public static FormulaValue FromCell(XlsxCell? cell) => cell?.ValueType switch
-    {
-        null or XlsxValueType.Empty => Blank,
-        XlsxValueType.Text => Of((string)cell.Value!),
-        XlsxValueType.Boolean => Of((bool)cell.Value!),
-        XlsxValueType.Error => Fail(((XlsxError)cell.Value!).Code),
-        _ => Of(cell.NumberValue!.Value),
-    };
 
     /// <summary>A single value: the top-left element of an array, the value itself otherwise.</summary>
     public FormulaValue Scalar() => Kind == ValueKind.Array ? Stored[0, 0].Scalar() : this;

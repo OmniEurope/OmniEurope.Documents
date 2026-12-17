@@ -8,21 +8,21 @@ namespace OmniEurope.Documents.Excel.Formulas;
 /// reference, syntax it does not read) or that goes past a limit of <see cref="FormulaLimits"/> (nesting, cells held
 /// in memory) keeps its stored result, and is reported.
 /// </summary>
-internal sealed class XlsxCalculator(XlsxWorkbook workbook, DateTime now, long maxMatrixCells, long maxFormulaCells)
+internal sealed class XlsxCalculator(IFormulaWorkbook workbook, DateTime now, long maxMatrixCells, long maxFormulaCells)
 {
     // Functions whose references are built at run time: their dependencies cannot be known in advance.
     private static readonly HashSet<string> Dynamic = new(StringComparer.Ordinal) { "INDIRECT", "OFFSET" };
 
     public XlsxRecalculation Run()
     {
-        var formulas = new List<(XlsxCell Cell, FormulaNode Node)>();
+        var formulas = new List<(IFormulaCell Cell, FormulaNode Node)>();
         var unsupported = new List<string>();
-        foreach (var cell in workbook.Worksheets.SelectMany(s => s.Cells).Where(c => c.Formula is not null).ToList())
+        foreach (var cell in workbook.FormulaCells())
         {
-            var node = Parse(cell.Formula!, out var reason);
+            var node = Parse(cell.Formula, out var reason);
             if (node is null || (reason = Unsupported(node)) is not null)
             {
-                unsupported.Add($"{Name(cell)}: {reason}");
+                unsupported.Add($"{cell.Name}: {reason}");
             }
             else
             {
@@ -35,23 +35,23 @@ internal sealed class XlsxCalculator(XlsxWorkbook workbook, DateTime now, long m
 
     // Evaluates the formulas in dependency order; the count of those stored. A formula over a limit of
     // FormulaLimits keeps its stored value and is reported, the others go on.
-    private int Compute(List<(XlsxCell Cell, FormulaNode Node)> formulas, List<string> unsupported)
+    private int Compute(List<(IFormulaCell Cell, FormulaNode Node)> formulas, List<string> unsupported)
     {
         var computed = 0;
         var evaluator = new FormulaEvaluator(workbook, now, maxMatrixCells, maxFormulaCells);
         foreach (var index in Order(formulas))
         {
             var (cell, node) = formulas[index];
-            evaluator.Sheet = cell.Worksheet;
+            evaluator.Sheet = cell.Sheet;
             evaluator.Current = (cell.Row, cell.Column);
             try
             {
-                Store(cell, evaluator.Calculate(node));
+                cell.Store(evaluator.Calculate(node));
                 computed++;
             }
             catch (FormulaLimitException exception)
             {
-                unsupported.Add($"{Name(cell)}: {exception.Message}");
+                unsupported.Add($"{cell.Name}: {exception.Message}");
             }
         }
 
@@ -79,18 +79,18 @@ internal sealed class XlsxCalculator(XlsxWorkbook workbook, DateTime now, long m
     private static string? Reason(FormulaNode node) => node switch
     {
         UnsupportedNode unsupported => $"'{unsupported.Text}' is not computed",
-        CallNode call when !FormulaFunctions.IsKnown(call.Name) || Dynamic.Contains(call.Name) => $"function {call.Name} is not computed",
+        CallNode call when !FormulaRegistry.IsKnown(call.Name) || Dynamic.Contains(call.Name) => $"function {call.Name} is not computed",
         _ => null,
     };
 
     // Formulas in an order where each comes after the formulas it reads (Kahn's algorithm); a cycle throws.
-    private List<int> Order(List<(XlsxCell Cell, FormulaNode Node)> formulas)
+    private List<int> Order(List<(IFormulaCell Cell, FormulaNode Node)> formulas)
     {
-        var index = new Dictionary<XlsxWorksheet, SortedDictionary<int, List<(int Row, int Formula)>>>();
+        var index = new Dictionary<IFormulaSheet, SortedDictionary<int, List<(int Row, int Formula)>>>();
         for (var i = 0; i < formulas.Count; i++)
         {
             var cell = formulas[i].Cell;
-            var columns = index.TryGetValue(cell.Worksheet, out var found) ? found : index[cell.Worksheet] = [];
+            var columns = index.TryGetValue(cell.Sheet, out var found) ? found : index[cell.Sheet] = [];
             (columns.TryGetValue(cell.Column, out var rows) ? rows : columns[cell.Column] = []).Add((cell.Row, i));
         }
 
@@ -122,7 +122,7 @@ internal sealed class XlsxCalculator(XlsxWorkbook workbook, DateTime now, long m
 
         if (order.Count < formulas.Count)
         {
-            var cycle = Enumerable.Range(0, formulas.Count).Where(i => waiting[i] > 0).Select(i => Name(formulas[i].Cell)).ToList();
+            var cycle = Enumerable.Range(0, formulas.Count).Where(i => waiting[i] > 0).Select(i => formulas[i].Cell.Name).ToList();
             throw new XlsxCircularReferenceException(cycle);
         }
 
@@ -130,11 +130,11 @@ internal sealed class XlsxCalculator(XlsxWorkbook workbook, DateTime now, long m
     }
 
     // The formula cells inside every area the formula references.
-    private IEnumerable<int> Sources((XlsxCell Cell, FormulaNode Node) formula, Dictionary<XlsxWorksheet, SortedDictionary<int, List<(int Row, int Formula)>>> index)
+    private IEnumerable<int> Sources((IFormulaCell Cell, FormulaNode Node) formula, Dictionary<IFormulaSheet, SortedDictionary<int, List<(int Row, int Formula)>>> index)
     {
         foreach (var area in Areas(formula.Node))
         {
-            var sheet = area.Sheet is null ? formula.Cell.Worksheet : workbook.Worksheets.FirstOrDefault(s => s.Name.Equals(area.Sheet, StringComparison.OrdinalIgnoreCase));
+            var sheet = area.Sheet is null ? formula.Cell.Sheet : workbook.FindSheet(area.Sheet);
             if (sheet is null || !index.TryGetValue(sheet, out var columns))
             {
                 continue;
@@ -170,18 +170,4 @@ internal sealed class XlsxCalculator(XlsxWorkbook workbook, DateTime now, long m
 
     private static IEnumerable<FormulaArea> Areas(FormulaNode node) =>
         FormulaTree.PreOrder(node).OfType<ReferenceNode>().Select(reference => reference.Area);
-
-    // The result goes into the cell; a cell that showed a date keeps showing one.
-    private void Store(XlsxCell cell, FormulaValue result)
-    {
-        var value = result.ToCellValue();
-        if (cell.ValueType == XlsxValueType.DateTime && value is double serial && ExcelDate.IsInRange(serial, workbook.Date1904) && !ExcelDate.IsFictitiousDay(serial, workbook.Date1904))
-        {
-            value = ExcelDate.FromSerial(serial, workbook.Date1904);
-        }
-
-        cell.Value = value;
-    }
-
-    private static string Name(XlsxCell cell) => $"{cell.Worksheet.Name}!{cell.Reference}";
 }

@@ -30,7 +30,7 @@ internal static class DateFunctions
     }
 
     // DATE(year, month, day): a year below 1900 counts from 1900; months and days past their range carry over.
-    private static FormulaValue Date(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments)
+    private static FormulaValue Date(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments)
     {
         if (Parts(evaluator, arguments, out var parts) is { IsError: true } error)
         {
@@ -55,7 +55,7 @@ internal static class DateFunctions
         }
     }
 
-    private static FormulaValue Time(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments)
+    private static FormulaValue Time(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments)
     {
         if (Parts(evaluator, arguments, out var parts) is { IsError: true } error)
         {
@@ -67,30 +67,30 @@ internal static class DateFunctions
     }
 
     // The numeric arguments in order; the result is the first error among them, else a non-error value.
-    private static FormulaValue Parts(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments, out List<FormulaValue> parts)
+    private static FormulaValue Parts(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments, out List<FormulaValue> parts)
     {
         parts = [.. arguments.Select(a => Number(evaluator, a))];
         return parts.Find(p => p.IsError) is { IsError: true } error ? error : FormulaValue.Blank;
     }
 
-    private static FormulaValue InRange(FormulaEvaluator evaluator, double serial) =>
+    private static FormulaValue InRange(IFormulaContext evaluator, double serial) =>
         ExcelDate.IsInRange(serial, evaluator.Date1904) ? FormulaValue.Of(serial) : FormulaValue.Num;
 
     // A serial number argument: a number, or text that reads as one.
-    private static FormulaValue Serial(FormulaEvaluator evaluator, FormulaNode argument)
+    private static FormulaValue Serial(IFormulaContext evaluator, FormulaNode argument)
     {
         var value = Number(evaluator, argument);
         return value.IsError || ExcelDate.IsInRange(value.Number, evaluator.Date1904) ? value : FormulaValue.Num;
     }
 
-    private static FormulaValue Part(FormulaEvaluator evaluator, FormulaNode argument, Func<ExcelDateParts, int> part)
+    private static FormulaValue Part(IFormulaContext evaluator, FormulaNode argument, Func<ExcelDateParts, int> part)
     {
         var serial = Serial(evaluator, argument);
         return serial.IsError ? serial : FormulaValue.Of(part(ExcelCalendar.Split(serial.Number, evaluator.Date1904)));
     }
 
     // WEEKDAY(serial, [type]): 1 Sunday is 1, 2 Monday is 1, 3 Monday is 0.
-    private static FormulaValue Weekday(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments)
+    private static FormulaValue Weekday(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments)
     {
         var serial = Serial(evaluator, arguments[0]);
         var type = Number(evaluator, arguments, 1, 1);
@@ -110,7 +110,7 @@ internal static class DateFunctions
     }
 
     // EDATE moves by whole months (the day is kept, or the last day of a shorter month); EOMONTH gives that month's last day.
-    private static FormulaValue Months(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments, bool endOfMonth)
+    private static FormulaValue Months(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments, bool endOfMonth)
     {
         var serial = Serial(evaluator, arguments[0]);
         var months = Number(evaluator, arguments[1]);
@@ -138,7 +138,7 @@ internal static class DateFunctions
     }
 
     // DATEDIF(start, end, unit): whole years (Y), months (M) or days (D) between two dates.
-    private static FormulaValue DateDif(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments)
+    private static FormulaValue DateDif(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments)
     {
         var start = Serial(evaluator, arguments[0]);
         var end = Serial(evaluator, arguments[1]);

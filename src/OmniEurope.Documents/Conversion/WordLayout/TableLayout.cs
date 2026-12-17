@@ -28,7 +28,12 @@ internal sealed class TableLayout(LayoutContext context, Func<IReadOnlyList<Word
         var grid = Grid(table, properties, width);
         var left = Left(properties, grid.Sum(), width);
         var shared = new TableContext { Width = width };
-        shared.Relayout = other => context.WithLists(start.Clone(), () => Rows(table, other, start));
+        shared.Relayout = (other, first, started) =>
+        {
+            var again = context.WithLists(start.Clone(), () => Rows(table, other, start));
+            again[0].Table.Started = started;
+            return [.. again.Where(r => r.Index >= first)];
+        };
         var rows = new List<RowItem>();
         for (var r = 0; r < table.Rows.Count; r++)
         {

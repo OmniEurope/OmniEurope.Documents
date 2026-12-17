@@ -2,26 +2,24 @@
 namespace OmniEurope.Documents.Excel.Formulas;
 
 /// <summary>
-/// Evaluates a parsed formula against a workbook. References are read as the cells hold them now, so cells are
+/// Evaluates a parsed formula against a workbook, seen through <see cref="IFormulaWorkbook"/>. References are read as the cells hold them now, so cells are
 /// evaluated in dependency order by <see cref="XlsxCalculator"/>. Operations on ranges or arrays apply element by
 /// element (a single row or column is spread over the other operand); a cell keeps the top-left element.
 /// </summary>
 internal sealed class FormulaEvaluator(
-    XlsxWorkbook workbook,
+    IFormulaWorkbook workbook,
     DateTime now,
     long maxMatrixCells = FormulaLimits.MaxMatrixCells,
-    long maxFormulaCells = FormulaLimits.MaxFormulaCells)
+    long maxFormulaCells = FormulaLimits.MaxFormulaCells) : IFormulaContext
 {
-    private readonly Dictionary<XlsxWorksheet, (int Cells, XlsxRange? Used)> _extents = [];
+    private readonly Dictionary<IFormulaSheet, (int Cells, (int Row, int Column)? Last)> _extents = [];
     private long _allocated;
 
     /// <summary>The sheet of the formula being evaluated.</summary>
-    public XlsxWorksheet Sheet { get; set; } = null!;
+    public IFormulaSheet Sheet { get; set; } = null!;
 
     /// <summary>The row and column of the formula being evaluated (ROW and COLUMN without argument).</summary>
     public (int Row, int Column) Current { get; set; }
-
-    public XlsxWorkbook Workbook => workbook;
 
     public DateTime Now => now;
 
@@ -44,7 +42,7 @@ internal sealed class FormulaEvaluator(
         UnaryNode unary => Map(Evaluate(unary.Operand), v => Arithmetic(v, FormulaValue.Of(-1), (a, b) => a * b)),
         PercentNode percent => Map(Evaluate(percent.Operand), v => Arithmetic(v, FormulaValue.Of(100), (a, b) => a / b)),
         BinaryNode binary => EvaluateChain(binary),
-        CallNode call => FormulaFunctions.Call(this, call),
+        CallNode call => FormulaRegistry.Call(this, call),
         _ => FormulaValue.Name,
     };
 
@@ -89,8 +87,7 @@ internal sealed class FormulaEvaluator(
     }
 
     /// <summary>The worksheet an area belongs to, or null when the workbook has no sheet of that name.</summary>
-    public XlsxWorksheet? SheetOf(FormulaArea area) =>
-        area.Sheet is null ? Sheet : workbook.Worksheets.FirstOrDefault(s => s.Name.Equals(area.Sheet, StringComparison.OrdinalIgnoreCase));
+    public IFormulaSheet? SheetOf(FormulaArea area) => area.Sheet is null ? Sheet : workbook.FindSheet(area.Sheet);
 
     /// <summary>
     /// The values of an area: one value for a cell, an array otherwise. Only the used cells are held. Whole rows
@@ -105,12 +102,12 @@ internal sealed class FormulaEvaluator(
 
         if (area.Top == area.Bottom && area.Left == area.Right)
         {
-            return FormulaValue.FromCell(sheet.FindCell(area.Top, area.Left));
+            return sheet.ValueAt(area.Top, area.Left);
         }
 
         var (cells, used) = Extent(sheet);
-        var bottom = Math.Min(area.Bottom, Math.Max(area.Top, used?.LastRow ?? area.Top));
-        var right = Math.Min(area.Right, Math.Max(area.Left, used?.LastColumn ?? area.Left));
+        var bottom = Math.Min(area.Bottom, Math.Max(area.Top, used?.Row ?? area.Top));
+        var right = Math.Min(area.Right, Math.Max(area.Left, used?.Column ?? area.Left));
         var values = Allocate((long)bottom - area.Top + 1, (long)right - area.Left + 1);
         if (values.LongLength <= cells)
         {
@@ -118,30 +115,30 @@ internal sealed class FormulaEvaluator(
             {
                 for (var c = area.Left; c <= right; c++)
                 {
-                    values[r - area.Top, c - area.Left] = FormulaValue.FromCell(sheet.FindCell(r, c));
+                    values[r - area.Top, c - area.Left] = sheet.ValueAt(r, c);
                 }
             }
         }
         else
         {
-            foreach (var cell in sheet.Cells.Where(c => c.Row >= area.Top && c.Row <= bottom && c.Column >= area.Left && c.Column <= right))
+            foreach (var (row, column, value) in sheet.ValuesWithin(area.Top, area.Left, bottom, right))
             {
-                values[cell.Row - area.Top, cell.Column - area.Left] = FormulaValue.FromCell(cell);
+                values[row - area.Top, column - area.Left] = value;
             }
         }
 
         var (rows, columns) = (area.WholeColumns ? values.GetLength(0) : area.Rows, area.WholeRows ? values.GetLength(1) : area.Columns);
         return rows == values.GetLength(0) && columns == values.GetLength(1)
             ? FormulaValue.Of(values)
-            : FormulaValue.Of(new FormulaPartialRange(values, rows, columns, () => Allocate(rows, columns)));
+            : FormulaValue.Of(new FormulaPartialRange<FormulaValue>(values, rows, columns, () => Allocate(rows, columns)));
     }
 
     // The cell count and used range of a sheet, measured once per recalculation (formulas fill existing cells).
-    private (int Cells, XlsxRange? Used) Extent(XlsxWorksheet sheet)
+    private (int Cells, (int Row, int Column)? Last) Extent(IFormulaSheet sheet)
     {
         if (!_extents.TryGetValue(sheet, out var extent))
         {
-            extent = (sheet.Cells.Count(), sheet.UsedRange);
+            extent = (sheet.CellCount, sheet.LastUsed);
             _extents[sheet] = extent;
         }
 
@@ -265,7 +262,7 @@ internal sealed class FormulaEvaluator(
             return b;
         }
 
-        var order = CompareValues(a, b);
+        var order = FormulaOrder.Compare(a, b);
         return FormulaValue.Of(op switch
         {
             "=" => order == 0,
@@ -276,45 +273,4 @@ internal sealed class FormulaEvaluator(
             _ => order >= 0,
         });
     }
-
-    /// <summary>
-    /// Orders two values as Excel compares them: numbers before text before booleans, text without regard to case;
-    /// a blank is 0, empty text or FALSE, whichever it is compared with.
-    /// </summary>
-    public static int CompareValues(FormulaValue a, FormulaValue b)
-    {
-        if (a.Kind == ValueKind.Blank)
-        {
-            a = Empty(b);
-        }
-
-        if (b.Kind == ValueKind.Blank)
-        {
-            b = Empty(a);
-        }
-
-        var rank = Rank(a).CompareTo(Rank(b));
-        if (rank != 0)
-        {
-            return rank;
-        }
-
-        return a.Kind == ValueKind.Text
-            ? string.Compare(a.Text, b.Text, StringComparison.OrdinalIgnoreCase)
-            : a.Number.CompareTo(b.Number);
-    }
-
-    private static FormulaValue Empty(FormulaValue other) => other.Kind switch
-    {
-        ValueKind.Text => FormulaValue.Of(string.Empty),
-        ValueKind.Boolean => FormulaValue.False,
-        _ => FormulaValue.Of(0),
-    };
-
-    private static int Rank(FormulaValue value) => value.Kind switch
-    {
-        ValueKind.Number => 0,
-        ValueKind.Text => 1,
-        _ => 2,
-    };
 }

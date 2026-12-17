@@ -45,7 +45,7 @@ internal static class MathFunctions
         registry["FLOOR"] = new(1, 2, (e, a) => Multiple(e, a, Math.Floor));
     }
 
-    private static FormulaValue Aggregate(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments, Func<List<double>, double> compute, FormulaValue? onNaN = null)
+    private static FormulaValue Aggregate(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments, Func<List<double>, double> compute, FormulaValue? onNaN = null)
     {
         var (numbers, error) = Numbers(evaluator, arguments);
         if (error is { } failure)
@@ -78,7 +78,7 @@ internal static class MathFunctions
 
     // The cells that meet every criterion, over the part of the ranges (all of one size) held in memory; beyond it
     // every cell is blank, so those are all counted in BlankCells or none are. Null when sizes differ.
-    private static (bool[,] Cells, long BlankCells)? Matches(FormulaEvaluator evaluator, List<(FormulaNode Range, FormulaNode Criterion)> pairs, FormulaValue? extra = null)
+    private static (bool[,] Cells, long BlankCells)? Matches(IFormulaContext evaluator, List<(FormulaNode Range, FormulaNode Criterion)> pairs, FormulaValue? extra = null)
     {
         var ranges = pairs.Select(p => (Value: evaluator.Evaluate(p.Range), Test: Criterion(evaluator.Evaluate(p.Criterion)))).ToList();
         var values = ranges.Select(r => r.Value).Concat(extra is { } value ? [value] : []).ToList();
@@ -126,7 +126,7 @@ internal static class MathFunctions
         return FormulaValue.Of(count);
     }
 
-    private static FormulaValue ConditionalSum(FormulaEvaluator evaluator, FormulaNode sumNode, List<(FormulaNode, FormulaNode)> pairs, bool average)
+    private static FormulaValue ConditionalSum(IFormulaContext evaluator, FormulaNode sumNode, List<(FormulaNode, FormulaNode)> pairs, bool average)
     {
         var sum = evaluator.Evaluate(sumNode);
         if (Matches(evaluator, pairs, sum) is not { } matches)
@@ -162,7 +162,7 @@ internal static class MathFunctions
     }
 
     // Arrays of one size multiplied element by element and summed; text and blanks count as 0.
-    private static FormulaValue SumProduct(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments)
+    private static FormulaValue SumProduct(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments)
     {
         var arrays = arguments.Select(a => Grid(evaluator.Evaluate(a))).ToList();
         if (arrays.Any(a => a.GetLength(0) != arrays[0].GetLength(0) || a.GetLength(1) != arrays[0].GetLength(1)))
@@ -194,10 +194,10 @@ internal static class MathFunctions
         return FormulaValue.Of(total);
     }
 
-    private static FormulaValue Unary(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments, Func<double, double> compute) =>
+    private static FormulaValue Unary(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments, Func<double, double> compute) =>
         evaluator.Map(evaluator.Evaluate(arguments[0]), v => v.ToNumber() is { IsError: false } n ? FormulaValue.Of(compute(n.Number)) : v.ToNumber());
 
-    private static FormulaValue Binary(FormulaEvaluator evaluator, FormulaNode first, FormulaNode? second, double fallback, Func<double, double, double> compute)
+    private static FormulaValue Binary(IFormulaContext evaluator, FormulaNode first, FormulaNode? second, double fallback, Func<double, double, double> compute)
     {
         var x = Number(evaluator, first);
         var y = second is null ? FormulaValue.Of(fallback) : Number(evaluator, second);
@@ -205,16 +205,16 @@ internal static class MathFunctions
     }
 
     // 0^0 and a negative number to a fractional power are #NUM!; 0 to a negative power is #DIV/0!.
-    private static FormulaValue Power(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments) =>
+    private static FormulaValue Power(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments) =>
         OfNumbers(evaluator, arguments, (x, y) => x == 0 && y < 0 ? FormulaValue.Div0
             : FormulaValue.Of(x == 0 && y == 0 ? double.NaN : Math.Pow(x, y)));
 
     // The remainder with the sign of the divisor: MOD(-3, 2) is 1.
-    private static FormulaValue Mod(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments) =>
+    private static FormulaValue Mod(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments) =>
         OfNumbers(evaluator, arguments, (x, y) => y == 0 ? FormulaValue.Div0 : FormulaValue.Of(x - (y * Math.Floor(x / y))));
 
     // The result of two numeric arguments, or the first error among them (the first argument's before the second's).
-    private static FormulaValue OfNumbers(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments, Func<double, double, FormulaValue> compute)
+    private static FormulaValue OfNumbers(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments, Func<double, double, FormulaValue> compute)
     {
         var x = Number(evaluator, arguments[0]);
         var y = Number(evaluator, arguments[1]);
@@ -225,7 +225,7 @@ internal static class MathFunctions
     /// Rounds to a number of digits (negative digits round left of the point). The value is rounded as the decimal
     /// it shows (2.675 is 2.68), not as its binary approximation.
     /// </summary>
-    private static FormulaValue Round(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments, MidpointRounding mode, Func<double, double>? whole = null)
+    private static FormulaValue Round(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments, MidpointRounding mode, Func<double, double>? whole = null)
     {
         var x = Number(evaluator, arguments[0]);
         var digits = Number(evaluator, arguments, 1, 0);
@@ -272,7 +272,7 @@ internal static class MathFunctions
     }
 
     // CEILING and FLOOR to a multiple of significance (1 when omitted), which must share the number's sign.
-    private static FormulaValue Multiple(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments, Func<double, double> direction)
+    private static FormulaValue Multiple(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments, Func<double, double> direction)
     {
         var x = Number(evaluator, arguments[0]);
         var significance = Number(evaluator, arguments, 1, 1);
