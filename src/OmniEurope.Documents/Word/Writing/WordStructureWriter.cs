@@ -97,11 +97,7 @@ internal static class WordStructureWriter
             return null;
         }
 
-        var element = new XElement(W + name);
-        Add(element, Border("top", borders.Top));
-        Add(element, Border("left", borders.Left));
-        Add(element, Border("bottom", borders.Bottom));
-        Add(element, Border("right", borders.Right));
+        var element = OuterBorders(name, borders.Top, borders.Left, borders.Bottom, borders.Right);
         Add(element, Border("insideH", borders.InsideHorizontal));
         Add(element, Border("insideV", borders.InsideVertical));
         return element.HasElements ? element : null;

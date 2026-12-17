@@ -230,13 +230,20 @@ internal static class WordPropertyWriter
             return null;
         }
 
-        var element = new XElement(W + "pBdr");
-        Add(element, Border("top", borders.Top));
-        Add(element, Border("left", borders.Left));
-        Add(element, Border("bottom", borders.Bottom));
-        Add(element, Border("right", borders.Right));
+        var element = OuterBorders("pBdr", borders.Top, borders.Left, borders.Bottom, borders.Right);
         Add(element, Border("between", borders.Between));
         return element.HasElements ? element : null;
+    }
+
+    /// <summary>A border container holding the four outer sides in document order (top, left, bottom, right).</summary>
+    public static XElement OuterBorders(string name, WordBorder? top, WordBorder? left, WordBorder? bottom, WordBorder? right)
+    {
+        var element = new XElement(W + name);
+        Add(element, Border("top", top));
+        Add(element, Border("left", left));
+        Add(element, Border("bottom", bottom));
+        Add(element, Border("right", right));
+        return element;
     }
 
     public static XElement? Border(string name, WordBorder? border) => border is null ? null : new XElement(

@@ -98,7 +98,7 @@ internal static class SaslPrep
     {
         for (var i = 0; i < text.Length; i++)
         {
-            if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+            if (TextRewriter.IsPairAt(text, i))
             {
                 yield return char.ConvertToUtf32(text[i], text[++i]);
             }

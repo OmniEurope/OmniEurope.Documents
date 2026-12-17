@@ -60,23 +60,17 @@ internal sealed class OpenXmlPackageWriter : IDisposable
         }
 
         var builder = new StringBuilder(text.Length + 16);
-        for (var i = 0; i < text.Length; i++)
+        TextRewriter.Append(builder, text, static (output, source, i) =>
         {
-            var c = text[i];
-            if (char.IsHighSurrogate(c) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+            if (Escaped(source, i) is { } escaped)
             {
-                builder.Append(c).Append(text[++i]);
-            }
-            else if (Escaped(text, i) is { } escaped)
-            {
-                builder.Append(escaped);
+                output.Append(escaped);
             }
             else
             {
-                builder.Append(c);
+                output.Append(source[i]);
             }
-        }
-
+        });
         return builder.ToString();
     }
 
