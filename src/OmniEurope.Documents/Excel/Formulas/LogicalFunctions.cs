@@ -36,13 +36,13 @@ internal static class LogicalFunctions
     }
 
     // The first operand is evaluated once (the evaluation spends the calculation budget); the second only when the first is an error of the kind.
-    private static FormulaValue OrElse(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments, Func<FormulaValue, bool> replaced)
+    private static FormulaValue OrElse(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments, Func<FormulaValue, bool> replaced)
     {
         var value = evaluator.Evaluate(arguments[0]);
         return replaced(value) ? evaluator.Evaluate(arguments[1]) : value;
     }
 
-    private static FormulaValue If(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments)
+    private static FormulaValue If(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments)
     {
         var condition = evaluator.Evaluate(arguments[0]).ToBoolean();
         if (condition.IsError)
@@ -57,7 +57,7 @@ internal static class LogicalFunctions
 
     private static FormulaValue Blank(FormulaValue value) => value.Kind == ValueKind.Blank ? FormulaValue.Of(0) : value;
 
-    private static FormulaValue Ifs(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments)
+    private static FormulaValue Ifs(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments)
     {
         if (arguments.Count % 2 != 0)
         {
@@ -77,7 +77,7 @@ internal static class LogicalFunctions
     }
 
     // Booleans of every argument (text in ranges is skipped, text given directly is #VALUE!); none at all is #VALUE!.
-    private static FormulaValue Combine(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments, Func<List<bool>, bool> rule)
+    private static FormulaValue Combine(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments, Func<List<bool>, bool> rule)
     {
         var values = new List<bool>();
         foreach (var (value, direct) in Elements(evaluator, arguments))
@@ -106,7 +106,7 @@ internal static class LogicalFunctions
         return values.Count == 0 ? FormulaValue.ValueError : FormulaValue.Of(rule(values));
     }
 
-    private static FormulaValue Choose(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments)
+    private static FormulaValue Choose(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments)
     {
         var index = Number(evaluator, arguments[0]);
         if (index.IsError)
@@ -119,7 +119,7 @@ internal static class LogicalFunctions
     }
 
     // SWITCH(value, match1, result1, ..., [default]).
-    private static FormulaValue Switch(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments)
+    private static FormulaValue Switch(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments)
     {
         var value = evaluator.Evaluate(arguments[0]).Scalar();
         if (value.IsError)
@@ -136,7 +136,7 @@ internal static class LogicalFunctions
                 return candidate;
             }
 
-            if (FormulaEvaluator.CompareValues(value, candidate) == 0 && value.Kind == candidate.Kind)
+            if (FormulaOrder.Compare(value, candidate) == 0 && value.Kind == candidate.Kind)
             {
                 return evaluator.Evaluate(arguments[i + 1]);
             }
@@ -145,10 +145,10 @@ internal static class LogicalFunctions
         return i < arguments.Count ? evaluator.Evaluate(arguments[i]) : FormulaValue.NotAvailable;
     }
 
-    private static FormulaValue Is(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments, Func<FormulaValue, bool> test) =>
+    private static FormulaValue Is(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments, Func<FormulaValue, bool> test) =>
         evaluator.Map(evaluator.Evaluate(arguments[0]), v => FormulaValue.Of(test(v)));
 
-    private static FormulaValue Parity(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments, bool even)
+    private static FormulaValue Parity(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments, bool even)
     {
         var value = Number(evaluator, arguments[0]);
         return value.IsError ? value : FormulaValue.Of((Math.Abs(Math.Truncate(value.Number)) % 2 == 0) == even);

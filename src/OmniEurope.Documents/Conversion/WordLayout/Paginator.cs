@@ -314,10 +314,9 @@ internal sealed class Paginator(LayoutContext context, BlockLayout blocks)
             end++;
         }
 
-        var rows = relayout(Column.Width);
-        rows[0].Table.Started = row.Table.Started;
+        var rows = relayout(Column.Width, row.Index, row.Table.Started);
         _queue.RemoveRange(i, end - i + 1);
-        _queue.InsertRange(i, rows.Where(r => r.Index >= row.Index));
+        _queue.InsertRange(i, rows);
     }
 
     // Moves the items that may not end the column (keep rules) to the next column along with item i.

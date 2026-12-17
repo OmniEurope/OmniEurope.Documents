@@ -3,10 +3,12 @@ using OmniEurope.Documents.Word;
 
 namespace OmniEurope.Documents.Conversion.WordLayout;
 
-/// <summary>What the rows of one table share: its header rows, repeated at the top of each new page.</summary>
+/// <summary>What the rows of one table share: its header rows, repeated at the top of each new page. The rows are held
+/// as flow items (what the paginator queues), so that the table context does not depend on <see cref="RowItem"/>,
+/// which points back to it.</summary>
 internal sealed class TableContext
 {
-    public List<RowItem> HeaderRows { get; } = [];
+    public List<FlowItem> HeaderRows { get; } = [];
 
     /// <summary>Set once a row of the table has been placed, so later pages repeat the header rows.</summary>
     public bool Started { get; set; }
@@ -15,8 +17,9 @@ internal sealed class TableContext
     public double Width { get; init; }
 
     /// <summary>Lays the whole table out again at another width (a column of another width), its numbering taken up
-    /// where the table started.</summary>
-    public Func<double, List<RowItem>>? Relayout { get; set; }
+    /// where the table started, and gives the rows from the row of the given index on; the new table is marked
+    /// started as the old one is. Arguments: the width, the first row index, whether the table has started.</summary>
+    public Func<double, int, bool, List<FlowItem>>? Relayout { get; set; }
 }
 
 /// <summary>A cell of a laid-out row: position, margins, formatting and content items.</summary>

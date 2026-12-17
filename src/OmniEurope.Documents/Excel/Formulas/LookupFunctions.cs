@@ -23,7 +23,7 @@ internal static class LookupFunctions
         registry["COLUMNS"] = new(1, 1, (e, a) => Size(e, a[0], area => area.Columns, grid => grid.GetLength(1)));
     }
 
-    private static FormulaValue TableLookup(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments, bool vertical)
+    private static FormulaValue TableLookup(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments, bool vertical)
     {
         var sought = evaluator.Evaluate(arguments[0]).Scalar();
         var value = evaluator.Evaluate(arguments[1]);
@@ -57,7 +57,7 @@ internal static class LookupFunctions
     private static FormulaValue Blank(FormulaValue value) => value.Kind == ValueKind.Blank ? FormulaValue.Of(0) : value;
 
     // MATCH(value, array, [type]): 1 the last not greater (sorted ascending), 0 exact, -1 the last not less (descending).
-    private static FormulaValue Match(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments)
+    private static FormulaValue Match(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments)
     {
         var sought = evaluator.Evaluate(arguments[0]).Scalar();
         var array = evaluator.Evaluate(arguments[1]);
@@ -83,7 +83,7 @@ internal static class LookupFunctions
     }
 
     // INDEX(array, row, [column]): 1-based; a single row or column takes one index for its length.
-    private static FormulaValue Index(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments)
+    private static FormulaValue Index(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments)
     {
         var array = evaluator.Evaluate(arguments[0]);
         var row = Number(evaluator, arguments[1]);
@@ -109,7 +109,7 @@ internal static class LookupFunctions
     }
 
     // XLOOKUP(value, lookup, return, [if not found], [mode]): mode 0 exact, -1 exact or next smaller, 1 exact or next larger, 2 wildcards.
-    private static FormulaValue XLookup(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments)
+    private static FormulaValue XLookup(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments)
     {
         var sought = evaluator.Evaluate(arguments[0]).Scalar();
         var keys = Grid(evaluator.Evaluate(arguments[1]));
@@ -142,16 +142,16 @@ internal static class LookupFunctions
         return Blank(vertical ? results[found, 0] : results[0, found]);
     }
 
-    private static FormulaValue Position(FormulaEvaluator evaluator, IReadOnlyList<FormulaNode> arguments, Func<FormulaArea, int> corner, Func<int> current) =>
+    private static FormulaValue Position(IFormulaContext evaluator, IReadOnlyList<FormulaNode> arguments, Func<FormulaArea, int> corner, Func<int> current) =>
         arguments.Count == 0 ? FormulaValue.Of(current())
             : arguments[0] is ReferenceNode reference ? FormulaValue.Of(corner(reference.Area)) : FormulaValue.ValueError;
 
-    private static FormulaValue Size(FormulaEvaluator evaluator, FormulaNode argument, Func<FormulaArea, int> ofArea, Func<FormulaValue[,], int> ofArray) =>
+    private static FormulaValue Size(IFormulaContext evaluator, FormulaNode argument, Func<FormulaArea, int> ofArea, Func<FormulaValue[,], int> ofArray) =>
         argument is ReferenceNode reference ? FormulaValue.Of(ofArea(reference.Area)) : FormulaValue.Of(ofArray(Grid(evaluator.Evaluate(argument))));
 
     // Equal values of one kind; text without regard to case.
     private static bool Same(FormulaValue a, FormulaValue b) =>
-        a.Kind == b.Kind && FormulaEvaluator.CompareValues(a, b) == 0;
+        a.Kind == b.Kind && FormulaOrder.Compare(a, b) == 0;
 
     private static int Exact(List<FormulaValue> values, FormulaValue sought)
     {
@@ -176,7 +176,7 @@ internal static class LookupFunctions
                 continue;
             }
 
-            var order = FormulaEvaluator.CompareValues(value, sought);
+            var order = FormulaOrder.Compare(value, sought);
             if (order == 0)
             {
                 return i;
@@ -207,12 +207,12 @@ internal static class LookupFunctions
         var best = -1;
         for (var i = 0; i < values.Count; i++)
         {
-            if (values[i].Kind != sought.Kind || (FormulaEvaluator.CompareValues(values[i], sought) > 0) != larger)
+            if (values[i].Kind != sought.Kind || (FormulaOrder.Compare(values[i], sought) > 0) != larger)
             {
                 continue;
             }
 
-            if (best < 0 || (FormulaEvaluator.CompareValues(values[i], values[best]) < 0) == larger)
+            if (best < 0 || (FormulaOrder.Compare(values[i], values[best]) < 0) == larger)
             {
                 best = i;
             }

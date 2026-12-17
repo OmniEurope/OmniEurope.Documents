@@ -75,7 +75,7 @@ public sealed class XlsxWorkbook
     {
         options ??= new XlsxRecalculationOptions();
         options.Validate();
-        return new Formulas.XlsxCalculator(this, options.Now ?? DateTime.Now, options.MaxMatrixCells, options.MaxFormulaCells).Run();
+        return new Formulas.XlsxCalculator(new XlsxFormulaBook(this), options.Now ?? DateTime.Now, options.MaxMatrixCells, options.MaxFormulaCells).Run();
     }
 
     /// <summary>Removes a worksheet.</summary>
