@@ -28,7 +28,7 @@ internal static class InkMlReader
 
     /// <summary>The largest channel value accepted, far past any real coordinate (a page is about 10^5 units of
     /// 0.01 mm): a larger or non-finite value refuses the part, so scaling never meets an infinity.</summary>
-    internal const double MaxMagnitude = 1e12;
+    internal const double MaxMagnitude = ChannelState.MaxMagnitude;
 
     private static readonly XNamespace Ink = "http://www.w3.org/2003/InkML";
 
@@ -247,6 +247,9 @@ internal static class InkMlReader
     // The decoding state of one channel: its mode, its last value and its last first difference.
     private struct ChannelState
     {
+        // The bound of InkMlReader.MaxMagnitude, held here so the channel needs nothing from its reader.
+        public const double MaxMagnitude = 1e12;
+
         private char _mode;
         private double _value;
         private double _velocity;

@@ -48,7 +48,7 @@ internal static class PdfTableDetector
     private static PdfTextBlock Part(PdfTextBlock block, List<PdfTextLine> lines) =>
         lines.Count == block.Lines.Count
             ? block
-            : new PdfTextBlock(lines, PdfLayoutAnalyzer.Bounds(lines.Select(l => l.BoundingBox))) { ReadingOrder = block.ReadingOrder, IsDecoration = block.IsDecoration };
+            : new PdfTextBlock(lines, LayoutBounds.Of(lines.Select(l => l.BoundingBox))) { ReadingOrder = block.ReadingOrder, IsDecoration = block.IsDecoration };
 
     // The lines grouped by baseline, top to bottom, each row left to right.
     private static List<List<PdfTextLine>> Rows(IEnumerable<PdfTextLine> lines)
@@ -244,11 +244,11 @@ internal static class PdfTableDetector
         {
             var lines = _rows.SelectMany(r => r).SelectMany(c => c).ToList();
             var rows = _rows.Select(r => (IReadOnlyList<PdfTextBlock>)r.Select(Block).ToList()).ToList();
-            var item = new PdfTableItem(rows, _columns.Select(c => c.Left).ToList(), PdfLayoutAnalyzer.Bounds(lines.Select(l => l.BoundingBox)));
+            var item = new PdfTableItem(rows, _columns.Select(c => c.Left).ToList(), LayoutBounds.Of(lines.Select(l => l.BoundingBox)));
             return new TableLines(lines, item);
         }
 
-        private static PdfTextBlock Block(List<PdfTextLine> lines) => new(lines, PdfLayoutAnalyzer.Bounds(lines.Select(l => l.BoundingBox)));
+        private static PdfTextBlock Block(List<PdfTextLine> lines) => new(lines, LayoutBounds.Of(lines.Select(l => l.BoundingBox)));
 
         private void AddRow(List<PdfTextLine> row)
         {

@@ -85,7 +85,7 @@ public sealed class CharStringTests
             + "2 1 3 callothersubr pop callsubr 7 8 2 12 callothersubr pop pop rlineto 5 callothersubr dotsection "
             + "10 0 div 0 rlineto pop 5 rlineto endchar 1000 0 rlineto");
 
-        var commands = new Type1CharString(Font(glyph)).Run(glyph);
+        var commands = Interpreter(Font(glyph)).Run(glyph);
 
         GlyphCommand[] expected =
         [
@@ -103,7 +103,7 @@ public sealed class CharStringTests
         var aacute = CharStringAssembler.Type1("0 600 hsbw 0 100 200 65 194 seac 1000 0 rlineto");
         var font = Font(aacute);
 
-        var commands = new Type1CharString(font).Run(aacute);
+        var commands = Interpreter(font).Run(aacute);
 
         GlyphCommand[] expected = [M(100, 0), L(600, 0), L(600, 600), L(100, 600), Z, M(100, 200), L(150, 250), Z];
         Assert.Equal(expected, commands);
@@ -114,7 +114,7 @@ public sealed class CharStringTests
     {
         var program = CharStringAssembler.Type1("0 500 hsbw 1 seac 10 20 rmoveto 0 0 0 300 999 seac 1000 0 rlineto");
 
-        var commands = new Type1CharString(Font(program)).Run(program);
+        var commands = Interpreter(Font(program)).Run(program);
 
         Assert.Equal([M(10, 20), Z], commands);
     }
@@ -137,7 +137,7 @@ public sealed class CharStringTests
 
         Assert.Equal(2, font.Subrs.Count);
         Assert.Equal(square, font.CharStrings["A"]);
-        Assert.Equal([M(100, 0), L(600, 0), L(600, 600), Z], new Type1CharString(font).Run(font.CharStrings["A"]));
+        Assert.Equal([M(100, 0), L(600, 0), L(600, 600), Z], Interpreter(font).Run(font.CharStrings["A"]));
     }
 
     [Fact]
@@ -159,6 +159,8 @@ public sealed class CharStringTests
     }
 
     // A font holding the glyph under test, the square "A", an "acute" stroke, and subroutines 0 to 3 (1 draws a line).
+    private static Type1CharString Interpreter(Type1Font font) => new(font.Subrs, font.CharStrings);
+
     private static Type1Font Font(byte[] glyph)
     {
         var square = CharStringAssembler.Type1("0 700 hsbw 100 0 rmoveto 500 0 rlineto 0 600 rlineto -500 0 rlineto closepath 0 callsubr endchar");

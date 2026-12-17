@@ -29,13 +29,13 @@ internal static class EmfRenderer
         }
 
         var span = data.AsSpan();
-        var device = (Int(span, 72), Int(span, 76));
-        var millimetres = (Int(span, 80), Int(span, 84));
+        var device = (EmfRecord.Int(span, 72), EmfRecord.Int(span, 76));
+        var millimetres = (EmfRecord.Int(span, 80), EmfRecord.Int(span, 84));
         var pixelsPerMm = (millimetres.Item1 > 0 ? device.Item1 / (double)millimetres.Item1 : 3.78, millimetres.Item2 > 0 ? device.Item2 / (double)millimetres.Item2 : 3.78);
-        var frame = (Left: Int(span, 24) * pixelsPerMm.Item1 / 100, Top: Int(span, 28) * pixelsPerMm.Item2 / 100, Right: Int(span, 32) * pixelsPerMm.Item1 / 100, Bottom: Int(span, 36) * pixelsPerMm.Item2 / 100);
+        var frame = (Left: EmfRecord.Int(span, 24) * pixelsPerMm.Item1 / 100, Top: EmfRecord.Int(span, 28) * pixelsPerMm.Item2 / 100, Right: EmfRecord.Int(span, 32) * pixelsPerMm.Item1 / 100, Bottom: EmfRecord.Int(span, 36) * pixelsPerMm.Item2 / 100);
         if (frame.Right - frame.Left < 1 || frame.Bottom - frame.Top < 1)
         {
-            frame = (Int(span, 8), Int(span, 12), Int(span, 16) + 1, Int(span, 20) + 1);
+            frame = (EmfRecord.Int(span, 8), EmfRecord.Int(span, 12), EmfRecord.Int(span, 16) + 1, EmfRecord.Int(span, 20) + 1);
         }
 
         var output = new EmfTransform(width / (frame.Right - frame.Left), 0, 0, height / (frame.Bottom - frame.Top), x - (frame.Left * width / (frame.Right - frame.Left)), y - (frame.Top * height / (frame.Bottom - frame.Top)));
@@ -70,7 +70,11 @@ internal static class EmfRenderer
             offset += size;
         }
     }
+}
 
+/// <summary>Reads the little-endian fields of an EMF record; a field past the end of the record reads as zero.</summary>
+internal static class EmfRecord
+{
     public static int Int(ReadOnlySpan<byte> data, int offset) => offset + 4 <= data.Length ? BinaryPrimitives.ReadInt32LittleEndian(data[offset..]) : 0;
 
     public static uint UInt(ReadOnlySpan<byte> data, int offset) => offset + 4 <= data.Length ? BinaryPrimitives.ReadUInt32LittleEndian(data[offset..]) : 0;
@@ -108,27 +112,27 @@ internal sealed class EmfPlayer(PaintContext paint, EmfTransform output, (double
     ];
 
     // What each record type does; the types not listed (clipping, palettes, comments...) are skipped.
-    private static readonly Dictionary<uint, Handler> Handlers = new()
+    private static readonly Dictionary<uint, Action<EmfPlayer, ReadOnlySpan<byte>>> Handlers = new()
     {
         [9] = (p, r) => p._state = p._state with { WindowExtent = Pair(r) },
         [10] = (p, r) => p._state = p._state with { WindowOrigin = Pair(r) },
         [11] = (p, r) => p._state = p._state with { ViewportExtent = Pair(r) },
         [12] = (p, r) => p._state = p._state with { ViewportOrigin = Pair(r) },
-        [17] = (p, r) => p._state = p._state with { MapMode = EmfRenderer.Int(r, 8) },
-        [19] = (p, r) => p._state = p._state with { EvenOdd = EmfRenderer.Int(r, 8) != 2 },
-        [22] = (p, r) => p._state = p._state with { TextAlign = EmfRenderer.Int(r, 8) },
-        [24] = (p, r) => p._state = p._state with { TextColor = EmfRenderer.Color(r, 8) },
+        [17] = (p, r) => p._state = p._state with { MapMode = EmfRecord.Int(r, 8) },
+        [19] = (p, r) => p._state = p._state with { EvenOdd = EmfRecord.Int(r, 8) != 2 },
+        [22] = (p, r) => p._state = p._state with { TextAlign = EmfRecord.Int(r, 8) },
+        [24] = (p, r) => p._state = p._state with { TextColor = EmfRecord.Color(r, 8) },
         [27] = (p, r) => p._state = p._state with { Position = Pair(r) },
         [33] = (p, _) => p._saved.Push(p._state),
-        [34] = (p, r) => p.Restore(EmfRenderer.Int(r, 8)),
+        [34] = (p, r) => p.Restore(EmfRecord.Int(r, 8)),
         [35] = (p, r) => p._state = p._state with { World = Transform(r, 8) },
         [36] = (p, r) => p.ModifyWorld(r),
-        [37] = (p, r) => p.Select(EmfRenderer.UInt(r, 8)),
-        [40] = (p, r) => p._objects.Remove(EmfRenderer.UInt(r, 8)),
-        [38] = (p, r) => p._objects[EmfRenderer.UInt(r, 8)] = new EmfPen(EmfRenderer.Color(r, 24), EmfRenderer.Int(r, 16), (EmfRenderer.UInt(r, 12) & 0xF) != 5),
-        [95] = (p, r) => p._objects[EmfRenderer.UInt(r, 8)] = new EmfPen(EmfRenderer.Color(r, 40), EmfRenderer.UInt(r, 32), (EmfRenderer.UInt(r, 28) & 0xF) != 5),
-        [39] = (p, r) => p._objects[EmfRenderer.UInt(r, 8)] = new EmfBrush(EmfRenderer.Color(r, 16), EmfRenderer.UInt(r, 12) != 1),
-        [82] = (p, r) => p._objects[EmfRenderer.UInt(r, 8)] = Font(r),
+        [37] = (p, r) => p.Select(EmfRecord.UInt(r, 8)),
+        [40] = (p, r) => p._objects.Remove(EmfRecord.UInt(r, 8)),
+        [38] = (p, r) => p._objects[EmfRecord.UInt(r, 8)] = new EmfPen(EmfRecord.Color(r, 24), EmfRecord.Int(r, 16), (EmfRecord.UInt(r, 12) & 0xF) != 5),
+        [95] = (p, r) => p._objects[EmfRecord.UInt(r, 8)] = new EmfPen(EmfRecord.Color(r, 40), EmfRecord.UInt(r, 32), (EmfRecord.UInt(r, 28) & 0xF) != 5),
+        [39] = (p, r) => p._objects[EmfRecord.UInt(r, 8)] = new EmfBrush(EmfRecord.Color(r, 16), EmfRecord.UInt(r, 12) != 1),
+        [82] = (p, r) => p._objects[EmfRecord.UInt(r, 8)] = Font(r),
         [86] = (p, r) => p.Shape([Points(r, 24, small: true)], closed: true),
         [3] = (p, r) => p.Shape([Points(r, 24, small: false)], closed: true),
         [87] = (p, r) => p.Shape([Points(r, 24, small: true)], closed: false),
@@ -154,12 +158,10 @@ internal sealed class EmfPlayer(PaintContext paint, EmfTransform output, (double
         [63] = (p, _) => p.DrawPath(fill: true, stroke: true, closed: true),
         [64] = (p, _) => p.DrawPath(fill: false, stroke: true, closed: false),
         [84] = (p, r) => p.Text(r),
-        [81] = (p, r) => p.Bitmap(r, EmfRenderer.Int(r, 24), EmfRenderer.Int(r, 28), EmfRenderer.Int(r, 72), EmfRenderer.Int(r, 76), 48),
-        [76] = (p, r) => p.Bitmap(r, EmfRenderer.Int(r, 24), EmfRenderer.Int(r, 28), EmfRenderer.Int(r, 32), EmfRenderer.Int(r, 36), 84),
-        [77] = (p, r) => p.Bitmap(r, EmfRenderer.Int(r, 24), EmfRenderer.Int(r, 28), EmfRenderer.Int(r, 32), EmfRenderer.Int(r, 36), 84),
+        [81] = (p, r) => p.Bitmap(r, EmfRecord.Int(r, 24), EmfRecord.Int(r, 28), EmfRecord.Int(r, 72), EmfRecord.Int(r, 76), 48),
+        [76] = (p, r) => p.Bitmap(r, EmfRecord.Int(r, 24), EmfRecord.Int(r, 28), EmfRecord.Int(r, 32), EmfRecord.Int(r, 36), 84),
+        [77] = (p, r) => p.Bitmap(r, EmfRecord.Int(r, 24), EmfRecord.Int(r, 28), EmfRecord.Int(r, 32), EmfRecord.Int(r, 36), 84),
     };
-
-    private delegate void Handler(EmfPlayer player, ReadOnlySpan<byte> record);
 
     public void Record(uint type, ReadOnlySpan<byte> r)
     {
@@ -169,10 +171,10 @@ internal sealed class EmfPlayer(PaintContext paint, EmfTransform output, (double
         }
     }
 
-    private static (double X, double Y) Pair(ReadOnlySpan<byte> r) => (EmfRenderer.Int(r, 8), EmfRenderer.Int(r, 12));
+    private static (double X, double Y) Pair(ReadOnlySpan<byte> r) => (EmfRecord.Int(r, 8), EmfRecord.Int(r, 12));
 
     private static EmfFont Font(ReadOnlySpan<byte> r) =>
-        new(EmfRenderer.Int(r, 12), EmfRenderer.Int(r, 28), r.Length > 32 && r[32] != 0, EmfRenderer.Utf16(r, 40, 32).Split('\0')[0], EmfRenderer.Int(r, 20));
+        new(EmfRecord.Int(r, 12), EmfRecord.Int(r, 28), r.Length > 32 && r[32] != 0, EmfRecord.Utf16(r, 40, 32).Split('\0')[0], EmfRecord.Int(r, 20));
 
     // Stock objects have the high bit set: brushes 0-5 (white, light grey, grey, dark grey, black, none), pens 6-8.
     private void Select(uint handle)
@@ -211,15 +213,15 @@ internal sealed class EmfPlayer(PaintContext paint, EmfTransform output, (double
     }
 
     private static EmfTransform Transform(ReadOnlySpan<byte> r, int at) => new(
-        EmfRenderer.Float(r, at), EmfRenderer.Float(r, at + 4), EmfRenderer.Float(r, at + 8),
-        EmfRenderer.Float(r, at + 12), EmfRenderer.Float(r, at + 16), EmfRenderer.Float(r, at + 20));
+        EmfRecord.Float(r, at), EmfRecord.Float(r, at + 4), EmfRecord.Float(r, at + 8),
+        EmfRecord.Float(r, at + 12), EmfRecord.Float(r, at + 16), EmfRecord.Float(r, at + 20));
 
     private void ModifyWorld(ReadOnlySpan<byte> r)
     {
         var transform = Transform(r, 8);
         _state = _state with
         {
-            World = EmfRenderer.UInt(r, 32) switch
+            World = EmfRecord.UInt(r, 32) switch
             {
                 1 => EmfTransform.Identity,
                 2 => transform.Then(_state.World),
@@ -233,7 +235,7 @@ internal sealed class EmfPlayer(PaintContext paint, EmfTransform output, (double
     {
         // The count is bounded by the points the record really holds, so a forged count allocates nothing.
         var at = countAt + 4;
-        var count = Math.Clamp(EmfRenderer.Int(r, countAt), 0, Math.Max(0, r.Length - at) / (small ? 4 : 8));
+        var count = Math.Clamp(EmfRecord.Int(r, countAt), 0, Math.Max(0, r.Length - at) / (small ? 4 : 8));
         var points = new List<(double, double)>(count);
         for (var i = 0; i < count; i++)
         {
@@ -243,7 +245,7 @@ internal sealed class EmfPlayer(PaintContext paint, EmfTransform output, (double
             }
             else
             {
-                points.Add((EmfRenderer.Int(r, at + (i * 8)), EmfRenderer.Int(r, at + (i * 8) + 4)));
+                points.Add((EmfRecord.Int(r, at + (i * 8)), EmfRecord.Int(r, at + (i * 8) + 4)));
             }
         }
 
@@ -253,18 +255,18 @@ internal sealed class EmfPlayer(PaintContext paint, EmfTransform output, (double
     private static List<List<(double X, double Y)>> PolyPoints(ReadOnlySpan<byte> r, bool small)
     {
         // Counts are bounded by the bytes of the record: one polygon takes at least its 4-byte count.
-        var polygons = Math.Clamp(EmfRenderer.Int(r, 24), 0, Math.Max(0, r.Length - 32) / 4);
+        var polygons = Math.Clamp(EmfRecord.Int(r, 24), 0, Math.Max(0, r.Length - 32) / 4);
         var at = 32 + (polygons * 4);
         var result = new List<List<(double, double)>>();
         for (var p = 0; p < polygons; p++)
         {
-            var count = Math.Clamp(EmfRenderer.Int(r, 32 + (p * 4)), 0, Math.Max(0, r.Length - at) / (small ? 4 : 8));
+            var count = Math.Clamp(EmfRecord.Int(r, 32 + (p * 4)), 0, Math.Max(0, r.Length - at) / (small ? 4 : 8));
             var polygon = new List<(double, double)>(count);
             for (var i = 0; i < count && at + (small ? 4 : 8) <= r.Length; i++, at += small ? 4 : 8)
             {
                 polygon.Add(small
                     ? (BinaryPrimitives.ReadInt16LittleEndian(r[at..]), BinaryPrimitives.ReadInt16LittleEndian(r[(at + 2)..]))
-                    : (EmfRenderer.Int(r, at), EmfRenderer.Int(r, at + 4)));
+                    : (EmfRecord.Int(r, at), EmfRecord.Int(r, at + 4)));
             }
 
             result.Add(polygon);
@@ -275,13 +277,13 @@ internal sealed class EmfPlayer(PaintContext paint, EmfTransform output, (double
 
     private static List<(double X, double Y)> Rectangle(ReadOnlySpan<byte> r)
     {
-        double left = EmfRenderer.Int(r, 8), top = EmfRenderer.Int(r, 12), right = EmfRenderer.Int(r, 16), bottom = EmfRenderer.Int(r, 20);
+        double left = EmfRecord.Int(r, 8), top = EmfRecord.Int(r, 12), right = EmfRecord.Int(r, 16), bottom = EmfRecord.Int(r, 20);
         return [(left, top), (right, top), (right, bottom), (left, bottom)];
     }
 
     private static List<(double X, double Y)> Ellipse(ReadOnlySpan<byte> r)
     {
-        double left = EmfRenderer.Int(r, 8), top = EmfRenderer.Int(r, 12), right = EmfRenderer.Int(r, 16), bottom = EmfRenderer.Int(r, 20);
+        double left = EmfRecord.Int(r, 8), top = EmfRecord.Int(r, 12), right = EmfRecord.Int(r, 16), bottom = EmfRecord.Int(r, 20);
         var (cx, cy, rx, ry) = ((left + right) / 2, (top + bottom) / 2, (right - left) / 2, (bottom - top) / 2);
         return Enumerable.Range(0, 48).Select(i => (cx + (rx * Math.Cos(i * Math.PI / 24)), cy + (ry * Math.Sin(i * Math.PI / 24)))).ToList();
     }
@@ -367,14 +369,14 @@ internal sealed class EmfPlayer(PaintContext paint, EmfTransform output, (double
 
     private void Text(ReadOnlySpan<byte> r)
     {
-        var text = EmfRenderer.Utf16(r, EmfRenderer.Int(r, 48), EmfRenderer.Int(r, 44));
+        var text = EmfRecord.Utf16(r, EmfRecord.Int(r, 48), EmfRecord.Int(r, 44));
         if (text.Length == 0)
         {
             return;
         }
 
         var transform = _state.PageTransform(pixelsPerMm).Then(output);
-        var reference = (_state.TextAlign & 1) != 0 ? _state.Position : (EmfRenderer.Int(r, 36), EmfRenderer.Int(r, 40));
+        var reference = (_state.TextAlign & 1) != 0 ? _state.Position : (EmfRecord.Int(r, 36), EmfRecord.Int(r, 40));
         var (x, y) = transform.Apply(reference.Item1, reference.Item2);
         var font = _state.Font;
         var size = Math.Abs(font.Height) * Math.Abs(transform.M22) * (font.Height > 0 ? 0.85 : 1);
@@ -409,7 +411,7 @@ internal sealed class EmfPlayer(PaintContext paint, EmfTransform output, (double
 
     private void Bitmap(ReadOnlySpan<byte> r, int x, int y, int width, int height, int bmiAt)
     {
-        var (offBmi, cbBmi, offBits, cbBits) = (EmfRenderer.Int(r, bmiAt), EmfRenderer.Int(r, bmiAt + 4), EmfRenderer.Int(r, bmiAt + 8), EmfRenderer.Int(r, bmiAt + 12));
+        var (offBmi, cbBmi, offBits, cbBits) = (EmfRecord.Int(r, bmiAt), EmfRecord.Int(r, bmiAt + 4), EmfRecord.Int(r, bmiAt + 8), EmfRecord.Int(r, bmiAt + 12));
         if (cbBmi <= 0 || cbBits <= 0 || offBmi < 0 || offBits < 0 || (long)offBmi + cbBmi > r.Length || (long)offBits + cbBits > r.Length)
         {
             return;

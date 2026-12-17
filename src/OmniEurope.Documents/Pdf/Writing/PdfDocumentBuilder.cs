@@ -11,7 +11,7 @@ namespace OmniEurope.Documents.Pdf.Writing;
 /// subsets (Unicode text stays searchable and copyable), images are embedded once even when drawn many
 /// times, and the output is deterministic (same content, same bytes) unless it is encrypted.
 /// </summary>
-public sealed class PdfDocumentBuilder
+public sealed class PdfDocumentBuilder : IPdfCanvasHost
 {
     private readonly PdfObjectTable _table;
     private readonly List<PdfCanvas> _pages = [];
@@ -92,6 +92,7 @@ public sealed class PdfDocumentBuilder
         ThrowIfSaved();
         var page = new PdfCanvas(this, width, height);
         _pages.Add(page);
+        page.Number = _pages.Count;
         return page;
     }
 
@@ -258,6 +259,16 @@ public sealed class PdfDocumentBuilder
 
     /// <summary>True under a PDF/A conformance.</summary>
     internal bool IsArchive => Conformance != PdfConformance.None;
+
+    bool IPdfCanvasHost.IsArchive => IsArchive;
+
+    string IPdfCanvasHost.ResourcePrefix => ResourcePrefix;
+
+    TrueTypeFont IPdfCanvasHost.Face(PdfFont font, int codePoint) => Face(font, codePoint);
+
+    EmbeddedFont IPdfCanvasHost.Embed(TrueTypeFont face) => Embed(face);
+
+    void IPdfCanvasHost.CountOmittedCharacter() => OmittedCharacters++;
 
     // The information dictionary entries, cleaned of the characters XMP cannot carry under PDF/A so both say the same.
     private XmpProperties Properties()

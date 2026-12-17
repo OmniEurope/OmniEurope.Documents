@@ -8,7 +8,7 @@ namespace OmniEurope.Documents.Pdf.Rendering.Fonts;
 /// subroutines, flex (other subroutines 0 to 2), hint replacement (3), and accented characters (seac) built
 /// from two glyphs of the standard encoding.
 /// </summary>
-internal sealed class Type1CharString(Type1Font font)
+internal sealed class Type1CharString(IReadOnlyList<byte[]> subrs, IReadOnlyDictionary<string, byte[]> charStrings)
 {
     private const int MaxDepth = 10;
     private readonly List<GlyphCommand> _commands = [];
@@ -148,9 +148,9 @@ internal sealed class Type1CharString(Type1Font font)
 
         var index = (int)_stack[^1];
         _stack.RemoveAt(_stack.Count - 1);
-        if (index >= 0 && index < font.Subrs.Count && depth < MaxDepth)
+        if (index >= 0 && index < subrs.Count && depth < MaxDepth)
         {
-            Execute(font.Subrs[index], depth + 1);
+            Execute(subrs[index], depth + 1);
         }
     }
 
@@ -204,12 +204,12 @@ internal sealed class Type1CharString(Type1Font font)
         var baseName = StandardName(baseCode);
         var accentName = StandardName(accentCode);
         Close();
-        if (baseName is not null && font.CharStrings.TryGetValue(baseName, out var baseProgram))
+        if (baseName is not null && charStrings.TryGetValue(baseName, out var baseProgram))
         {
             Part(baseProgram, 0, 0, depth);
         }
 
-        if (accentName is not null && font.CharStrings.TryGetValue(accentName, out var accentProgram))
+        if (accentName is not null && charStrings.TryGetValue(accentName, out var accentProgram))
         {
             Part(accentProgram, adx - asb, ady, depth);
         }
@@ -219,7 +219,7 @@ internal sealed class Type1CharString(Type1Font font)
 
     private void Part(byte[] program, double dx, double dy, int depth)
     {
-        var part = new Type1CharString(font) { _offsetX = dx, _offsetY = dy };
+        var part = new Type1CharString(subrs, charStrings) { _offsetX = dx, _offsetY = dy };
         part.Execute(program, depth + 1);
         part.Close();
         _commands.AddRange(part._commands);
@@ -228,7 +228,7 @@ internal sealed class Type1CharString(Type1Font font)
     private string? StandardName(int code)
     {
         var text = code is >= 0 and < 256 ? StandardEncodings.Named("StandardEncoding")[code] : null;
-        return text is null ? null : font.CharStrings.Keys.FirstOrDefault(name => GlyphNames.ToUnicode(name) == text);
+        return text is null ? null : charStrings.Keys.FirstOrDefault(name => GlyphNames.ToUnicode(name) == text);
     }
 
     private double Arg(int index) => index < _stack.Count ? _stack[index] : 0;

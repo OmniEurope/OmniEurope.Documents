@@ -106,7 +106,7 @@ public static class ExcelToPdf
             cancellationToken.ThrowIfCancellationRequested();
             var sheet = workbook.Worksheets[i];
             var table = ranges[i] is { } range ? new ExcelSheetTable(sheet, range, options).Build() : null;
-            var page = ExcelSheetTable.Page(table?.Columns.Sum() ?? 0);
+            var page = ExcelSheetPage.For(table?.Columns.Sum() ?? 0);
             if (i == 0)
             {
                 document.Sections[0].Page = page;

@@ -12,7 +12,7 @@ namespace OmniEurope.Documents.Excel.Editing;
 /// calculation chain, which lists formula cells, is dropped when a formula cell changes (Excel rebuilds it).
 /// Opening applies the size limits of <see cref="PackageLimits"/>; DTDs are refused.
 /// </summary>
-public sealed class XlsxEditor
+public sealed class XlsxEditor : IXlsxSheetHost
 {
     internal static readonly XNamespace S = XlsxStyleTable.Main;
     internal static readonly XNamespace R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -77,6 +77,12 @@ public sealed class XlsxEditor
     public bool Date1904 { get; }
 
     internal OpcPackage Package => _package;
+
+    OpcPackage IXlsxSheetHost.Package => _package;
+
+    string? IXlsxSheetHost.SharedString(int index) => SharedString(index);
+
+    void IXlsxSheetHost.CellChanged(bool formulaChanged) => CellChanged(formulaChanged);
 
     /// <summary>Opens a workbook for editing (OOXML Transitional; the OOXML Strict profile is refused with a <see cref="DocumentFormatException"/>).</summary>
     public static XlsxEditor Open(Stream stream, PackageLimits? limits = null)

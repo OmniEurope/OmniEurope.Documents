@@ -13,7 +13,7 @@ namespace OmniEurope.Documents.Word.Editing;
 /// are copied, bookmark and drawing ids are made unique. The target's last section is closed on its last
 /// paragraph so each document keeps its own page setup.
 /// </summary>
-internal sealed class WordMerger(WordEditor target, WordEditor source)
+internal sealed class WordMerger(WordMainPart target, WordMainPart source)
 {
     private readonly OpcPackage _target = target.Package;
     private readonly OpcPackage _source = source.Package;
@@ -399,4 +399,11 @@ internal sealed class WordMerger(WordEditor target, WordEditor source)
     }
 
     private static readonly Regex TrailingDigits = new(@"\d+$", RegexOptions.CultureInvariant, Internal.RegexLimits.MatchTimeout);
+}
+
+/// <summary>A document package and the name of its main part; <see cref="Body"/> is read from the package each time,
+/// so it follows a main part rewritten since.</summary>
+internal sealed record WordMainPart(OpcPackage Package, string MainPart)
+{
+    public XElement Body => Package.GetXml(MainPart)!.Root!.Element(W + "body") ?? throw new DocumentFormatException("The document has no body.");
 }

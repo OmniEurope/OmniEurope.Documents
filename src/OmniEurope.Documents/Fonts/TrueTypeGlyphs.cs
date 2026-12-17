@@ -15,14 +15,17 @@ public sealed class GlyphOutline(IReadOnlyList<IReadOnlyList<GlyphPoint>> contou
 public sealed class TrueTypeGlyphs
 {
     private const int MaxComponentDepth = 8;
-    private readonly TrueTypeFont _owner;
+    private readonly int _glyphCount;
+    private readonly bool _indexToLocLong;
     private readonly FontReader _font;
     private readonly FontTable _glyf;
     private readonly FontTable _loca;
 
-    internal TrueTypeGlyphs(TrueTypeFont owner, FontReader font, FontTable glyf, FontTable loca)
+    // The glyph count (maxp) and the loca offset size (head) are read by the face before its glyphs.
+    internal TrueTypeGlyphs(int glyphCount, bool indexToLocLong, FontReader font, FontTable glyf, FontTable loca)
     {
-        _owner = owner;
+        _glyphCount = glyphCount;
+        _indexToLocLong = indexToLocLong;
         _font = font;
         _glyf = glyf;
         _loca = loca;
@@ -84,14 +87,14 @@ public sealed class TrueTypeGlyphs
 
     private (int Start, int End) Range(int glyph)
     {
-        if (glyph < 0 || glyph >= _owner.GlyphCount)
+        if (glyph < 0 || glyph >= _glyphCount)
         {
             return (0, 0);
         }
 
         int start;
         int end;
-        if (_owner.IndexToLocLong)
+        if (_indexToLocLong)
         {
             start = (int)_font.U32(_loca.Offset + (glyph * 4));
             end = (int)_font.U32(_loca.Offset + (glyph * 4) + 4);

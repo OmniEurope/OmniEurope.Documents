@@ -26,10 +26,10 @@ internal sealed record RedactionState : PdfTextPosition
     }
 
     /// <summary>Follows the operators that move the text or change the transformation (ISO 32000-1 §8.4.4, §9.3, §9.4).</summary>
-    public void Apply(ContentOperation operation, RedactionRewriter rewriter)
+    public void Apply(ContentOperation operation, Func<PdfName?, PdfFontDecoder?> font, Action<PdfName?, RedactionState> extGState)
     {
         var o = operation.Operands;
-        double N(int i) => RedactionRewriter.Number(o[i]);
+        double N(int i) => Number(o[i]);
         switch (operation.Operator)
         {
             case "cm":
@@ -39,10 +39,10 @@ internal sealed record RedactionState : PdfTextPosition
                 Tm = Tlm = Matrix.Identity;
                 break;
             case "Tf" when o.Count >= 2:
-                (Font, FontSize) = (rewriter.Font(o[0] as PdfName), N(1));
+                (Font, FontSize) = (font(o[0] as PdfName), N(1));
                 break;
             case "gs" when o.Count >= 1:
-                rewriter.ApplyExtGState(o[0] as PdfName, this);
+                extGState(o[0] as PdfName, this);
                 break;
             default:
                 if (!ApplyTextMove(operation.Operator, o) && !ApplyPaint(operation.Operator, o))
@@ -63,8 +63,8 @@ internal sealed record RedactionState : PdfTextPosition
                 Tm = Tlm = Matrix.FromOperands(o);
                 return true;
             case "Td" or "TD" when o.Count >= 2:
-                Leading = op == "TD" ? -RedactionRewriter.Number(o[1]) : Leading;
-                MoveLine(RedactionRewriter.Number(o[0]), RedactionRewriter.Number(o[1]));
+                Leading = op == "TD" ? -Number(o[1]) : Leading;
+                MoveLine(Number(o[0]), Number(o[1]));
                 return true;
             case "T*":
                 MoveLine(0, -Leading);
@@ -89,15 +89,15 @@ internal sealed record RedactionState : PdfTextPosition
         }
         else if (o.Count > 0 && op == "w")
         {
-            LineWidth = RedactionRewriter.Number(o[0]);
+            LineWidth = Number(o[0]);
         }
         else if (o.Count > 0 && op == "M")
         {
-            MiterLimit = RedactionRewriter.Number(o[0]);
+            MiterLimit = Number(o[0]);
         }
         else if (o.Count > 0 && op == "Tr")
         {
-            RenderMode = (int)RedactionRewriter.Number(o[0]);
+            RenderMode = (int)Number(o[0]);
         }
         else
         {
@@ -110,6 +110,9 @@ internal sealed record RedactionState : PdfTextPosition
     private static readonly HashSet<string> FillColours = new(StringComparer.Ordinal) { "cs", "sc", "g", "rg", "k" };
     private static readonly HashSet<string> StrokeColours = new(StringComparer.Ordinal) { "CS", "SC", "G", "RG", "K" };
 
+    /// <summary>The value of a number operand; 0 for any other object.</summary>
+    internal static double Number(PdfObject value) => value is PdfNumber n ? n.Value : 0;
+
     private void ApplySpacing(string op, IReadOnlyList<PdfObject> o)
     {
         if (o.Count < 1)
@@ -117,7 +120,7 @@ internal sealed record RedactionState : PdfTextPosition
             return;
         }
 
-        var value = RedactionRewriter.Number(o[0]);
+        var value = Number(o[0]);
         switch (op)
         {
             case "Tc":

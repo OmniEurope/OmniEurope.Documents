@@ -27,7 +27,7 @@ internal static class DocumentCrypto
     /// returned scope is disposed; parallel flows are not affected.</summary>
     public static IDisposable UseManaged()
     {
-        var scope = new ManagedScope(ForcedManaged.Value);
+        var scope = new ManagedScope(ForcedManaged, ForcedManaged.Value);
         ForcedManaged.Value = true;
         return scope;
     }
@@ -57,8 +57,9 @@ internal static class DocumentCrypto
     public static byte[] AesCbcDecrypt(byte[] key, ReadOnlySpan<byte> iv, ReadOnlySpan<byte> data, bool pkcs7) =>
         UsesPlatform ? PlatformCrypto.AesCbcDecrypt(key, iv, data, pkcs7) : new ManagedAes(key).DecryptCbc(iv, data, pkcs7);
 
-    private sealed class ManagedScope(bool previous) : IDisposable
+    // Restores the flag it was given, so the scope needs nothing from its owner.
+    private sealed class ManagedScope(AsyncLocal<bool> flag, bool previous) : IDisposable
     {
-        public void Dispose() => ForcedManaged.Value = previous;
+        public void Dispose() => flag.Value = previous;
     }
 }

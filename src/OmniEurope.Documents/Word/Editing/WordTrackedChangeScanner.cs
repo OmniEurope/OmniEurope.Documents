@@ -17,22 +17,6 @@ internal sealed record ScannedChange(WordTrackedChangeKind Kind, string PartName
 /// </summary>
 internal static class WordTrackedChangeScanner
 {
-    private static readonly Dictionary<string, WordTrackedChangeKind> PropertyChanges = new(StringComparer.Ordinal)
-    {
-        ["rPrChange"] = WordTrackedChangeKind.RunFormatting,
-        ["pPrChange"] = WordTrackedChangeKind.ParagraphFormatting,
-        ["sectPrChange"] = WordTrackedChangeKind.SectionFormatting,
-        ["tblPrChange"] = WordTrackedChangeKind.TableFormatting,
-        ["tblPrExChange"] = WordTrackedChangeKind.TableFormatting,
-        ["trPrChange"] = WordTrackedChangeKind.TableFormatting,
-        ["tcPrChange"] = WordTrackedChangeKind.TableFormatting,
-        ["tblGridChange"] = WordTrackedChangeKind.TableFormatting,
-        ["cellIns"] = WordTrackedChangeKind.CellInsertion,
-        ["cellDel"] = WordTrackedChangeKind.CellDeletion,
-        ["cellMerge"] = WordTrackedChangeKind.CellMerge,
-        ["numberingChange"] = WordTrackedChangeKind.NumberingChange,
-    };
-
     public static List<ScannedChange> Scan(XElement root, string partName, bool includeFallback)
     {
         var scan = new ScanState(partName);
@@ -50,6 +34,22 @@ internal static class WordTrackedChangeScanner
     /// <summary>The changes found so far and the move ranges open at the element being read.</summary>
     private sealed class ScanState(string partName)
     {
+        private static readonly Dictionary<string, WordTrackedChangeKind> PropertyChanges = new(StringComparer.Ordinal)
+        {
+            ["rPrChange"] = WordTrackedChangeKind.RunFormatting,
+            ["pPrChange"] = WordTrackedChangeKind.ParagraphFormatting,
+            ["sectPrChange"] = WordTrackedChangeKind.SectionFormatting,
+            ["tblPrChange"] = WordTrackedChangeKind.TableFormatting,
+            ["tblPrExChange"] = WordTrackedChangeKind.TableFormatting,
+            ["trPrChange"] = WordTrackedChangeKind.TableFormatting,
+            ["tcPrChange"] = WordTrackedChangeKind.TableFormatting,
+            ["tblGridChange"] = WordTrackedChangeKind.TableFormatting,
+            ["cellIns"] = WordTrackedChangeKind.CellInsertion,
+            ["cellDel"] = WordTrackedChangeKind.CellDeletion,
+            ["cellMerge"] = WordTrackedChangeKind.CellMerge,
+            ["numberingChange"] = WordTrackedChangeKind.NumberingChange,
+        };
+
         private readonly Dictionary<string, List<XElement>> _moves = new(StringComparer.Ordinal);
         private readonly Dictionary<string, (string Name, bool From)> _open = new(StringComparer.Ordinal);
         private readonly HashSet<string> _listedMoves = new(StringComparer.Ordinal);
@@ -99,89 +99,89 @@ internal static class WordTrackedChangeScanner
                 Changes.Add(new ScannedChange(WordTrackedChangeKind.Move, partName, element, moveName, members));
             }
         }
-    }
 
-    // Move range markers open and close named ranges; each marker belongs to its move.
-    private static bool TrackRange(XElement element, string name, Dictionary<string, (string Name, bool From)> open, Dictionary<string, List<XElement>> moves)
-    {
-        var id = Attr(element, "id") ?? string.Empty;
-        switch (name)
+        // Move range markers open and close named ranges; each marker belongs to its move.
+        private static bool TrackRange(XElement element, string name, Dictionary<string, (string Name, bool From)> open, Dictionary<string, List<XElement>> moves)
         {
-            case "moveFromRangeStart" or "moveToRangeStart":
-                var moveName = Attr(element, "name") ?? id;
-                open[id + (name == "moveFromRangeStart" ? "f" : "t")] = (moveName, name == "moveFromRangeStart");
-                Members(moves, moveName).Add(element);
-                return true;
-            case "moveFromRangeEnd" or "moveToRangeEnd":
-                var key = id + (name == "moveFromRangeEnd" ? "f" : "t");
-                if (open.Remove(key, out var range))
+            var id = Attr(element, "id") ?? string.Empty;
+            switch (name)
+            {
+                case "moveFromRangeStart" or "moveToRangeStart":
+                    var moveName = Attr(element, "name") ?? id;
+                    open[id + (name == "moveFromRangeStart" ? "f" : "t")] = (moveName, name == "moveFromRangeStart");
+                    Members(moves, moveName).Add(element);
+                    return true;
+                case "moveFromRangeEnd" or "moveToRangeEnd":
+                    var key = id + (name == "moveFromRangeEnd" ? "f" : "t");
+                    if (open.Remove(key, out var range))
+                    {
+                        Members(moves, range.Name).Add(element);
+                    }
+
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        private static List<XElement> Members(Dictionary<string, List<XElement>> moves, string name)
+        {
+            if (!moves.TryGetValue(name, out var members))
+            {
+                members = [];
+                moves[name] = members;
+            }
+
+            return members;
+        }
+
+        // Move stands for a move end, before the scanner knows whether it sits in a named range.
+        private static WordTrackedChangeKind? Kind(XElement element, string name)
+        {
+            var parent = element.Parent?.Name;
+            if (parent == W + "trPr")
+            {
+                return name switch
                 {
-                    Members(moves, range.Name).Add(element);
-                }
+                    "ins" => WordTrackedChangeKind.RowInsertion,
+                    "del" => WordTrackedChangeKind.RowDeletion,
+                    _ => null,
+                };
+            }
 
-                return true;
-            default:
-                return false;
-        }
-    }
+            if (parent == W + "rPr")
+            {
+                return element.Parent!.Parent?.Name != W + "pPr" ? null : ParagraphMarkKind(name);
+            }
 
-    private static List<XElement> Members(Dictionary<string, List<XElement>> moves, string name)
-    {
-        if (!moves.TryGetValue(name, out var members))
-        {
-            members = [];
-            moves[name] = members;
-        }
+            if (parent == W + "numPr")
+            {
+                return name == "ins" ? WordTrackedChangeKind.NumberingInsertion : null;
+            }
 
-        return members;
-    }
+            if (parent?.Namespace == M)
+            {
+                return null;
+            }
 
-    // Move stands for a move end, before the scanner knows whether it sits in a named range.
-    private static WordTrackedChangeKind? Kind(XElement element, string name)
-    {
-        var parent = element.Parent?.Name;
-        if (parent == W + "trPr")
-        {
             return name switch
             {
-                "ins" => WordTrackedChangeKind.RowInsertion,
-                "del" => WordTrackedChangeKind.RowDeletion,
-                _ => null,
+                "ins" => WordTrackedChangeKind.Insertion,
+                "del" => WordTrackedChangeKind.Deletion,
+                _ => WordTrackedChangeKind.Move,
             };
         }
 
-        if (parent == W + "rPr")
+        private static WordTrackedChangeKind ParagraphMarkKind(string name) => name switch
         {
-            return element.Parent!.Parent?.Name != W + "pPr" ? null : ParagraphMarkKind(name);
-        }
-
-        if (parent == W + "numPr")
-        {
-            return name == "ins" ? WordTrackedChangeKind.NumberingInsertion : null;
-        }
-
-        if (parent?.Namespace == M)
-        {
-            return null;
-        }
-
-        return name switch
-        {
-            "ins" => WordTrackedChangeKind.Insertion,
-            "del" => WordTrackedChangeKind.Deletion,
+            "ins" => WordTrackedChangeKind.ParagraphMarkInsertion,
+            "del" => WordTrackedChangeKind.ParagraphMarkDeletion,
             _ => WordTrackedChangeKind.Move,
         };
+
+        private static ScannedChange Single(WordTrackedChangeKind kind, string partName, XElement element) =>
+            new(kind, partName, element, Attr(element, "id"), [element]);
     }
-
-    private static WordTrackedChangeKind ParagraphMarkKind(string name) => name switch
-    {
-        "ins" => WordTrackedChangeKind.ParagraphMarkInsertion,
-        "del" => WordTrackedChangeKind.ParagraphMarkDeletion,
-        _ => WordTrackedChangeKind.Move,
-    };
-
-    private static ScannedChange Single(WordTrackedChangeKind kind, string partName, XElement element) =>
-        new(kind, partName, element, Attr(element, "id"), [element]);
 
     /// <summary>The public description of a scanned change.</summary>
     public static WordTrackedChange Describe(ScannedChange change, int index)

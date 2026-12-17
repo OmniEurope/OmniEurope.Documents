@@ -39,7 +39,7 @@ public sealed class TrueTypeFont
         ReadOs2(macStyle);
         ReadPost();
         Names = new TrueTypeNames(_font, _tables.GetValueOrDefault("name"));
-        Glyphs = _tables.ContainsKey("glyf") && _tables.ContainsKey("loca") ? new TrueTypeGlyphs(this, _font, Require("glyf"), Require("loca")) : null;
+        Glyphs = _tables.ContainsKey("glyf") && _tables.ContainsKey("loca") ? new TrueTypeGlyphs(GlyphCount, IndexToLocLong, _font, Require("glyf"), Require("loca")) : null;
     }
 
     /// <summary>The whole font file this face was read from.</summary>

@@ -6,6 +6,7 @@ using OmniEurope.Documents.Internal;
 using OmniEurope.Documents.Pdf.Objects;
 using OmniEurope.Documents.Pdf.Reading;
 using OmniEurope.Documents.Pdf.Text;
+using static OmniEurope.Documents.Pdf.Editing.RedactionState;
 
 namespace OmniEurope.Documents.Pdf.Editing;
 
@@ -73,6 +74,8 @@ internal sealed class RedactionRewriter
     private RedactionState _state;
     private readonly Stack<RedactionState> _saved = new();
     private readonly RedactionPatterns _patterns;
+    private readonly Func<PdfName?, PdfFontDecoder?> _font;
+    private readonly Action<PdfName?, RedactionState> _extGState;
     private readonly HashSet<string> _removedPatterns = new(StringComparer.Ordinal);
     private bool _changed;
 
@@ -82,6 +85,7 @@ internal sealed class RedactionRewriter
         _resources = resources;
         _depth = depth;
         _patterns = new RedactionPatterns(context);
+        (_font, _extGState) = (Font, ApplyExtGState);
 
         // The pattern colours are named in the resources of the stream that set them: a form's own are not those.
         _state = inherited is null ? new RedactionState { Ctm = ctm } : inherited with { Ctm = ctm, Tm = Matrix.Identity, Tlm = Matrix.Identity, FillPattern = null, StrokePattern = null };
@@ -167,7 +171,7 @@ internal sealed class RedactionRewriter
         }
         else
         {
-            _state.Apply(operation, this);
+            _state.Apply(operation, _font, _extGState);
         }
     }
 
@@ -610,5 +614,4 @@ internal sealed class RedactionRewriter
         PdfSerializer.Ascii(output, "\nEI\n");
     }
 
-    internal static double Number(PdfObject value) => value is PdfNumber n ? n.Value : 0;
 }

@@ -91,7 +91,7 @@ internal sealed class WordContentReader
         Part = part;
         _noteId = noteId;
         _relationships = context.Package.Relationships(part).GroupBy(r => r.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-        _drawings = new WordDrawingReader(this);
+        _drawings = new WordDrawingReader(new WordPartScope(context, part, Relationship, container => new WordContentReader(context, part).Blocks(container)));
     }
 
     public WordReadContext Context { get; }

@@ -117,8 +117,8 @@ public static class PdfLayoutAnalyzer
 
         return segments.Select(segment =>
         {
-            var built = segment.Select(w => new PdfWord(string.Concat(w.Select(l => l.Letter.Value)), Bounds(w.Select(l => l.Letter.BoundingBox)), w.Select(l => l.Letter).ToList())).ToList();
-            return new PdfTextLine(built, Bounds(built.Select(w => w.BoundingBox)));
+            var built = segment.Select(w => new PdfWord(string.Concat(w.Select(l => l.Letter.Value)), LayoutBounds.Of(w.Select(l => l.Letter.BoundingBox)), w.Select(l => l.Letter).ToList())).ToList();
+            return new PdfTextLine(built, LayoutBounds.Of(built.Select(w => w.BoundingBox)));
         });
     }
 
@@ -130,17 +130,6 @@ public static class PdfLayoutAnalyzer
         }
 
         word = null;
-    }
-
-    internal static PdfRectangle Bounds(IEnumerable<PdfRectangle> boxes)
-    {
-        PdfRectangle? result = null;
-        foreach (var box in boxes)
-        {
-            result = result is { } r ? r.Union(box) : box;
-        }
-
-        return result ?? default;
     }
 }
 
@@ -163,7 +152,7 @@ internal static class BlockBuilder
             }
         }
 
-        return blocks.Select(b => new PdfTextBlock(b.Select(l => l.Line).ToList(), PdfLayoutAnalyzer.Bounds(b.Select(l => l.Line.BoundingBox)))).ToList();
+        return blocks.Select(b => new PdfTextBlock(b.Select(l => l.Line).ToList(), LayoutBounds.Of(b.Select(l => l.Line.BoundingBox)))).ToList();
     }
 
     // The next line of a block: just below its last line, overlapping it horizontally, same size, and
@@ -327,5 +316,21 @@ internal static class Decorations
     {
         var text = block.Text.Trim();
         return text.Length is > 0 and < 16 && PageNumber.IsMatch(text);
+    }
+}
+
+/// <summary>The smallest rectangle around boxes of a layout (words, lines, blocks).</summary>
+internal static class LayoutBounds
+{
+    /// <summary>The union of <paramref name="boxes"/>; an empty rectangle when there is none.</summary>
+    public static PdfRectangle Of(IEnumerable<PdfRectangle> boxes)
+    {
+        PdfRectangle? result = null;
+        foreach (var box in boxes)
+        {
+            result = result is { } r ? r.Union(box) : box;
+        }
+
+        return result ?? default;
     }
 }

@@ -1,31 +1,33 @@
 // SPDX-License-Identifier: EUPL-1.2
 namespace OmniEurope.Documents.Imaging;
 
-/// <summary>Reverses PNG row filters, de-interlaces Adam7 passes and expands samples to 8 bits.</summary>
-internal sealed class PngUnpacker(PngHeader header, byte[]? palette, byte[]? transparency)
+/// <summary>One pass of a PNG image: its first pixel and its step, the whole image when not interlaced.</summary>
+internal readonly record struct PngPass(int StartX, int StartY, int StepX, int StepY)
 {
-    internal readonly record struct Pass(int StartX, int StartY, int StepX, int StepY)
-    {
-        public (int Width, int Height) Size(int width, int height) =>
-            ((width - StartX + StepX - 1) / StepX, (height - StartY + StepY - 1) / StepY);
-    }
-
-    internal static readonly Pass[] Passes =
+    /// <summary>The seven Adam7 passes of an interlaced image, in file order.</summary>
+    public static readonly PngPass[] Adam7 =
     [
         new(0, 0, 8, 8), new(4, 0, 8, 8), new(0, 4, 4, 8), new(2, 0, 4, 4), new(0, 2, 2, 4), new(1, 0, 2, 2), new(0, 1, 1, 2),
     ];
 
+    public (int Width, int Height) Size(int width, int height) =>
+        ((width - StartX + StepX - 1) / StepX, (height - StartY + StepY - 1) / StepY);
+}
+
+/// <summary>Reverses PNG row filters, de-interlaces Adam7 passes and expands samples to 8 bits.</summary>
+internal sealed class PngUnpacker(PngHeader header, byte[]? palette, byte[]? transparency)
+{
     public RasterImage Unpack(byte[] raw)
     {
         var image = new RasterImage(header.Width, header.Height, OutputType());
         if (!header.Interlaced)
         {
-            Decode(raw, 0, new Pass(0, 0, 1, 1), image);
+            Decode(raw, 0, new PngPass(0, 0, 1, 1), image);
             return image;
         }
 
         var offset = 0;
-        foreach (var pass in Passes)
+        foreach (var pass in PngPass.Adam7)
         {
             offset = Decode(raw, offset, pass, image);
         }
@@ -43,7 +45,7 @@ internal sealed class PngUnpacker(PngHeader header, byte[]? palette, byte[]? tra
     };
 
     // Unfilters one pass (or the whole image) in place and writes its pixels; returns the next offset.
-    private int Decode(byte[] raw, int offset, Pass pass, RasterImage image)
+    private int Decode(byte[] raw, int offset, PngPass pass, RasterImage image)
     {
         var (width, height) = pass.Size(header.Width, header.Height);
         if (width <= 0 || height <= 0)

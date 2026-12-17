@@ -11,7 +11,7 @@ namespace OmniEurope.Documents.Pdf.Writing;
 /// </summary>
 public sealed class PdfCanvas
 {
-    private readonly PdfDocumentBuilder _document;
+    private readonly IPdfCanvasHost _document;
     private readonly ContentStreamBuilder _content = new();
     private readonly HashSet<EmbeddedFont> _fonts = [];
     private readonly HashSet<PdfImage> _images = [];
@@ -19,7 +19,7 @@ public sealed class PdfCanvas
     private readonly List<PdfDictionary> _annotations = [];
     private int _stateDepth;
 
-    internal PdfCanvas(PdfDocumentBuilder document, double width, double height)
+    internal PdfCanvas(IPdfCanvasHost document, double width, double height)
     {
         _document = document;
         Width = width;
@@ -32,8 +32,8 @@ public sealed class PdfCanvas
     /// <summary>Page height in points.</summary>
     public double Height { get; }
 
-    /// <summary>The 1-based number of this page.</summary>
-    public int Number => _document.Pages.ToList().IndexOf(this) + 1;
+    /// <summary>The 1-based number of this page (0 for a canvas that is not a page of the document).</summary>
+    public int Number { get; internal set; }
 
     /// <summary>The width of <paramref name="text"/> in points.</summary>
     public double MeasureText(string text, PdfFont font, double size, double characterSpacing = 0) =>
@@ -473,7 +473,7 @@ public sealed class PdfCanvas
             }
 
             parts.Add(PdfFormat.Real(-((face.GetAdvanceWidth(0) * 1000.0 / face.UnitsPerEm) + (characterSpacing * 1000 / size))));
-            _document.OmittedCharacters++;
+            _document.CountOmittedCharacter();
         }
 
         if (codes.Count > 0)

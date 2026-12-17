@@ -171,18 +171,3 @@ public enum WordRevisionKind
 
 /// <summary>A tracked change: kind, author and date.</summary>
 public sealed record WordRevision(WordRevisionKind Kind, string? Author = null, DateTimeOffset? Date = null);
-
-/// <summary>Plain-text helpers shared by blocks and inlines.</summary>
-internal static class WordTextBuilder
-{
-    public static void Append(StringBuilder builder, IEnumerable<WordInline> inlines)
-    {
-        foreach (var inline in inlines)
-        {
-            if (inline.Revision?.Kind != WordRevisionKind.Deleted)
-            {
-                inline.AppendText(builder);
-            }
-        }
-    }
-}

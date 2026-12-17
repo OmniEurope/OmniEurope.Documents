@@ -8,7 +8,6 @@ namespace OmniEurope.Documents.Text;
 /// </summary>
 internal sealed class BidiParagraph
 {
-    private const int MaxDepth = 125;
     private readonly string _text;
     private readonly BidiClass[] _initial;
     private readonly BidiClass[] _types;
@@ -239,6 +238,9 @@ internal sealed class BidiParagraph
     /// <summary>The directional status stack of X1 to X8, with its overflow counters.</summary>
     private sealed class ExplicitState
     {
+        // The deepest explicit embedding level (BD2).
+        private const int MaxDepth = 125;
+
         private readonly List<Entry> _stack;
         private int _overflowIsolates;
         private int _overflowEmbeddings;

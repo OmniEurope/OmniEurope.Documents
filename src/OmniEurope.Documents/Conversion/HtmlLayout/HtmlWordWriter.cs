@@ -199,7 +199,11 @@ internal sealed class HtmlWordWriter
                 return true;
             case "table":
                 Flush();
-                HtmlTableBuilder.Build(element, this);
+                if (HtmlTableBuilder.Build(element, _document, WriteInto) is { } built)
+                {
+                    Container.Add(built);
+                }
+
                 return true;
             case "hr":
                 Flush();

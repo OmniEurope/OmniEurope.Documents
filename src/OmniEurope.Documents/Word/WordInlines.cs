@@ -26,8 +26,20 @@ public abstract class WordInline
     internal static string TextOf(IEnumerable<WordInline> inlines)
     {
         var builder = new StringBuilder();
-        WordTextBuilder.Append(builder, inlines);
+        AppendTexts(builder, inlines);
         return builder.ToString();
+    }
+
+    /// <summary>Appends the plain text of the inlines, leaving out deleted tracked changes.</summary>
+    internal static void AppendTexts(StringBuilder builder, IEnumerable<WordInline> inlines)
+    {
+        foreach (var inline in inlines)
+        {
+            if (inline.Revision?.Kind != WordRevisionKind.Deleted)
+            {
+                inline.AppendText(builder);
+            }
+        }
     }
 }
 
@@ -160,7 +172,7 @@ public sealed class WordField : WordInline
     /// <summary>The number of pages.</summary>
     public static WordField NumPages(WordRunProperties? properties = null) => new("NUMPAGES", "1") { Properties = properties ?? WordRunProperties.Empty };
 
-    internal override void AppendText(StringBuilder builder) => WordTextBuilder.Append(builder, Result);
+    internal override void AppendText(StringBuilder builder) => AppendTexts(builder, Result);
 }
 
 /// <summary>A hyperlink to an external address or to a bookmark of the document.</summary>
@@ -193,7 +205,7 @@ public sealed class WordHyperlink : WordInline
     /// <summary>A link without content yet (filled by the reader).</summary>
     internal static WordHyperlink Create(string? target, string? anchor) => new(target, anchor, empty: true);
 
-    internal override void AppendText(StringBuilder builder) => WordTextBuilder.Append(builder, Inlines);
+    internal override void AppendText(StringBuilder builder) => AppendTexts(builder, Inlines);
 }
 
 /// <summary>Kind of a note.</summary>

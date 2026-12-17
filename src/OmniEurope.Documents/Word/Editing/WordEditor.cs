@@ -263,7 +263,7 @@ public sealed class WordEditor
     public void Append(WordEditor other, bool startOnNewPage = true)
     {
         ArgumentNullException.ThrowIfNull(other);
-        new WordMerger(this, other).Append(startOnNewPage);
+        new WordMerger(Main, other.Main).Append(startOnNewPage);
     }
 
     /// <summary>Merges documents into the first one, each starting a new section.</summary>
@@ -326,5 +326,8 @@ public sealed class WordEditor
         return stream.ToArray();
     }
 
-    internal XElement Body => _package.GetXml(_main)!.Root!.Element(W + "body") ?? throw new DocumentFormatException("The document has no body.");
+    internal XElement Body => Main.Body;
+
+    /// <summary>The package and its main part, as a merge reads and writes them.</summary>
+    internal WordMainPart Main => new(_package, _main);
 }
