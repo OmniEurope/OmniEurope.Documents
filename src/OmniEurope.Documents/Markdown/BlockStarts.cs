@@ -16,7 +16,7 @@ internal static class BlockStarts
     public static bool MaybeSpecial(char c) =>
         c is '#' or '`' or '~' or '*' or '+' or '_' or '=' or '<' or '>' or '-' or '|' or ':' || char.IsAsciiDigit(c);
 
-    public static Started TryStart(BlockParser parser, MarkdownBlock container)
+    public static Started TryStart(IBlockCursor parser, MarkdownBlock container)
     {
         if (StartBlockQuote(parser))
         {
@@ -48,7 +48,7 @@ internal static class BlockStarts
         return run >= fenceLength && text[run..].Trim(" \t").IsEmpty;
     }
 
-    private static bool StartBlockQuote(BlockParser parser)
+    private static bool StartBlockQuote(IBlockCursor parser)
     {
         if (parser.Indented || parser.Peek(parser.NextNonspace) != '>')
         {
@@ -67,7 +67,7 @@ internal static class BlockStarts
         return true;
     }
 
-    private static bool StartAtxHeading(BlockParser parser)
+    private static bool StartAtxHeading(IBlockCursor parser)
     {
         if (parser.Indented)
         {
@@ -112,7 +112,7 @@ internal static class BlockStarts
         return end < text.Length && text[end - 1] is ' ' or '\t' ? text[..end].TrimEnd(" \t") : text;
     }
 
-    private static bool StartFencedCode(BlockParser parser)
+    private static bool StartFencedCode(IBlockCursor parser)
     {
         if (parser.Indented)
         {
@@ -151,7 +151,7 @@ internal static class BlockStarts
         return true;
     }
 
-    private static bool StartHtmlBlock(BlockParser parser, MarkdownBlock container)
+    private static bool StartHtmlBlock(IBlockCursor parser, MarkdownBlock container)
     {
         if (!parser.Options.AllowRawHtml || parser.Indented || parser.Peek(parser.NextNonspace) != '<')
         {
@@ -170,7 +170,7 @@ internal static class BlockStarts
         return true;
     }
 
-    private static bool StartSetextHeadingOrTable(BlockParser parser, MarkdownBlock container)
+    private static bool StartSetextHeadingOrTable(IBlockCursor parser, MarkdownBlock container)
     {
         if (parser.Indented || container is not MarkdownParagraph paragraph)
         {
@@ -227,7 +227,7 @@ internal static class BlockStarts
         return text[end..].Trim(" \t").IsEmpty ? (marker == '=' ? 1 : 2) : 0;
     }
 
-    private static bool StartThematicBreak(BlockParser parser)
+    private static bool StartThematicBreak(IBlockCursor parser)
     {
         if (parser.Indented || !IsThematicBreak(parser.Line.AsSpan(parser.NextNonspace)))
         {
@@ -264,7 +264,7 @@ internal static class BlockStarts
         return count >= 3;
     }
 
-    private static bool StartListItem(BlockParser parser, MarkdownBlock container)
+    private static bool StartListItem(IBlockCursor parser, MarkdownBlock container)
     {
         if (parser.Indented && container is not MarkdownList)
         {
@@ -286,7 +286,7 @@ internal static class BlockStarts
         return true;
     }
 
-    private static bool StartIndentedCode(BlockParser parser)
+    private static bool StartIndentedCode(IBlockCursor parser)
     {
         if (!parser.Indented || parser.Tip is MarkdownParagraph || parser.Blank)
         {

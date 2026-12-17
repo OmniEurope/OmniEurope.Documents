@@ -9,7 +9,7 @@ namespace OmniEurope.Documents.Pdf.Rendering;
 /// rendering matrix and filled and/or stroked according to the rendering mode; clipping modes add the
 /// glyphs to the clip at the end of the text object. Type 3 glyphs run their procedures.
 /// </summary>
-internal sealed class TextPainter(PageRenderer page)
+internal sealed class TextPainter(IPaintHost page)
 {
     // Text state, positioning and showing operators.
     private static readonly Dictionary<string, Action<TextPainter, IReadOnlyList<PdfObject>, PdfDictionary?>> Operators = new(StringComparer.Ordinal)
@@ -47,9 +47,9 @@ internal sealed class TextPainter(PageRenderer page)
         }
     }
 
-    private static double Last(IReadOnlyList<PdfObject> o) => o.Count > 0 ? PageRenderer.Number(o[^1]) : 0;
+    private static double Last(IReadOnlyList<PdfObject> o) => o.Count > 0 ? PdfNumber.ValueOf(o[^1]) : 0;
 
-    private static double At(IReadOnlyList<PdfObject> o, int index) => index < o.Count ? PageRenderer.Number(o[index]) : 0;
+    private static double At(IReadOnlyList<PdfObject> o, int index) => index < o.Count ? PdfNumber.ValueOf(o[index]) : 0;
 
     private void BeginText()
     {

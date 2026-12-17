@@ -190,7 +190,7 @@ internal sealed class Type1Font
             return null;
         }
 
-        var commands = new Type1CharString(this).Run(program);
+        var commands = new Type1CharString(Subrs, CharStrings).Run(program);
         return new GlyphShape(commands).Transform(FontMatrix);
     }
 }

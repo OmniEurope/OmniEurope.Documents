@@ -16,8 +16,7 @@ internal sealed class Polyline(List<(double X, double Y)> points, bool closed)
 /// </summary>
 internal static class Rasterizer
 {
-    private const int Samples = 5;
-    private const float Weight = 1f / Samples;
+    private const int Samples = Scan.Samples;
 
     public delegate void RowSink(int y, int left, ReadOnlySpan<float> coverage);
 
@@ -86,6 +85,10 @@ internal static class Rasterizer
     /// <summary>Coverage of one pixel row: partial ends added directly, full interiors through a running sum.</summary>
     private sealed class Scan(int left, int right, bool evenOdd)
     {
+        // Sample rows per pixel row; each adds its share of the coverage.
+        public const int Samples = 5;
+        private const float Weight = 1f / Samples;
+
         private readonly float[] _coverage = new float[right - left + 1];
         private readonly float[] _run = new float[right - left + 2];
         private readonly List<(double X, int Direction)> _crossings = [];

@@ -34,14 +34,14 @@ internal sealed class RedactionPatterns(RedactionContext context)
         var count = operation.Operator switch { "m" or "l" => 1, "v" or "y" => 2, "c" => 3, _ => 0 };
         if (operation.Operator == "re" && o.Count >= 4)
         {
-            var (x, y, w, h) = (RedactionRewriter.Number(o[0]), RedactionRewriter.Number(o[1]), RedactionRewriter.Number(o[2]), RedactionRewriter.Number(o[3]));
+            var (x, y, w, h) = (RedactionState.Number(o[0]), RedactionState.Number(o[1]), RedactionState.Number(o[2]), RedactionState.Number(o[3]));
             _points.AddRange([ctm.Transform(x, y), ctm.Transform(x + w, y), ctm.Transform(x, y + h), ctm.Transform(x + w, y + h)]);
         }
         else if (count > 0 && o.Count >= count * 2)
         {
             for (var i = 0; i < count; i++)
             {
-                _points.Add(ctm.Transform(RedactionRewriter.Number(o[2 * i]), RedactionRewriter.Number(o[(2 * i) + 1])));
+                _points.Add(ctm.Transform(RedactionState.Number(o[2 * i]), RedactionState.Number(o[(2 * i) + 1])));
             }
         }
     }

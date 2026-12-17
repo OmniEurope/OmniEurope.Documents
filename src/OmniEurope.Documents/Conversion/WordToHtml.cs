@@ -112,10 +112,10 @@ public sealed record WordHtmlResult(string Html, IReadOnlyList<string> Gaps)
 public static class WordToHtml
 {
     /// <summary>The class of the paragraph named by <see cref="WordHtmlOptions.HighlightAddress"/>.</summary>
-    public const string HighlightClass = "omni-highlight";
+    public const string HighlightClass = WordHtml.HtmlBlockWriter.HighlightClass;
 
     /// <summary>The id of the paragraph named by <see cref="WordHtmlOptions.HighlightAddress"/>.</summary>
-    public const string HighlightId = "omni-highlight";
+    public const string HighlightId = WordHtml.HtmlBlockWriter.HighlightId;
 
     /// <summary>
     /// Converts a loaded document. Paragraphs carry the address they were read from

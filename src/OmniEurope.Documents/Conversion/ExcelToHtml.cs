@@ -70,7 +70,7 @@ public sealed record ExcelHtmlResult(string Html, string StyleSheet)
 public static class ExcelToHtml
 {
     /// <summary>The class of every sheet table.</summary>
-    public const string TableClass = "omni-sheet";
+    public const string TableClass = ExcelHtml.ExcelHtmlCss.TableClass;
 
     /// <summary>Converts a loaded workbook.</summary>
     public static string Convert(XlsxWorkbook workbook, ExcelHtmlOptions? options = null) => ConvertWithStyleSheet(workbook, options).Html;

@@ -92,9 +92,8 @@ internal static class WordDrawingWriter
     }
 
     /// <summary>A chart frame naming its chart part.</summary>
-    public static XElement Chart(WordContentWriter writer, WordChart chart, string relationshipId)
+    public static XElement Chart(int id, WordChart chart, string relationshipId)
     {
-        var id = writer.Context.NextDrawingId();
         var graphic = new XElement(
             A + "graphic",
             new XElement(A + "graphicData", new XAttribute("uri", ChartUri), new XElement(C + "chart", new XAttribute(XNamespace.Xmlns + "c", C), new XAttribute(R + "id", relationshipId))));
@@ -102,9 +101,11 @@ internal static class WordDrawingWriter
     }
 
     /// <summary>A text box, wrapped in alternate content because the shape namespace is a Word 2010 extension.</summary>
-    public static XElement TextBox(WordContentWriter writer, WordTextBox box)
+    /// <param name="id">The drawing id, taken before the content so nested drawings number after the box.</param>
+    /// <param name="box">The text box.</param>
+    /// <param name="content">The written blocks of the box.</param>
+    public static XElement TextBox(int id, WordTextBox box, IEnumerable<XElement> content)
     {
-        var id = writer.Context.NextDrawingId();
         var (cx, cy) = (ToEmu(box.Width), ToEmu(box.Height));
         var graphic = new XElement(
             A + "graphic",
@@ -115,7 +116,7 @@ internal static class WordDrawingWriter
                     Wps + "wsp",
                     new XElement(Wps + "cNvSpPr", new XAttribute("txBox", "1")),
                     new XElement(Wps + "spPr", Transform(cx, cy), Rectangle(), new XElement(A + "noFill")),
-                    new XElement(Wps + "txbx", new XElement(W + "txbxContent", writer.Container(box.Blocks))),
+                    new XElement(Wps + "txbx", new XElement(W + "txbxContent", content)),
                     new XElement(Wps + "bodyPr", new XAttribute("wrap", "square"), box.FitsText ? new XElement(A + "spAutoFit") : null))));
         var drawing = Frame(box, id, "Text Box", graphic, new XElement(Wp + "cNvGraphicFramePr"));
         return new XElement(Mc + "AlternateContent", new XElement(Mc + "Choice", new XAttribute("Requires", "wps"), drawing));

@@ -3,7 +3,6 @@ using System.Globalization;
 using System.Xml;
 using System.Xml.Linq;
 using OmniEurope.Documents.Internal;
-using static OmniEurope.Documents.Excel.Editing.XlsxEditor;
 
 namespace OmniEurope.Documents.Excel.Editing;
 
@@ -19,11 +18,13 @@ public sealed class XlsxEditableSheet
     private const int MaxFormula = 8192;
     private const string TableType = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/table";
 
-    private readonly XlsxEditor _editor;
+    private static readonly XNamespace S = XlsxStyleTable.Main;
+
+    private readonly IXlsxSheetHost _editor;
     private readonly string _part;
     private bool _normalized;
 
-    internal XlsxEditableSheet(XlsxEditor editor, string name, string part)
+    internal XlsxEditableSheet(IXlsxSheetHost editor, string name, string part)
     {
         (_editor, Name, _part) = (editor, name, part);
     }

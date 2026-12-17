@@ -11,7 +11,7 @@ namespace OmniEurope.Documents.Word.Reading;
 /// box is scaled by what <c>w14:xfrm</c> says over the extent of the strokes, so a resized drawing scales its ink.
 /// When the InkML part is missing or unreadable, the picture of the <c>mc:Fallback</c> (VML) stands in for it.
 /// </summary>
-internal sealed class WordInkReader(WordContentReader owner, WordDrawingReader drawings)
+internal sealed class WordInkReader(WordPartScope owner, Func<XElement, WordShape?> fallbackPicture)
 {
     private const double PointsPerCentimetre = 72 / 2.54;
     private static readonly XNamespace W14 = "http://schemas.microsoft.com/office/word/2010/wordml";
@@ -32,7 +32,7 @@ internal sealed class WordInkReader(WordContentReader owner, WordDrawingReader d
         }
 
         // The picture the ink was saved with, drawn in the anchor's box.
-        var picture = drawings.Vml(fallback);
+        var picture = fallbackPicture(fallback);
         if (picture is not null)
         {
             (picture.Width, picture.Height) = (width, height);

@@ -13,7 +13,7 @@ namespace OmniEurope.Documents.Word.Reading;
 /// and geometric shapes and the chart types introduced by Office 2016 have no model: they are skipped and reported as
 /// gaps. Linked (not embedded) pictures and charts are skipped too: nothing is ever fetched.
 /// </summary>
-internal sealed class WordDrawingReader(WordContentReader owner)
+internal sealed class WordDrawingReader(WordPartScope owner)
 {
     private const double EmuPerPoint = 12700;
     private WordInkReader? _ink;
@@ -46,7 +46,7 @@ internal sealed class WordDrawingReader(WordContentReader owner)
     {
         PictureUri => Picture(data!.Descendants(A + "blip").FirstOrDefault()?.Attribute(R + "embed")?.Value, width, height),
         ChartUri => Chart(data!, width, height),
-        InkUri => (_ink ??= new WordInkReader(owner, this)).Read(data!, width, height),
+        InkUri => (_ink ??= new WordInkReader(owner, Vml)).Read(data!, width, height),
         ShapeUri => Fitted(TextBox(data!.Descendants(W + "txbxContent").FirstOrDefault(), width, height, ReadGapCodes.ReadShapeWithoutTextSkipped), data!.Descendants(A + "spAutoFit").Any()),
         var uri => Unsupported(uri),
     };
@@ -181,7 +181,7 @@ internal sealed class WordDrawingReader(WordContentReader owner)
         }
 
         var box = new WordTextBox(width, height);
-        box.Blocks.AddRange(new WordContentReader(owner.Context, owner.Part).Blocks(content));
+        box.Blocks.AddRange(owner.Blocks(content));
         return box;
     }
 

@@ -57,7 +57,7 @@ internal sealed record TilingPattern(PdfStream Stream, bool Uncoloured, (double 
             return null;
         }
 
-        var box = ShadingFunction.Numbers(store, stream, "BBox");
+        var box = ShadingFunctions.Numbers(store, stream, "BBox");
         var (xStep, yStep) = (store.Number(stream, "XStep"), store.Number(stream, "YStep"));
         var paintType = (int)store.Number(stream, "PaintType", 1);
         if (box is not { Length: 4 } || paintType is not (1 or 2) || !Usable(xStep) || !Usable(yStep) || box.Any(v => !double.IsFinite(v)))

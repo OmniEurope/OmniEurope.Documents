@@ -10,7 +10,7 @@ namespace OmniEurope.Documents.Pdf.Rendering;
 /// painting and clipping, colours and patterns, external graphics states (line style, opacity, blend mode, soft
 /// mask), forms and transparency groups, images and text. What cannot be drawn faithfully is recorded as a gap.
 /// </summary>
-internal sealed class PageRenderer
+internal sealed class PageRenderer : IPaintHost
 {
     /// <summary>Operators run between two checks of the cancellation token.</summary>
     internal const int CancellationBatch = 256;
@@ -486,7 +486,7 @@ internal sealed class PageRenderer
         }
     }
 
-    public static double Number(PdfObject value) => value is PdfNumber n ? n.Value : 0;
+    private static double Number(PdfObject value) => PdfNumber.ValueOf(value);
 
     private static double N(IReadOnlyList<PdfObject> operands, int index) => index < operands.Count ? Number(operands[index]) : 0;
 }

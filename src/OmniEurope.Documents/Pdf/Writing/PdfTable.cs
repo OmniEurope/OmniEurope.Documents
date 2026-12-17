@@ -129,7 +129,7 @@ public sealed class PdfTable
 }
 
 /// <summary>Measures and paints a table row by row in a flow.</summary>
-internal sealed class PdfTablePainter(PdfFlowLayout flow, PdfTable table)
+internal sealed class PdfTablePainter(IPdfFlowCursor flow, PdfTable table)
 {
     private readonly double[] _widths = table.ColumnWeights.Select(w => w / table.ColumnWeights.Sum() * flow.ContentWidth).ToArray();
 

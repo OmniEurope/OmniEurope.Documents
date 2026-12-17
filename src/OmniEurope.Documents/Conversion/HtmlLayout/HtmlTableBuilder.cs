@@ -12,23 +12,25 @@ namespace OmniEurope.Documents.Conversion.HtmlLayout;
 /// </summary>
 internal static class HtmlTableBuilder
 {
-    public static void Build(HtmlElement table, HtmlWordWriter writer)
+    /// <summary>The Word table of <paramref name="table"/>, or null when it has no row; each cell's content is
+    /// written by <paramref name="writeCell"/> (the blocks of the cell, the HTML cell, the run overlay).</summary>
+    public static WordTable? Build(HtmlElement table, WordDocument document, Action<List<WordBlock>, HtmlElement, WordRunProperties?> writeCell)
     {
         var rows = Rows(table).ToList();
         if (rows.Count == 0)
         {
-            return;
+            return null;
         }
 
         var grid = new List<List<WordTableCell?>>();
-        var result = new WordTable { Properties = new WordTableProperties { StyleId = writer.Document.Styles.Get("TableGrid") is null ? null : "TableGrid", Width = WordWidth.Percent(100) } };
+        var result = new WordTable { Properties = new WordTableProperties { StyleId = document.Styles.Get("TableGrid") is null ? null : "TableGrid", Width = WordWidth.Percent(100) } };
         for (var r = 0; r < rows.Count; r++)
         {
-            Row(rows[r].Element, r, rows.Count, grid, writer);
+            Row(rows[r].Element, r, rows.Count, grid, writeCell);
         }
 
         var columns = Math.Max(1, grid.Max(g => g.Count));
-        var width = writer.Document.Sections[^1].Page.ContentWidth;
+        var width = document.Sections[^1].Page.ContentWidth;
         result.Columns.AddRange(Enumerable.Repeat(width / columns, columns));
         for (var r = 0; r < rows.Count; r++)
         {
@@ -40,7 +42,7 @@ internal static class HtmlTableBuilder
             }
         }
 
-        writer.Container.Add(result);
+        return result;
     }
 
     private static IEnumerable<(HtmlElement Element, bool Header)> Rows(HtmlElement table)
@@ -71,7 +73,7 @@ internal static class HtmlTableBuilder
     private static bool IsRow(HtmlElement element) => element.TagName.Equals("tr", StringComparison.OrdinalIgnoreCase);
 
     // Places the row's cells in the grid, skipping slots taken by row spans from above.
-    private static void Row(HtmlElement tr, int r, int rowCount, List<List<WordTableCell?>> grid, HtmlWordWriter writer)
+    private static void Row(HtmlElement tr, int r, int rowCount, List<List<WordTableCell?>> grid, Action<List<WordBlock>, HtmlElement, WordRunProperties?> writeCell)
     {
         while (grid.Count <= r)
         {
@@ -103,7 +105,7 @@ internal static class HtmlTableBuilder
             var down = Math.Clamp(Number(td, "rowspan"), 1, 1000);
             var cell = new WordTableCell { Properties = new WordTableCellProperties { GridSpan = span > 1 ? span : null, VerticalMerge = down > 1 ? WordVerticalMerge.Restart : null } };
             var header = td.TagName.Equals("th", StringComparison.OrdinalIgnoreCase);
-            writer.WriteInto(cell.Blocks, td, header ? new WordRunProperties { Bold = true } : null);
+            writeCell(cell.Blocks, td, header ? new WordRunProperties { Bold = true } : null);
             Put(grid, r, column, cell, span);
             // A span never runs past the last row of the table: the rows it declares beyond it do not exist.
             for (var below = 1; below < Math.Min(down, rowCount - r); below++)

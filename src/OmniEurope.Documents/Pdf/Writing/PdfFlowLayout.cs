@@ -37,7 +37,7 @@ public sealed class PdfFlowOptions
 /// fit: wrapped paragraphs (split between lines), spaces, rules, images and tables (split between rows,
 /// header rows repeated). Call <see cref="Finish"/> to draw the footers.
 /// </summary>
-public sealed class PdfFlowLayout
+public sealed class PdfFlowLayout : IPdfFlowCursor
 {
     private readonly PdfDocumentBuilder _document;
     private readonly PdfFlowOptions _options;

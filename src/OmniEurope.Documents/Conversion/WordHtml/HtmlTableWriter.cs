@@ -11,7 +11,7 @@ namespace OmniEurope.Documents.Conversion.WordHtml;
 /// the conditional formats of the table style. Grid columns skipped before or after a row's cells become
 /// empty cells. A deleted row is left out in the accepted view and struck through in the marked view.
 /// </summary>
-internal sealed class HtmlTableWriter(HtmlContext context, HtmlOutput output, HtmlBlockWriter blocks)
+internal sealed class HtmlTableWriter(HtmlContext context, HtmlOutput output, Action<IReadOnlyList<WordBlock>, CellStyle> writeCell)
 {
     public void Write(WordTable table)
     {
@@ -160,7 +160,7 @@ internal sealed class HtmlTableWriter(HtmlContext context, HtmlOutput output, Ht
             ("style", HtmlCss.Join(CellStyle(table, planned, cell, borders, margins))));
         output.Raw("<div class=\"omni-cell\">");
         output.Line();
-        blocks.Write(planned.Cell.Blocks, new CellStyle(properties.StyleId, format.Paragraph, format.Run));
+        writeCell(planned.Cell.Blocks, new CellStyle(properties.StyleId, format.Paragraph, format.Run));
         output.Raw("</div>");
         output.Close("td");
     }

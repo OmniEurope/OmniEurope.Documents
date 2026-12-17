@@ -17,7 +17,7 @@ internal static class FormFlattener
 {
     public static byte[] Flatten(byte[] original)
     {
-        var document = PdfForm.OpenForUpdate(original);
+        var document = UpdatablePdf.Open(original);
         var store = document.Store;
         var table = new PdfObjectTable(store.NextObjectNumber);
         var update = new IncrementalUpdate(store);

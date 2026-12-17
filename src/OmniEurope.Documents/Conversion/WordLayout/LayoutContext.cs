@@ -112,14 +112,15 @@ internal sealed class LayoutContext
     /// After a layout, prepares another one when footnotes restarting at each page were numbered without
     /// knowing the page they landed on; returns false when the layout made can be kept.
     /// </summary>
-    public bool Restart(IReadOnlyList<PageFrame> pages)
+    /// <param name="footnotes">The ids of the footnotes placed on each page of the layout, page by page.</param>
+    public bool Restart(IReadOnlyList<IEnumerable<int>> footnotes)
     {
         var placed = new Dictionary<int, int>();
-        for (var page = 0; page < pages.Count; page++)
+        for (var page = 0; page < footnotes.Count; page++)
         {
-            foreach (var note in pages[page].Footnotes)
+            foreach (var id in footnotes[page])
             {
-                placed.TryAdd(note.Id, page);
+                placed.TryAdd(id, page);
             }
         }
 

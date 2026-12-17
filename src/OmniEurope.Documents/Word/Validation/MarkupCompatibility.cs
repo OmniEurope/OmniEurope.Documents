@@ -22,9 +22,6 @@ internal sealed class MarkupCompatibility
 {
     public static readonly XNamespace Mc = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 
-    // The four XML white-space characters separate the names of a markup compatibility list.
-    private static readonly char[] XmlSpaces = [' ', '\t', '\r', '\n'];
-
     private readonly Func<string, bool> _understood;
     private readonly Action<XObject, string> _error;
 
@@ -130,7 +127,7 @@ internal sealed class MarkupCompatibility
         }
 
         var satisfied = true;
-        foreach (var prefix in requires.Split(XmlSpaces, StringSplitOptions.RemoveEmptyEntries))
+        foreach (var prefix in requires.Split(Scope.XmlSpaces, StringSplitOptions.RemoveEmptyEntries))
         {
             var ns = choice.GetNamespaceOfPrefix(prefix);
             if (ns is null)
@@ -153,6 +150,9 @@ internal sealed class MarkupCompatibility
     // The markup compatibility declarations in force at an element.
     private sealed class Scope
     {
+        // The four XML white-space characters separate the names of a markup compatibility list.
+        public static readonly char[] XmlSpaces = [' ', '\t', '\r', '\n'];
+
         public static readonly Scope Empty = new([], []);
 
         private readonly HashSet<string> _processContent;
@@ -168,9 +168,9 @@ internal sealed class MarkupCompatibility
         // The scope of an element: the inherited declarations and those its own mc attributes add.
         public Scope Enter(XElement element, Func<string, bool> understood, Action<XObject, string> error)
         {
-            var ignorable = element.Attribute(Mc + "Ignorable");
-            var process = element.Attribute(Mc + "ProcessContent");
-            var must = element.Attribute(Mc + "MustUnderstand");
+            var ignorable = element.Attribute(WordXml.Mc + "Ignorable");
+            var process = element.Attribute(WordXml.Mc + "ProcessContent");
+            var must = element.Attribute(WordXml.Mc + "MustUnderstand");
             if (must is not null)
             {
                 foreach (var ns in Namespaces(element, must, error).Where(n => !understood(n)))

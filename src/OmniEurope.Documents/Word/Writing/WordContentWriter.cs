@@ -187,9 +187,9 @@ internal sealed class WordContentWriter(WordWriteContext context, PartRelationsh
         WordNoteReference note => new XElement(W + (note.Kind == WordNoteKind.Footnote ? "footnoteReference" : "endnoteReference"), new XAttribute(W + "id", Format(note.Id))),
         WordCommentReference comment => new XElement(W + "commentReference", new XAttribute(W + "id", Format(comment.Id))),
         WordPicture picture => WordDrawingWriter.Picture(Context.NextDrawingId(), picture, relationships.Add(ImageType, Relative(Context.ImagePart(picture.Image)))),
-        WordTextBox box => WordDrawingWriter.TextBox(this, box),
+        WordTextBox box => WordDrawingWriter.TextBox(Context.NextDrawingId(), box, Container(box.Blocks)),
         WordInk ink => WordInkWriter.Ink(Context.NextDrawingId(), ink, relationships.Add(InkType, Relative(Context.InkPart(ink)))),
-        WordChart chart =>WordDrawingWriter.Chart(this, chart, relationships.Add(ChartType, Relative(Context.ChartPart(chart)))),
+        WordChart chart => WordDrawingWriter.Chart(Context.NextDrawingId(), chart, relationships.Add(ChartType, Relative(Context.ChartPart(chart)))),
         _ => throw new NotSupportedException(inline.GetType().Name),
     };
 

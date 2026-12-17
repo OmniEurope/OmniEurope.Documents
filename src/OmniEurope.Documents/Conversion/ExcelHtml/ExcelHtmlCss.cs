@@ -13,6 +13,9 @@ namespace OmniEurope.Documents.Conversion.ExcelHtml;
 /// </summary>
 internal sealed class ExcelHtmlCss(bool gridlines)
 {
+    /// <summary>The class of every sheet table (published as <see cref="ExcelToHtml.TableClass"/>).</summary>
+    public const string TableClass = "omni-sheet";
+
     private readonly Dictionary<string, string> _cells = new(StringComparer.Ordinal);
     private readonly Dictionary<double, string> _widths = [];
 
@@ -45,8 +48,8 @@ internal sealed class ExcelHtmlCss(bool gridlines)
     {
         var css = new StringBuilder();
         css.Append("body{font-family:Calibri,Carlito,sans-serif;margin:16px}\n");
-        css.Append("table.").Append(ExcelToHtml.TableClass).Append("{border-collapse:collapse;table-layout:fixed}\n");
-        css.Append("table.").Append(ExcelToHtml.TableClass).Append(" td{padding:1px 2px;overflow:hidden;font-size:11pt;vertical-align:bottom;white-space:pre;")
+        css.Append("table.").Append(TableClass).Append("{border-collapse:collapse;table-layout:fixed}\n");
+        css.Append("table.").Append(TableClass).Append(" td{padding:1px 2px;overflow:hidden;font-size:11pt;vertical-align:bottom;white-space:pre;")
             .Append(gridlines ? "border:1px solid #D9D9D9" : "border:none").Append("}\n");
         foreach (var (pixels, name) in _widths)
         {
@@ -55,7 +58,7 @@ internal sealed class ExcelHtmlCss(bool gridlines)
 
         foreach (var (rule, name) in _cells)
         {
-            css.Append("table.").Append(ExcelToHtml.TableClass).Append(" td.").Append(name).Append('{').Append(rule).Append("}\n");
+            css.Append("table.").Append(TableClass).Append(" td.").Append(name).Append('{').Append(rule).Append("}\n");
         }
 
         return css.ToString();

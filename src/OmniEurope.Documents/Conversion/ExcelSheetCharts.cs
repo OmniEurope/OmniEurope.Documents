@@ -20,7 +20,7 @@ internal sealed class ExcelSheetCharts
     public ExcelSheetCharts(XlsxWorksheet sheet, XlsxRange range, ExcelPdfOptions options, IReadOnlyList<double> pixels)
     {
         var width = pixels.Sum() * 0.75;
-        var scale = Math.Min(1, ExcelSheetTable.Page(width).ContentWidth / Math.Max(width, 1));
+        var scale = Math.Min(1, ExcelSheetPage.For(width).ContentWidth / Math.Max(width, 1));
         foreach (var chart in sheet.Charts)
         {
             var (row, column) = (chart.Cells.FirstRow, chart.Cells.FirstColumn);

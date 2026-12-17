@@ -6,7 +6,7 @@ internal static class ListMarker
 {
     internal readonly record struct Marker(bool Ordered, int Start, char Delimiter, int MarkerOffset, int Padding);
 
-    public static bool TryParse(BlockParser parser, MarkdownBlock container, out Marker marker)
+    public static bool TryParse(IBlockCursor parser, MarkdownBlock container, out Marker marker)
     {
         marker = default;
         var rest = parser.Line.AsSpan(parser.NextNonspace);
@@ -30,7 +30,7 @@ internal static class ListMarker
         (length >= rest.Length || rest[length] is ' ' or '\t') && !(inParagraph && rest[length..].Trim(" \t").IsEmpty);
 
     // The item content starts 1 to 4 columns after the marker; 5 or more (indented code) or none counts as one.
-    private static int Padding(BlockParser parser, int length)
+    private static int Padding(IBlockCursor parser, int length)
     {
         var spacesStartColumn = parser.Column;
         var spacesStartOffset = parser.Offset;
@@ -100,7 +100,7 @@ internal static class ListMarker
     }
 
     // Rewinds within the current line; only used to undo the look-ahead over spaces after a marker.
-    private static void ResetTo(BlockParser parser, int offset, int column)
+    private static void ResetTo(IBlockCursor parser, int offset, int column)
     {
         parser.Rewind(offset, column);
     }

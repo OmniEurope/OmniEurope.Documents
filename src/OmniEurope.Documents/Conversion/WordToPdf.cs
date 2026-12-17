@@ -95,7 +95,7 @@ public static class WordToPdf
     internal static List<PageFrame> Paginate(LayoutContext context)
     {
         var pages = new Paginator(context, new BlockLayout(context)).Run();
-        for (var pass = 1; context.Restart(pages); pass++)
+        for (var pass = 1; context.Restart(pages.ConvertAll(page => page.Footnotes.Select(note => note.Id))); pass++)
         {
             if (pass == MaxPasses)
             {

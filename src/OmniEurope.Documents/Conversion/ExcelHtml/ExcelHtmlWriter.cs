@@ -68,7 +68,7 @@ internal sealed class ExcelHtmlWriter(ExcelHtmlOptions options)
             widths.Add(Math.Round((characters * DigitPixels) + PaddingPixels));
         }
 
-        _body.Open("table", ("class", ExcelToHtml.TableClass + " " + _css.WidthClass(widths.Sum())));
+        _body.Open("table", ("class", ExcelHtmlCss.TableClass + " " + _css.WidthClass(widths.Sum())));
         _body.Open("colgroup");
         foreach (var width in widths)
         {

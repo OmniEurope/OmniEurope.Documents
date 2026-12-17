@@ -50,6 +50,9 @@ public sealed class PdfNumber(double value, bool isInteger) : PdfObject
     /// <summary>True when written without a decimal point.</summary>
     public bool IsInteger { get; } = isInteger;
 
+    /// <summary>The value of a number operand or entry; 0 for any other object or none.</summary>
+    internal static double ValueOf(PdfObject? value) => value is PdfNumber n ? n.Value : 0;
+
     /// <summary>The value as an integer (rounded toward zero).</summary>
     public int IntValue => (int)Math.Clamp(Value, int.MinValue, int.MaxValue);
 

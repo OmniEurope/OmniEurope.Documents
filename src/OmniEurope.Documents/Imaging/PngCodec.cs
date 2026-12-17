@@ -232,7 +232,7 @@ internal readonly record struct PngHeader(int Width, int Height, int BitDepth, i
         }
 
         long total = 0;
-        foreach (var pass in PngUnpacker.Passes)
+        foreach (var pass in PngPass.Adam7)
         {
             var (w, h) = pass.Size(Width, Height);
             if (w > 0 && h > 0)

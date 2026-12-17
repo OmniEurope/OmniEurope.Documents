@@ -44,10 +44,6 @@ internal sealed class ExcelSheetTable
         _charts = new ExcelSheetCharts(sheet, range, options, _pixels);
     }
 
-    /// <summary>The page a sheet's table of <paramref name="width"/> points is printed on: portrait A4, or landscape
-    /// when it is wider than a portrait page.</summary>
-    public static WordPageSetup Page(double width) => width > WordPageSetup.A4.ContentWidth ? WordPageSetup.A4.ToLandscape() : WordPageSetup.A4;
-
     public WordTable Build()
     {
         var table = new WordTable
@@ -271,4 +267,12 @@ internal sealed class ExcelSheetTable
         Strike = style.Strike ? true : null,
         Color = style.FontColor is { } color ? XlsxStyle.NormalizeColor(color) : null,
     };
+}
+
+/// <summary>The page a sheet is printed on.</summary>
+internal static class ExcelSheetPage
+{
+    /// <summary>The page a sheet's table of <paramref name="width"/> points is printed on: portrait A4, or landscape
+    /// when it is wider than a portrait page.</summary>
+    public static WordPageSetup For(double width) => width > WordPageSetup.A4.ContentWidth ? WordPageSetup.A4.ToLandscape() : WordPageSetup.A4;
 }

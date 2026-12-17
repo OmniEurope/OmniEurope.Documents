@@ -11,7 +11,7 @@ namespace OmniEurope.Documents.Pdf.Rendering;
 /// pattern.
 /// Images whose data cannot be decoded are reported.
 /// </summary>
-internal sealed class ImagePainter(PageRenderer page)
+internal sealed class ImagePainter(IPaintHost page)
 {
     public void Draw(PdfDictionary image, byte[]? inlineData, PdfDictionary? resources)
     {

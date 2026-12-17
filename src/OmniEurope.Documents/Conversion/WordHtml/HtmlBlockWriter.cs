@@ -12,6 +12,12 @@ namespace OmniEurope.Documents.Conversion.WordHtml;
 /// </summary>
 internal sealed class HtmlBlockWriter(HtmlContext context, HtmlOutput output)
 {
+    /// <summary>The class of the highlighted paragraph (published as <see cref="WordToHtml.HighlightClass"/>).</summary>
+    internal const string HighlightClass = "omni-highlight";
+
+    /// <summary>The id of the highlighted paragraph (published as <see cref="WordToHtml.HighlightId"/>).</summary>
+    internal const string HighlightId = "omni-highlight";
+
     private (WordNoteKind Kind, int Id)? _backLink;
 
     /// <summary>Makes the next paragraph start with a link back to the reference of this note.</summary>
@@ -26,7 +32,7 @@ internal sealed class HtmlBlockWriter(HtmlContext context, HtmlOutput output)
             wrappers.Sync(blocks[i].ContentControls);
             if (blocks[i] is WordTable table)
             {
-                new HtmlTableWriter(context, output, this).Write(table);
+                new HtmlTableWriter(context, output, (cellBlocks, cellStyle) => Write(cellBlocks, cellStyle)).Write(table);
                 continue;
             }
 
@@ -51,8 +57,8 @@ internal sealed class HtmlBlockWriter(HtmlContext context, HtmlOutput output)
         var style = HtmlCss.Join(HtmlCss.Paragraph(p).Concat(spacing).Concat(HtmlCss.ParagraphFont(run)));
         output.Open(
             tag,
-            ("id", highlighted ? WordToHtml.HighlightId : null),
-            ("class", highlighted ? WordToHtml.HighlightClass : null),
+            ("id", highlighted ? HighlightId : null),
+            ("class", highlighted ? HighlightClass : null),
             ("data-address", address),
             ("style", style));
         var inline = new HtmlInlineWriter(context, output, p, cell, run);

@@ -27,12 +27,54 @@ internal sealed class XmlField
 
     public string Instruction => InstructionText.ToString().Trim();
 
-    public IReadOnlyList<string> Tokens => WordXmlFields.Tokens(Instruction);
+    public IReadOnlyList<string> Tokens => Split(Instruction);
 
     public string Kind => Tokens.Count > 0 ? Tokens[0].ToUpperInvariant() : string.Empty;
 
     /// <summary>The paragraph the field begins in.</summary>
     public XElement? Paragraph => Begin.Ancestors(W + "p").FirstOrDefault();
+
+    /// <summary>The words of an instruction: quoted text is one word, without its quotes.</summary>
+    private static List<string> Split(string instruction)
+    {
+        var tokens = new List<string>();
+        var current = new StringBuilder();
+        var quoted = false;
+        foreach (var c in instruction)
+        {
+            if (c == '"')
+            {
+                quoted = !quoted;
+                if (!quoted)
+                {
+                    tokens.Add(current.ToString());
+                    current.Clear();
+                }
+
+                continue;
+            }
+
+            if (!quoted && char.IsWhiteSpace(c))
+            {
+                if (current.Length > 0)
+                {
+                    tokens.Add(current.ToString());
+                    current.Clear();
+                }
+
+                continue;
+            }
+
+            current.Append(c);
+        }
+
+        if (current.Length > 0)
+        {
+            tokens.Add(current.ToString());
+        }
+
+        return tokens;
+    }
 }
 
 /// <summary>Finds the fields of a part and rewrites their results.</summary>
@@ -93,48 +135,6 @@ internal static class WordXmlFields
 
     private static bool Live(XElement element) =>
         element.Ancestors().All(a => a.Name != W + "del" && a.Name != W + "moveFrom" && a.Name != Mc + "Fallback");
-
-    /// <summary>The words of an instruction: quoted text is one word, without its quotes.</summary>
-    public static List<string> Tokens(string instruction)
-    {
-        var tokens = new List<string>();
-        var current = new StringBuilder();
-        var quoted = false;
-        foreach (var c in instruction)
-        {
-            if (c == '"')
-            {
-                quoted = !quoted;
-                if (!quoted)
-                {
-                    tokens.Add(current.ToString());
-                    current.Clear();
-                }
-
-                continue;
-            }
-
-            if (!quoted && char.IsWhiteSpace(c))
-            {
-                if (current.Length > 0)
-                {
-                    tokens.Add(current.ToString());
-                    current.Clear();
-                }
-
-                continue;
-            }
-
-            current.Append(c);
-        }
-
-        if (current.Length > 0)
-        {
-            tokens.Add(current.ToString());
-        }
-
-        return tokens;
-    }
 
     /// <summary>The argument following a switch (<c>\o "1-3"</c>), or null when the switch is absent.</summary>
     public static string? Switch(IReadOnlyList<string> tokens, string name, bool hasArgument = true)

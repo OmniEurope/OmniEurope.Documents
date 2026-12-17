@@ -10,7 +10,7 @@ namespace OmniEurope.Documents.Markdown;
 /// </summary>
 internal static class TableSyntax
 {
-    public static bool TryStart(BlockParser parser, MarkdownParagraph paragraph, ReadOnlySpan<char> delimiterRow)
+    public static bool TryStart(IBlockCursor parser, MarkdownParagraph paragraph, ReadOnlySpan<char> delimiterRow)
     {
         if (!delimiterRow.Contains('|') || !TryParseAlignments(delimiterRow, out var alignments))
         {
