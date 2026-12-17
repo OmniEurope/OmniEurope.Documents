@@ -111,7 +111,7 @@ internal sealed record RedactionState : PdfTextPosition
     private static readonly HashSet<string> StrokeColours = new(StringComparer.Ordinal) { "CS", "SC", "G", "RG", "K" };
 
     /// <summary>The value of a number operand; 0 for any other object.</summary>
-    internal static double Number(PdfObject value) => value is PdfNumber n ? n.Value : 0;
+    internal static double Number(PdfObject value) => PdfNumber.ValueOf(value);
 
     private void ApplySpacing(string op, IReadOnlyList<PdfObject> o)
     {

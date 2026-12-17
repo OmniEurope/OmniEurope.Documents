@@ -9,7 +9,7 @@ namespace OmniEurope.Documents.Conversion.WordLayout;
 /// resolved borders and shading, and the conditional formats of the table style (header row, total row,
 /// first and last column, banding, corners).
 /// </summary>
-internal sealed class TableLayout(LayoutContext context, BlockLayout blocks)
+internal sealed class TableLayout(LayoutContext context, Func<IReadOnlyList<WordBlock>, double, CellStyle?, bool, List<FlowItem>> layoutBlocks)
 {
     public List<FlowItem> Layout(WordTable table, double width)
     {
@@ -103,7 +103,7 @@ internal sealed class TableLayout(LayoutContext context, BlockLayout blocks)
             {
                 var cellStyle = new CellStyle(properties.StyleId, format.Paragraph, format.Run);
                 var inner = Math.Max(1, cellWidth - margins.Left - margins.Right);
-                box.Items.AddRange(blocks.Layout(cell.Blocks, Math.Max(inner, cellProperties.Overflow?.Width ?? 0), cellStyle));
+                box.Items.AddRange(layoutBlocks(cell.Blocks, Math.Max(inner, cellProperties.Overflow?.Width ?? 0), cellStyle, true));
             }
 
             row.Cells.Add(box);

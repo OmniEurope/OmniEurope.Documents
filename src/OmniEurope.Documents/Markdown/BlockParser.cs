@@ -8,7 +8,7 @@ namespace OmniEurope.Documents.Markdown;
 /// first walks down the open blocks it continues, then may start new blocks, then adds its text to the
 /// deepest open block (or lazily to an open paragraph). Inline content is parsed afterwards.
 /// </summary>
-internal sealed class BlockParser
+internal sealed class BlockParser : IBlockCursor
 {
     // Deepest nesting of containers (block quotes, lists, list items): past it, markers are read as text, so
     // that a line of thousands of ">" cannot overflow the stack of the recursive inline parse and rendering.

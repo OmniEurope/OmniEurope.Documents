@@ -12,7 +12,7 @@ internal static class FormFieldWriter
 {
     public static byte[] SetFormat(byte[] original, string fieldName, PdfFieldFormat format)
     {
-        var document = PdfForm.OpenForUpdate(original);
+        var document = UpdatablePdf.Open(original);
         var store = document.Store;
         var field = FormTree.Collect(document).FirstOrDefault(f => f.Name == fieldName)
             ?? throw new ArgumentException($"The form has no field named '{fieldName}'.", nameof(fieldName));
@@ -39,7 +39,7 @@ internal static class FormFieldWriter
 
     public static byte[] AddSignatureField(byte[] original, string name, int pageNumber, PdfRectangle rectangle, string? tooltip)
     {
-        var document = PdfForm.OpenForUpdate(original);
+        var document = UpdatablePdf.Open(original);
         ArgumentOutOfRangeException.ThrowIfLessThan(pageNumber, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(pageNumber, document.PageCount);
         var store = document.Store;

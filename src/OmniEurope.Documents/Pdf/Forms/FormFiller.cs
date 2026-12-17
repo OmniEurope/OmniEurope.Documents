@@ -31,7 +31,7 @@ internal sealed class FormFiller
 
     public static byte[] Fill(byte[] original, IEnumerable<PdfFieldValue> values, FontLibrary? fonts)
     {
-        var document = PdfForm.OpenForUpdate(original);
+        var document = UpdatablePdf.Open(original);
         var fields = FormTree.Collect(document).GroupBy(f => f.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         var filler = new FormFiller(document.Store, fonts);
         foreach (var value in values)
@@ -87,7 +87,7 @@ internal sealed class FormFiller
 
     private void SetToggle(FormFieldNode field, PdfFieldValue value)
     {
-        var states = field.Widgets.Select(w => PdfForm.OnState(_store, w.Dictionary)).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
+        var states = field.Widgets.Select(w => FormFieldValues.OnState(_store, w.Dictionary)).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
         var target = value.Checked switch
         {
             true when states.Count <= 1 => states.FirstOrDefault() ?? "Yes",
@@ -103,7 +103,7 @@ internal sealed class FormFiller
         _update.Edit(field.Dictionary, field.Reference).Set("V", PdfName.Of(target));
         foreach (var widget in field.Widgets)
         {
-            var on = PdfForm.OnState(_store, widget.Dictionary);
+            var on = FormFieldValues.OnState(_store, widget.Dictionary);
             var edited = _update.Edit(widget.Dictionary, widget.Reference);
             if (on is null)
             {
@@ -118,7 +118,7 @@ internal sealed class FormFiller
 
     private void SetChoice(FormFieldNode field, PdfFieldValue value)
     {
-        var options = PdfForm.Options(_store, field.Dictionary);
+        var options = FormFieldValues.Options(_store, field.Dictionary);
         var editable = field.Kind == PdfFieldKind.ComboBox && (field.Flags & (1 << 18)) != 0;
         var multiple = field.Kind == PdfFieldKind.ListBox && (field.Flags & (1 << 21)) != 0;
         if (value.Checked is not null || (value.Values.Count > 1 && !multiple))

@@ -16,7 +16,7 @@ internal sealed class BlockLayout
     public BlockLayout(LayoutContext context)
     {
         _context = context;
-        Shapes = new ShapeFactory(context, this);
+        Shapes = new ShapeFactory(context, (blocks, width) => Layout(blocks, width));
     }
 
     public ShapeFactory Shapes { get; }
@@ -40,7 +40,7 @@ internal sealed class BlockLayout
             }
             else
             {
-                blockItems = new TableLayout(_context, this).Layout((WordTable)block, width);
+                blockItems = new TableLayout(_context, Layout).Layout((WordTable)block, width);
             }
 
             if (previous?.KeepNext == true && blockItems.Count > 0)
@@ -108,7 +108,9 @@ internal sealed class BlockLayout
 }
 
 /// <summary>Paint actions for pictures, text boxes and charts.</summary>
-internal sealed class ShapeFactory(LayoutContext context, BlockLayout blocks)
+/// <param name="context">The layout context.</param>
+/// <param name="layoutBlocks">Lays out the blocks of a text box at a width.</param>
+internal sealed class ShapeFactory(LayoutContext context, Func<IReadOnlyList<WordBlock>, double, List<FlowItem>> layoutBlocks)
 {
     private const double BoxInsetX = 7.2;
     private const double BoxInsetY = 3.6;
@@ -154,7 +156,7 @@ internal sealed class ShapeFactory(LayoutContext context, BlockLayout blocks)
     private (Action<PaintContext, double, double> Paint, double Height) TextBox(WordTextBox box)
     {
         var width = Math.Max(1, box.Width - (2 * BoxInsetX));
-        var items = blocks.Layout(box.Blocks, width);
+        var items = layoutBlocks(box.Blocks, width);
         var height = box.FitsText ? Math.Max(box.Height, items.Sum(i => i.SpaceBefore + i.Height + i.SpaceAfter) + (2 * BoxInsetY)) : box.Height;
         return ((paint, x, y) =>
         {

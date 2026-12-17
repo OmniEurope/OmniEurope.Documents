@@ -18,7 +18,7 @@ internal sealed class SoftMask(PixelBounds bounds, float[] values, double outsid
 /// <c>gs</c> operator: Alpha masks keep the group's alpha, Luminosity masks the luminosity of the group composited
 /// on its BC backdrop; the TR function then applies, also to the value outside the group's box.
 /// </summary>
-internal sealed class TransparencyPainter(PageRenderer page)
+internal sealed class TransparencyPainter(IPaintHost page)
 {
     /// <summary>The group dictionary of a form when it is a transparency group.</summary>
     public static PdfDictionary? Group(PdfObjectStore store, PdfStream form) =>
@@ -87,7 +87,7 @@ internal sealed class TransparencyPainter(PageRenderer page)
     // BC in the group's colour space (black by default), as RGB.
     private static PdfColor Backdrop(PdfObjectStore store, PdfDictionary dictionary, PdfStream form, PdfDictionary? resources)
     {
-        var values = ShadingFunction.Numbers(store, dictionary, "BC");
+        var values = ShadingFunctions.Numbers(store, dictionary, "BC");
         if (values is not { Length: > 0 })
         {
             return PdfColor.Black;
@@ -107,7 +107,7 @@ internal sealed class TransparencyPainter(PageRenderer page)
             return v => v;
         }
 
-        if (ShadingFunction.Read(page.Store, value) is { } function)
+        if (ShadingFunctions.Read(page.Store, value) is { } function)
         {
             return v => Math.Clamp(function.Evaluate(v) is { Length: > 0 } output ? output[0] : v, 0, 1);
         }

@@ -35,7 +35,7 @@ public static class PdfSigner
             throw new ArgumentException("The certificate has no private key.", nameof(certificate));
         }
 
-        var document = PdfForm.OpenForUpdate(original);
+        var document = UpdatablePdf.Open(original);
         var prepared = SignatureField.Prepare(document, options);
         var file = PdfIncrementalWriter.Append(original, document.Store, prepared);
         var text = Encoding.Latin1.GetString(file);

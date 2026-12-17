@@ -92,53 +92,12 @@ public static class PdfForm
         return FormFieldWriter.AddSignatureField(original, name, pageNumber, rectangle, tooltip);
     }
 
-    internal static PdfDocument OpenForUpdate(byte[] original)
-    {
-        var document = PdfDocument.Open(original);
-        if (document.Store.IsEncrypted)
-        {
-            throw new NotSupportedException("Encrypted PDFs cannot be updated.");
-        }
-
-        if (document.Store.Repaired || document.Store.StartXref <= 0)
-        {
-            throw new NotSupportedException("The PDF's cross-reference information is damaged; it cannot be updated incrementally.");
-        }
-
-        return document;
-    }
-
-    /// <summary>The state other than Off in a widget's normal (else down) appearances.</summary>
-    internal static string? OnState(PdfObjectStore store, PdfDictionary widget)
-    {
-        var appearances = store.Get<PdfDictionary>(widget, "AP");
-        foreach (var key in new[] { "N", "D" })
-        {
-            if (store.Get(appearances, key) is PdfDictionary states and not PdfStream
-                && states.Entries.Select(e => e.Key).FirstOrDefault(k => k != "Off") is { } state)
-            {
-                return state;
-            }
-        }
-
-        return null;
-    }
-
-    /// <summary>The options of a choice field: single strings, or export and display pairs.</summary>
-    internal static List<PdfChoiceOption> Options(PdfObjectStore store, PdfDictionary field) =>
-        (store.Get<PdfArray>(field, "Opt")?.Items ?? []).Select(store.Resolve).Select(item => item switch
-        {
-            PdfString text => new PdfChoiceOption(text.ToText(), text.ToText()),
-            PdfArray { Count: >= 2 } pair => new PdfChoiceOption(Text(store, pair[0]) ?? string.Empty, Text(store, pair[1]) ?? string.Empty),
-            _ => null,
-        }).OfType<PdfChoiceOption>().ToList();
-
     private static PdfFormField ToField(PdfObjectStore store, FormFieldNode node)
     {
         var values = node.Value switch
         {
-            PdfArray array => array.Items.Select(i => Text(store, i)).OfType<string>().ToList(),
-            var single => Text(store, single) is { } text ? [text] : new List<string>(),
+            PdfArray array => array.Items.Select(i => FormFieldValues.Text(store, i)).OfType<string>().ToList(),
+            var single => FormFieldValues.Text(store, single) is { } text ? [text] : new List<string>(),
         };
         var kind = node.Kind;
         var value = kind switch
@@ -148,10 +107,10 @@ public static class PdfForm
             _ => values.FirstOrDefault(),
         };
         var widgets = node.Widgets.Select(w => new PdfFormWidget(w.PageNumber, AnnotationAppearance.Rectangle(store, w.Dictionary),
-            kind is PdfFieldKind.CheckBox or PdfFieldKind.RadioButton ? OnState(store, w.Dictionary) : null, AppearanceText(store, w.Dictionary))).ToList();
+            kind is PdfFieldKind.CheckBox or PdfFieldKind.RadioButton ? FormFieldValues.OnState(store, w.Dictionary) : null, AppearanceText(store, w.Dictionary))).ToList();
         int? maxLength = node.MaxLen > 0 ? node.MaxLen : null;
         return new PdfFormField(node.Name, kind, value, value is null ? [] : kind is PdfFieldKind.ListBox ? values : [value],
-            kind is PdfFieldKind.ListBox or PdfFieldKind.ComboBox ? Options(store, node.Dictionary) : [],
+            kind is PdfFieldKind.ListBox or PdfFieldKind.ComboBox ? FormFieldValues.Options(store, node.Dictionary) : [],
             widgets.Select(w => w.OnState).OfType<string>().Distinct(StringComparer.Ordinal).ToList(), widgets)
         {
             Flags = node.Flags,
@@ -171,11 +130,4 @@ public static class PdfForm
             return string.Empty;
         }
     }
-
-    private static string? Text(PdfObjectStore store, PdfObject? value) => store.Resolve(value) switch
-    {
-        PdfString text => text.ToText(),
-        PdfName name => name.Value,
-        _ => null,
-    };
 }
