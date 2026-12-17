@@ -2,6 +2,7 @@
 using System.Globalization;
 using System.Xml;
 using System.Xml.Linq;
+using OmniEurope.Documents.Internal;
 using static OmniEurope.Documents.Word.WordXml;
 
 namespace OmniEurope.Documents.Word.Writing;
@@ -280,19 +281,13 @@ internal sealed class WordContentWriter(WordWriteContext context, PartRelationsh
         }
 
         var builder = new System.Text.StringBuilder(text.Length);
-        for (var i = 0; i < text.Length; i++)
+        TextRewriter.Append(builder, text, static (output, source, i) =>
         {
-            var c = text[i];
-            if (char.IsHighSurrogate(c) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+            if (XmlConvert.IsXmlChar(source[i]))
             {
-                builder.Append(c).Append(text[++i]);
+                output.Append(source[i]);
             }
-            else if (XmlConvert.IsXmlChar(c))
-            {
-                builder.Append(c);
-            }
-        }
-
+        });
         return builder.ToString();
     }
 }

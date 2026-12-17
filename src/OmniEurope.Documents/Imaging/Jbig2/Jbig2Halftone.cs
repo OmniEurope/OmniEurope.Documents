@@ -62,14 +62,10 @@ internal static class Jbig2Halftone
         var bits = Jbig2SymbolDictionary.CodeLength(patterns.Count);
         var values = GrayValues(data, start + 21, end, grid, bits, (flags & 1) != 0, (flags >> 1) & 3, skip);
         var combination = (Jbig2Combination)Math.Min((flags >> 4) & 7, 4);
-        for (var m = 0; m < grid.Height; m++)
+        foreach (var (m, n, x, y) in grid.Cells())
         {
-            for (var n = 0; n < grid.Width; n++)
-            {
-                var (x, y) = grid.Cell(m, n);
-                var value = Math.Min(values[(m * grid.Width) + n], patterns.Count - 1);
-                region.Combine(patterns[value], x, y, combination);
-            }
+            var value = Math.Min(values[(m * grid.Width) + n], patterns.Count - 1);
+            region.Combine(patterns[value], x, y, combination);
         }
 
         return region;
@@ -79,15 +75,11 @@ internal static class Jbig2Halftone
     private static Jbig2Bitmap Skip(Jbig2Grid grid, int width, int height, Jbig2Bitmap pattern)
     {
         var skip = new Jbig2Bitmap(grid.Width, grid.Height);
-        for (var m = 0; m < grid.Height; m++)
+        foreach (var (m, n, x, y) in grid.Cells())
         {
-            for (var n = 0; n < grid.Width; n++)
+            if (x + pattern.Width <= 0 || x >= width || y + pattern.Height <= 0 || y >= height)
             {
-                var (x, y) = grid.Cell(m, n);
-                if (x + pattern.Width <= 0 || x >= width || y + pattern.Height <= 0 || y >= height)
-                {
-                    skip[n, m] = 1;
-                }
+                skip[n, m] = 1;
             }
         }
 
@@ -137,5 +129,18 @@ internal readonly record struct Jbig2Grid(int Width, int Height, int X, int Y, i
         var x = ((long)X + ((long)m * StepY) + ((long)n * StepX)) >> 8;
         var y = ((long)Y + ((long)m * StepX) - ((long)n * StepY)) >> 8;
         return ((int)Math.Clamp(x, int.MinValue / 2, int.MaxValue / 2), (int)Math.Clamp(y, int.MinValue / 2, int.MaxValue / 2));
+    }
+
+    /// <summary>Every cell in row-major order: row <c>M</c>, column <c>N</c> and the top-left pixel <c>X</c>, <c>Y</c>.</summary>
+    public IEnumerable<(int M, int N, int X, int Y)> Cells()
+    {
+        for (var m = 0; m < Height; m++)
+        {
+            for (var n = 0; n < Width; n++)
+            {
+                var (x, y) = Cell(m, n);
+                yield return (m, n, x, y);
+            }
+        }
     }
 }

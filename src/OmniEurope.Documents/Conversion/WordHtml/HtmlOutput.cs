@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Text;
+using OmniEurope.Documents.Internal;
 
 namespace OmniEurope.Documents.Conversion.WordHtml;
 
@@ -77,25 +78,18 @@ internal sealed class HtmlOutput
     /// </summary>
     public static void Encode(string text, StringBuilder output)
     {
-        for (var i = 0; i < text.Length; i++)
+        TextRewriter.Append(output, text, static (target, source, i) =>
         {
-            var c = text[i];
-            if (char.IsHighSurrogate(c) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+            _ = source[i] switch
             {
-                output.Append(c).Append(text[++i]);
-                continue;
-            }
-
-            _ = c switch
-            {
-                '&' => output.Append("&amp;"),
-                '<' => output.Append("&lt;"),
-                '>' => output.Append("&gt;"),
-                '"' => output.Append("&quot;"),
-                _ when IsAllowed(c) => output.Append(c),
-                _ => output,
+                '&' => target.Append("&amp;"),
+                '<' => target.Append("&lt;"),
+                '>' => target.Append("&gt;"),
+                '"' => target.Append("&quot;"),
+                var c when IsAllowed(c) => target.Append(c),
+                _ => target,
             };
-        }
+        });
     }
 
     private static bool IsAllowed(char c) =>

@@ -72,31 +72,31 @@ internal sealed class J2kPacketOrder
             from k in Range(c.ComponentStart, c.ComponentEnd)
             from p in Range(0, Precincts(k, r))
             select new J2kPacket(l, r, k, p),
-        J2kProgression.ResolutionPositionComponentLayer =>
+        J2kProgression.ResolutionPositionComponentLayer => AtPositions(c,
             from r in Range(c.ResolutionStart, c.ResolutionEnd)
             from position in Positions(c)
             from k in Range(c.ComponentStart, c.ComponentEnd)
-            let p = PrecinctAt(k, r, position)
-            where p >= 0
-            from l in Range(0, c.LayerEnd)
-            select new J2kPacket(l, r, k, p),
-        J2kProgression.PositionComponentResolutionLayer =>
+            select (r, k, position)),
+        J2kProgression.PositionComponentResolutionLayer => AtPositions(c,
             from position in Positions(c)
             from k in Range(c.ComponentStart, c.ComponentEnd)
             from r in Range(c.ResolutionStart, c.ResolutionEnd)
-            let p = PrecinctAt(k, r, position)
-            where p >= 0
-            from l in Range(0, c.LayerEnd)
-            select new J2kPacket(l, r, k, p),
-        _ =>
+            select (r, k, position)),
+        _ => AtPositions(c,
             from k in Range(c.ComponentStart, c.ComponentEnd)
             from position in Positions(c)
             from r in Range(c.ResolutionStart, c.ResolutionEnd)
-            let p = PrecinctAt(k, r, position)
-            where p >= 0
-            from l in Range(0, c.LayerEnd)
-            select new J2kPacket(l, r, k, p),
+            select (r, k, position)),
     };
+
+    // The packets of the visited (resolution, component, position) triples in that order: where a precinct starts at the
+    // position (B.12.1.3), each of its layers.
+    private IEnumerable<J2kPacket> AtPositions(J2kProgressionChange c, IEnumerable<(int R, int K, (int X, int Y) Position)> visits) =>
+        from visit in visits
+        let p = PrecinctAt(visit.K, visit.R, visit.Position)
+        where p >= 0
+        from l in Range(0, c.LayerEnd)
+        select new J2kPacket(l, visit.R, visit.K, p);
 
     private static IEnumerable<int> Range(int start, int end)
     {
