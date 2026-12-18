@@ -11,6 +11,11 @@ converts and saves documents is not affected.
 
 ### Breaking changes
 
+The README has a "Migrating from 1.3" table with the same changes.
+
+- Language version: `PdfPage.Letters`, `PdfPage.Images`, `PdfPage.Text` and the HTML node members below are C# 14
+  extension members. The calling project must compile with C# 14 (the .NET 10 SDK or later, `LangVersion` `14` or
+  `latest`); an older language version cannot call them, even with the right `using`.
 - PDF: `PdfPage.Letters`, `PdfPage.Images` and `PdfPage.Text` are extension members of `PdfPageText` in the
   namespace `OmniEurope.Documents.Pdf.Text`, beside the extraction code. Migration: add
   `using OmniEurope.Documents.Pdf.Text;`; the calls stay `page.Letters`, `page.Images` and `page.Text`.
@@ -26,8 +31,9 @@ converts and saves documents is not affected.
   editing namespace was imported.
 - HTML: `HtmlNode.ParentElement`, `Children`, `InnerHtml`, `OuterHtml`, `DescendantElements()`, `QuerySelector()`,
   `QuerySelectorAll()` and `HtmlElement.Matches()`, `Closest()` are extension members of `HtmlQueries` in the same
-  namespace, so the node types no longer depend on the serializer and the selector engine. Migration: none in
-  source (same namespace, same call syntax); recompile against 1.4.0.
+  namespace, so the node types no longer depend on the serializer and the selector engine. Migration: add
+  `using OmniEurope.Documents.Html;` wherever the code calls them and did not import that namespace (an extension
+  member is found only through its namespace); the call syntax is unchanged. Recompile against 1.4.0.
 
 ### Added
 

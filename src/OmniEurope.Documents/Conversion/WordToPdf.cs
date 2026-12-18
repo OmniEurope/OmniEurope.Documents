@@ -51,7 +51,6 @@ public sealed record WordPdfResult(byte[] Pdf, int PageCount, IReadOnlyList<stri
 /// </summary>
 public static class WordToPdf
 {
-
     /// <summary>Converts a loaded document.</summary>
     public static WordPdfResult Convert(WordDocument document, WordPdfOptions? options = null) => Convert(document, options, CancellationToken.None);
 
@@ -89,8 +88,6 @@ public static class WordToPdf
         return new WordPdfResult(builder.ToArray(), pages.Count, gaps.Messages) { Fonts = context.FontUses.ToList(), GapDetails = gaps.ToList() };
     }
 
-    // Footnotes restarting at each page are numbered after the pages of the previous layout, until the
-    // numbers no longer move a footnote to another page.
     /// <summary>Loads a .docx package and converts it.</summary>
     public static WordPdfResult Convert(byte[] docx, WordPdfOptions? options = null) => Convert(docx, options, CancellationToken.None);
 
