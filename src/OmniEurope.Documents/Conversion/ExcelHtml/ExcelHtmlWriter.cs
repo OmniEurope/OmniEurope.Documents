@@ -34,7 +34,7 @@ internal sealed class ExcelHtmlWriter(ExcelHtmlOptions options)
         page.Close("title");
         HtmlPageStyle.Write(page, css, options.StyleSheetHref, options.StyleSheetNonce);
         page.Raw("</head><body>\n");
-        page.Raw(_body.ToString());
+        page.Append(_body);
         page.Raw("</body></html>\n");
         var gaps = workbook.GapDetails.Distinct().ToList();
         return new ExcelHtmlResult(page.ToString(), css) { Gaps = gaps.Select(g => g.Message).ToList(), GapDetails = gaps };
