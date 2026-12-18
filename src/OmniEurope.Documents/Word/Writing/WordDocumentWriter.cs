@@ -7,14 +7,14 @@ using static OmniEurope.Documents.Word.WordXml;
 namespace OmniEurope.Documents.Word.Writing;
 
 /// <summary>
-/// Writes a <see cref="WordDocument"/> as a .docx package. A section other than the last ends on its last
+/// Writes a <see cref="WordDocumentContent"/> as a .docx package. A section other than the last ends on its last
 /// paragraph (an empty paragraph is added when the section ends with a table or is empty).
 /// </summary>
 internal static class WordDocumentWriter
 {
     private const string DocumentPart = "word/document.xml";
 
-    public static void Write(WordDocument document, Stream stream)
+    public static void Write(WordDocumentContent document, Stream stream)
     {
         if (document.Sections.Count == 0)
         {
@@ -46,7 +46,7 @@ internal static class WordDocumentWriter
         Package(document, context, relationships, parts, stream);
     }
 
-    private static XElement Body(WordDocument document, WordContentWriter writer, PartRelationships relationships, WordWriteContext context, List<(string, XElement, string)> parts)
+    private static XElement Body(WordDocumentContent document, WordContentWriter writer, PartRelationships relationships, WordWriteContext context, List<(string, XElement, string)> parts)
     {
         var body = new XElement(W + "body");
         var headerParts = new Dictionary<(WordHeaderFooter Content, string Kind), string>();
@@ -119,7 +119,7 @@ internal static class WordDocumentWriter
         return relationships.Add(kind == "header" ? HeaderType : FooterType, name["word/".Length..]);
     }
 
-    private static void AddAuxiliary(WordDocument document, WordWriteContext context, PartRelationships relationships, List<(string, XElement, string)> parts)
+    private static void AddAuxiliary(WordDocumentContent document, WordWriteContext context, PartRelationships relationships, List<(string, XElement, string)> parts)
     {
         if (document.Footnotes.Count > 0)
         {
@@ -159,7 +159,7 @@ internal static class WordDocumentWriter
         }
     }
 
-    private static void Package(WordDocument document, WordWriteContext context, PartRelationships relationships, List<(string Name, XElement Root, string ContentType)> parts, Stream stream)
+    private static void Package(WordDocumentContent document, WordWriteContext context, PartRelationships relationships, List<(string Name, XElement Root, string ContentType)> parts, Stream stream)
     {
         parts.AddRange(context.Charts.Select(c => (c.Name, c.Root, ChartContentType)));
         parts.AddRange(context.Inks.Select(i => (i.Name, i.Root, InkContentType)));

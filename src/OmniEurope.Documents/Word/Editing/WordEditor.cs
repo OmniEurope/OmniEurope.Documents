@@ -286,7 +286,7 @@ public sealed class WordEditor
     }
 
     /// <summary>A model of the document as currently edited.</summary>
-    public WordDocument ToDocument() => WordDocumentReader.Read(_package);
+    public WordDocument ToDocument() => new(WordDocumentReader.Read(_package));
 
     /// <summary>Writes the package; untouched parts keep their exact bytes.</summary>
     public void Save(Stream stream)
