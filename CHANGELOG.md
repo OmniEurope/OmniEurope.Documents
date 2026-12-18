@@ -17,23 +17,30 @@ The README has a "Migrating from 1.3" table with the same changes.
   extension members. The calling project must compile with C# 14 (the .NET 10 SDK or later, `LangVersion` `14` or
   `latest`); an older language version cannot call them, even with the right `using`.
 - PDF: `PdfPage.Letters`, `PdfPage.Images` and `PdfPage.Text` are extension members of `PdfPageText` in the
-  namespace `OmniEurope.Documents.Pdf.Text`, beside the extraction code. Migration: add
-  `using OmniEurope.Documents.Pdf.Text;`; the calls stay `page.Letters`, `page.Images` and `page.Text`.
+  namespace `OmniEurope.Documents.Pdf.Text`, beside the extraction code. They were instance properties of `PdfPage`
+  in 1.3.x, so this is source compatible once the `using` is added but binary incompatible: an assembly compiled
+  against 1.3.x must be recompiled against 1.4.0 (it would otherwise fail at run time with a missing member).
+  Migration: add `using OmniEurope.Documents.Pdf.Text;`, recompile; the calls stay `page.Letters`, `page.Images` and
+  `page.Text`.
 - PDF: `PdfPage.Document` is removed: a page no longer refers to its document. Migration: keep the `PdfDocument`
   the page was read from (`document.GetPage(n)`, `document.Pages`).
 - Excel: `XlsxCell.Worksheet` and `XlsxWorksheet.Workbook` are removed: cells and sheets no longer refer to their
   sheet and workbook. Migration: keep the workbook and sheet the cell was reached from.
 - Excel: `CellReference`, `ExcelDate` and `NumberFormatter` moved from `OmniEurope.Documents.Excel` to
   `OmniEurope.Documents.Excel.Values`, below the formula engine and the chart model that use them. Migration: add
-  `using OmniEurope.Documents.Excel.Values;`.
+  `using OmniEurope.Documents.Excel.Values;`. The types changed namespace, so an assembly compiled against 1.3.x must
+  be recompiled against 1.4.0.
 - Word: `WordContentControlKind` moved from `OmniEurope.Documents.Word.Editing` to `OmniEurope.Documents.Word`,
   beside `WordContentControlMark` which carries it. Migration: add `using OmniEurope.Documents.Word;` where only the
-  editing namespace was imported.
+  editing namespace was imported. The type changed namespace, so an assembly compiled against 1.3.x must be
+  recompiled against 1.4.0.
 - HTML: `HtmlNode.ParentElement`, `Children`, `InnerHtml`, `OuterHtml`, `DescendantElements()`, `QuerySelector()`,
   `QuerySelectorAll()` and `HtmlElement.Matches()`, `Closest()` are extension members of `HtmlQueries` in the same
   namespace, so the node types no longer depend on the serializer and the selector engine. Migration: add
   `using OmniEurope.Documents.Html;` wherever the code calls them and did not import that namespace (an extension
-  member is found only through its namespace); the call syntax is unchanged. Recompile against 1.4.0.
+  member is found only through its namespace); the call syntax is unchanged. These were instance members of
+  `HtmlNode` and `HtmlElement` in 1.3.x: source compatible, binary incompatible, so an assembly compiled against
+  1.3.x must be recompiled against 1.4.0.
 
 ### Added
 
