@@ -5,6 +5,7 @@ using OmniEurope.Documents.Pdf.Editing;
 using OmniEurope.Documents.Pdf.Rendering;
 using OmniEurope.Documents.Pdf.Rendering.Fonts;
 using OmniEurope.Documents.Pdf.Writing;
+using static OmniEurope.Documents.Tests.Pdf.RenderedPixels;
 
 namespace OmniEurope.Documents.Tests.Pdf;
 
@@ -192,11 +193,5 @@ public sealed class PdfRendererTests
     private static (byte[] Program, string Dictionary) ProgramOf((byte[] Program, int Length1, int Length2) font) =>
         (font.Program, $"/Length1 {font.Length1} /Length2 {font.Length2} /Length3 0");
 
-    private static RasterImage Render(byte[] pdf) => PdfRenderer.Render(PdfDocument.Open(pdf).GetPage(1), new PdfRenderOptions { Dpi = 72 }).Image;
-
-    private static (int R, int G, int B) Pixel(RasterImage image, int x, int y)
-    {
-        var (r, g, b, _) = image.GetRgba(x, y);
-        return (r, g, b);
-    }
+    private static RasterImage Render(byte[] pdf) => RenderFirstPage(pdf);
 }
