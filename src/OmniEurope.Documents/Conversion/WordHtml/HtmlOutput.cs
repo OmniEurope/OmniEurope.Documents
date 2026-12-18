@@ -22,6 +22,10 @@ internal sealed class HtmlOutput
     /// as the same characters inside a string, so the sheet can never close its element or open another one.</summary>
     public void StyleText(string css) => _html.Append(css.Replace("</", "<\\/", StringComparison.Ordinal));
 
+    /// <summary>Appends the markup of another <see cref="HtmlOutput"/>. That markup was built through this class, so
+    /// its text and attribute values are already encoded; no string of unknown origin can enter here.</summary>
+    public void Append(HtmlOutput other) => _html.Append(other._html);
+
     public void Line() => _html.Append('\n');
 
     public void Text(string text) => Encode(text, _html);

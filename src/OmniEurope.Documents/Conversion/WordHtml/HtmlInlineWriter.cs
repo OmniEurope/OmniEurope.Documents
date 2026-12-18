@@ -41,7 +41,7 @@ internal sealed class HtmlInlineWriter(HtmlContext context, HtmlOutput output, W
 
         CloseRun();
         output.Close("span");
-        output.Raw(next.Level.Suffix switch
+        output.Text(next.Level.Suffix switch
         {
             WordLabelSuffix.Tab when hanging is null => "\t",
             WordLabelSuffix.Space => " ",
