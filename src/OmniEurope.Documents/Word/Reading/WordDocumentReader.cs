@@ -5,7 +5,7 @@ using static OmniEurope.Documents.Word.WordXml;
 
 namespace OmniEurope.Documents.Word.Reading;
 
-/// <summary>Builds a <see cref="WordDocument"/> from a package.</summary>
+/// <summary>Builds the <see cref="WordDocumentContent"/> of a document from a package.</summary>
 internal static class WordDocumentReader
 {
     /// <summary>
@@ -39,16 +39,15 @@ internal static class WordDocumentReader
         return main;
     }
 
-    public static WordDocument Read(OpcPackage package)
+    public static WordDocumentContent Read(OpcPackage package)
     {
         var main = MainPart(package);
         var relationships = package.Relationships(main);
         var context = new WordReadContext(package);
         var theme = Theme(context, relationships);
         context.Palette = Charts.ChartPalette.FromTheme(theme);
-        var document = new WordDocument(empty: true)
+        var document = new WordDocumentContent(WordPartsReader.Styles(Part(package, relationships, StylesType), theme))
         {
-            Styles = WordPartsReader.Styles(Part(package, relationships, StylesType), theme),
             Settings = WordPartsReader.Settings(Part(package, relationships, SettingsType)),
             Information = WordPartsReader.Information(Part(package, package.Relationships(string.Empty), CorePropertiesType)),
         };
@@ -87,7 +86,7 @@ internal static class WordDocumentReader
         return target is null ? null : package.GetXml(target);
     }
 
-    private static void ReadBody(WordReadContext context, string main, WordDocument document)
+    private static void ReadBody(WordReadContext context, string main, WordDocumentContent document)
     {
         var body = context.Package.GetXml(main)!.Root?.Element(W + "body") ?? throw new DocumentFormatException("The document has no body.");
         var reader = new WordContentReader(context, main);

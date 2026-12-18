@@ -13,24 +13,20 @@ namespace OmniEurope.Documents.Word;
 /// </summary>
 public sealed class WordDocument
 {
-    private readonly GapLog _gaps = new();
+    private readonly WordDocumentContent _content;
 
     /// <summary>A new document: one A4 section, the default styles (Calibri 11 pt) in
     /// <paramref name="language"/>.</summary>
     public WordDocument(string? language = "fr-FR")
     {
-        Styles = WordStyleSheet.CreateDefault(language: language);
+        _content = new WordDocumentContent(WordStyleSheet.CreateDefault(language: language));
         Sections.Add(new WordSection());
     }
 
-    internal WordDocument(bool empty)
-    {
-        _ = empty;
-        Styles = new WordStyleSheet();
-    }
+    internal WordDocument(WordDocumentContent content) => _content = content;
 
     /// <summary>Sections in order; a new document has one.</summary>
-    public List<WordSection> Sections { get; } = [];
+    public List<WordSection> Sections => _content.Sections;
 
     /// <summary>All blocks of all sections, in order.</summary>
     public IEnumerable<WordBlock> Blocks => Sections.SelectMany(s => s.Blocks);
@@ -39,40 +35,60 @@ public sealed class WordDocument
     public List<WordBlock> Body => Sections[^1].Blocks;
 
     /// <summary>Styles and document defaults.</summary>
-    public WordStyleSheet Styles { get; set; }
+    public WordStyleSheet Styles
+    {
+        get => _content.Styles;
+        set => _content.Styles = value;
+    }
 
     /// <summary>Numbering (list) definitions.</summary>
-    public WordNumbering Numbering { get; set; } = new();
+    public WordNumbering Numbering
+    {
+        get => _content.Numbering;
+        set => _content.Numbering = value;
+    }
 
     /// <summary>Footnotes by id (separators excluded).</summary>
-    public Dictionary<int, WordNote> Footnotes { get; } = [];
+    public Dictionary<int, WordNote> Footnotes => _content.Footnotes;
 
     /// <summary>The content of the separator drawn above the footnotes (the <c>w:separator</c> footnote) when it is
     /// not Word's default rule, for example a paragraph with a top border and a right indent; null for the default
     /// rule (a 144 pt line), which a separator holding Word's separator mark also gives.</summary>
-    public List<WordBlock>? FootnoteSeparator { get; set; }
+    public List<WordBlock>? FootnoteSeparator
+    {
+        get => _content.FootnoteSeparator;
+        set => _content.FootnoteSeparator = value;
+    }
 
     /// <summary>Endnotes by id (separators excluded).</summary>
-    public Dictionary<int, WordNote> Endnotes { get; } = [];
+    public Dictionary<int, WordNote> Endnotes => _content.Endnotes;
 
     /// <summary>Comments.</summary>
-    public List<WordComment> Comments { get; } = [];
+    public List<WordComment> Comments => _content.Comments;
 
     /// <summary>Settings.</summary>
-    public WordSettings Settings { get; set; } = new();
+    public WordSettings Settings
+    {
+        get => _content.Settings;
+        set => _content.Settings = value;
+    }
 
     /// <summary>Core properties.</summary>
-    public WordInformation Information { get; set; } = new();
+    public WordInformation Information
+    {
+        get => _content.Information;
+        set => _content.Information = value;
+    }
 
     /// <summary>Features met while loading that the model does not hold (charts, linked pictures...).</summary>
-    public List<string> Gaps => _gaps.Messages;
+    public List<string> Gaps => _content.Gaps;
 
     /// <summary>The <see cref="Gaps"/> in their order, each with its code, to describe them in another language
     /// (<see cref="DocumentGap.Describe"/>); a text the caller added to <see cref="Gaps"/> is a gap without a code.</summary>
-    public IReadOnlyList<DocumentGap> GapDetails => _gaps.Details;
+    public IReadOnlyList<DocumentGap> GapDetails => _content.GapDetails;
 
     // Records a gap of the engine: its English text in Gaps, its code in the details.
-    internal void AddGap(DocumentGap gap) => _gaps.Add(gap);
+    internal void AddGap(DocumentGap gap) => _content.AddGap(gap);
 
     /// <summary>The visible text of the body: one line per paragraph, table cells separated by tabs.</summary>
     public string Text => WordBlock.TextOf(Blocks);
@@ -83,7 +99,7 @@ public sealed class WordDocument
     public static WordDocument Load(Stream stream, PackageLimits? limits = null)
     {
         ArgumentNullException.ThrowIfNull(stream);
-        return WordDocumentReader.Read(OpcPackage.Open(stream, limits));
+        return new WordDocument(WordDocumentReader.Read(OpcPackage.Open(stream, limits)));
     }
 
     /// <summary>Reads a .docx package from bytes.</summary>
@@ -97,7 +113,7 @@ public sealed class WordDocument
     public void Save(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
-        WordDocumentWriter.Write(this, stream);
+        WordDocumentWriter.Write(_content, stream);
     }
 
     /// <summary>The document as .docx bytes.</summary>
