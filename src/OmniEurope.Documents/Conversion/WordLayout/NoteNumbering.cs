@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 using OmniEurope.Documents.Word;
 
-namespace OmniEurope.Documents.Conversion;
+namespace OmniEurope.Documents.Conversion.WordLayout;
 
 /// <summary>
 /// Numbers note references in reading order. Footnotes follow the document settings, overridden member by

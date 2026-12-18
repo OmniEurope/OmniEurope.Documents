@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Globalization;
 using System.Xml;
+using OmniEurope.Documents.Excel.Values;
 using OmniEurope.Documents.Internal;
 
 namespace OmniEurope.Documents.Excel;
@@ -55,15 +56,15 @@ internal sealed class XlsxSheetReader(XlsxWorksheet sheet, List<string> sharedSt
     {
         if (xml.GetAttribute("state") is "frozen" or "frozenSplit")
         {
-            sheet.FreezePanes((int)XlsxPackageReader.ParseDouble(xml.GetAttribute("ySplit")), (int)XlsxPackageReader.ParseDouble(xml.GetAttribute("xSplit")));
+            sheet.FreezePanes((int)XlsxXml.ParseDouble(xml.GetAttribute("ySplit")), (int)XlsxXml.ParseDouble(xml.GetAttribute("xSplit")));
         }
     }
 
     private void ReadColumn(XmlReader xml)
     {
-        var min = (int)XlsxPackageReader.ParseDouble(xml.GetAttribute("min"));
-        var max = (int)XlsxPackageReader.ParseDouble(xml.GetAttribute("max"));
-        var width = XlsxPackageReader.ParseDouble(xml.GetAttribute("width"));
+        var min = (int)XlsxXml.ParseDouble(xml.GetAttribute("min"));
+        var max = (int)XlsxXml.ParseDouble(xml.GetAttribute("max"));
+        var width = XlsxXml.ParseDouble(xml.GetAttribute("width"));
 
         // A whole-sheet default ("1:16384") is not a column setting worth one entry per column.
         if (min < 1 || max < min || max - min > 255 || width is <= 0 or > 255)
@@ -128,7 +129,7 @@ internal sealed class XlsxSheetReader(XlsxWorksheet sheet, List<string> sharedSt
 
             if (element == "is")
             {
-                inline = XlsxPackageReader.ReadRichText(xml);
+                inline = XlsxXml.ReadRichText(xml);
             }
 
             xml.Read();
@@ -148,7 +149,7 @@ internal sealed class XlsxSheetReader(XlsxWorksheet sheet, List<string> sharedSt
             case "inlineStr":
                 return (inline ?? string.Empty, XlsxValueType.Text);
             case "s":
-                var index = (int)XlsxPackageReader.ParseDouble(value);
+                var index = (int)XlsxXml.ParseDouble(value);
                 return (index >= 0 && index < sharedStrings.Count ? sharedStrings[index] : string.Empty, XlsxValueType.Text);
             case "str":
                 return (OpenXmlPackageWriter.UnescapeOfficeText(value ?? string.Empty), XlsxValueType.Text);
@@ -173,7 +174,7 @@ internal sealed class XlsxSheetReader(XlsxWorksheet sheet, List<string> sharedSt
             return (null, XlsxValueType.Empty);
         }
 
-        var number = XlsxPackageReader.ParseDouble(value);
+        var number = XlsxXml.ParseDouble(value);
         // A cell cannot hold a number that is not finite (NaN, 1e999): it reads as the error a cell set to one holds.
         if (!double.IsFinite(number))
         {
@@ -181,9 +182,9 @@ internal sealed class XlsxSheetReader(XlsxWorksheet sheet, List<string> sharedSt
         }
 
         // A duration ([h]:mm) stays a number of days, as a TimeSpan value is stored.
-        if (NumberFormatter.IsDateFormat(style.NumberFormat) && !NumberFormatter.IsDurationFormat(style.NumberFormat) && number <= 2958465 && ExcelDate.IsInRange(number, sheet.Workbook.Date1904) && !ExcelDate.IsFictitiousDay(number, sheet.Workbook.Date1904))
+        if (NumberFormatter.IsDateFormat(style.NumberFormat) && !NumberFormatter.IsDurationFormat(style.NumberFormat) && number <= 2958465 && ExcelDate.IsInRange(number, sheet.Context.Date1904) && !ExcelDate.IsFictitiousDay(number, sheet.Context.Date1904))
         {
-            return (ExcelDate.FromSerial(number, sheet.Workbook.Date1904), XlsxValueType.DateTime);
+            return (ExcelDate.FromSerial(number, sheet.Context.Date1904), XlsxValueType.DateTime);
         }
 
         return (number, XlsxValueType.Number);

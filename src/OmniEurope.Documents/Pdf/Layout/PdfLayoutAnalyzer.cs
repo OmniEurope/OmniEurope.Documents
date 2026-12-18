@@ -77,7 +77,7 @@ public static class PdfLayoutAnalyzer
 
     // The line segments of each direction, top to bottom along it; clipping-only text (mode 7) is not drawn.
     private static IEnumerable<(TextDirection Direction, List<PdfTextLine> Lines)> LinesByDirection(IReadOnlyList<PdfLetter> letters) =>
-        TextDirection.Group(letters.Where(l => l.RenderingMode != 7)).Select(d => (d.Direction, LineGrouping.Group(d.Letters).SelectMany(Segments).ToList()));
+        TextDirection.Group(letters.Where(l => l.RenderingMode != 7)).Select(d => (d.Direction, LineGrouping.Group(d.Placed).SelectMany(Segments).ToList()));
 
     // Splits a line into words at blanks, gaps and baseline shifts, and into segments at gaps wide enough to be a
     // gutter.

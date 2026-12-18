@@ -3,7 +3,7 @@ using System.Globalization;
 using System.Xml.Linq;
 using static OmniEurope.Documents.Word.WordXml;
 
-namespace OmniEurope.Documents.Word.Reading;
+namespace OmniEurope.Documents.Word;
 
 /// <summary>Reads table, row, cell and section properties.</summary>
 internal static class WordStructureReader

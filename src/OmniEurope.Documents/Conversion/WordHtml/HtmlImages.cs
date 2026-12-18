@@ -5,7 +5,7 @@ using OmniEurope.Documents.Pdf.Rendering;
 using OmniEurope.Documents.Pdf;
 using OmniEurope.Documents.Word;
 
-namespace OmniEurope.Documents.Conversion.WordHtml;
+namespace OmniEurope.Documents.Conversion;
 
 /// <summary>
 /// Pictures as <c>data:</c> URIs, or as separate resources addressed under a prefix

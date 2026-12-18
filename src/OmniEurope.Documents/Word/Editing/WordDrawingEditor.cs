@@ -2,7 +2,6 @@
 using System.Globalization;
 using System.Xml.Linq;
 using OmniEurope.Documents.Internal;
-using OmniEurope.Documents.Word.Writing;
 using static OmniEurope.Documents.Word.WordXml;
 
 namespace OmniEurope.Documents.Word.Editing;

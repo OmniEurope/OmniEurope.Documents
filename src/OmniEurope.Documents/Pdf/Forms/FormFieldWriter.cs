@@ -3,7 +3,7 @@ using System.Globalization;
 using System.Text;
 using OmniEurope.Documents.Pdf.Editing;
 using OmniEurope.Documents.Pdf.Objects;
-using OmniEurope.Documents.Pdf.Signing;
+using OmniEurope.Documents.Pdf.Writing;
 
 namespace OmniEurope.Documents.Pdf.Forms;
 
@@ -64,7 +64,7 @@ internal static class FormFieldWriter
 
         var field = table.Add(widget);
         update.Edit(page.Dictionary, page.Reference).Set("Annots", new PdfArray([.. store.Get<PdfArray>(page.Dictionary, "Annots")?.Items ?? [], field]));
-        SignatureField.UpdateForm(store, update, field, signed: false);
+        AcroFormUpdate.UpdateForm(store, update, field, signed: false);
         return PdfIncrementalWriter.Append(original, store, [.. table.Objects.Select(o => (o.Number, 0, o.Value)), .. update.Objects]);
     }
 

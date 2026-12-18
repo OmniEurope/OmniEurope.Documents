@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Xml.Linq;
 using OmniEurope.Documents.Internal;
-using OmniEurope.Documents.Word.Reading;
 using static OmniEurope.Documents.Word.WordXml;
 
 namespace OmniEurope.Documents.Word.Editing;
@@ -75,7 +74,7 @@ public sealed class WordEditor
 
             var locator = new WordParagraphLocator(story);
             var index = 0;
-            foreach (var paragraph in WordRunScanner.Paragraphs(root))
+            foreach (var paragraph in WordXml.Paragraphs(root))
             {
                 result.Add(new WordEditableParagraph(context, story.PartName, index++, paragraph, locator.Locate(paragraph)));
             }
@@ -153,7 +152,7 @@ public sealed class WordEditor
         foreach (var part in TextParts)
         {
             var root = _package.GetXml(part)?.Root;
-            foreach (var paragraph in root is null ? [] : WordRunScanner.Paragraphs(root).ToList())
+            foreach (var paragraph in root is null ? [] : WordXml.Paragraphs(root).ToList())
             {
                 count += replace(paragraph);
             }

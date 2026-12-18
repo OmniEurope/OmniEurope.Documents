@@ -4,7 +4,7 @@ using System.Text;
 using System.Xml.Linq;
 using static OmniEurope.Documents.Word.WordXml;
 
-namespace OmniEurope.Documents.Word.Writing;
+namespace OmniEurope.Documents.Word;
 
 /// <summary>
 /// Writes freehand ink as a Word 2010 drawing (<c>w14:contentPart</c>) naming an InkML part. The InkML coordinates are

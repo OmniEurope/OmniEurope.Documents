@@ -5,7 +5,7 @@ using OmniEurope.Documents.Conversion.WordLayout;
 using OmniEurope.Documents.Pdf;
 using OmniEurope.Documents.Word;
 
-namespace OmniEurope.Documents.Conversion.WordHtml;
+namespace OmniEurope.Documents.Conversion;
 
 /// <summary>
 /// CSS declarations for resolved Word formatting. Only values the converter builds go into a declaration:

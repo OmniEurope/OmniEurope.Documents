@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Globalization;
 using System.Xml.Linq;
+using OmniEurope.Documents.Conversion.WordLayout;
 using OmniEurope.Documents.Internal;
-using OmniEurope.Documents.Word;
 using OmniEurope.Documents.Word.Editing;
+using OmniEurope.Documents.Word;
 using static OmniEurope.Documents.Word.WordXml;
 
 namespace OmniEurope.Documents.Conversion.WordFields;
@@ -87,7 +88,7 @@ internal sealed class WordTocBuilder(OpcPackage package, string mainPart, XEleme
     private List<TocHeading> Headings(IReadOnlyList<string> tokens, HashSet<XElement> excluded)
     {
         var selection = Selection(tokens);
-        var elements = WordRunScanner.Paragraphs(root).ToList();
+        var elements = WordXml.Paragraphs(root).ToList();
         var counter = new WordListCounter(document.Numbering);
         var headings = new List<TocHeading>();
         foreach (var paragraph in Paragraphs(document.Blocks))

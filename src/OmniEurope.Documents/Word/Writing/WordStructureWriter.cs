@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Xml.Linq;
 using static OmniEurope.Documents.Word.WordXml;
-using static OmniEurope.Documents.Word.Writing.WordPropertyWriter;
+using static OmniEurope.Documents.Word.WordPropertyWriter;
 
-namespace OmniEurope.Documents.Word.Writing;
+namespace OmniEurope.Documents.Word;
 
 /// <summary>Writes table, row, cell and section properties in schema order.</summary>
 internal static class WordStructureWriter

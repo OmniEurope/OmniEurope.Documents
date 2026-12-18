@@ -4,7 +4,7 @@ using System.Xml.Linq;
 using OmniEurope.Documents.Internal;
 using static OmniEurope.Documents.Word.WordXml;
 
-namespace OmniEurope.Documents.Word.Writing;
+namespace OmniEurope.Documents.Word;
 
 /// <summary>
 /// Writes a <see cref="WordDocumentContent"/> as a .docx package. A section other than the last ends on its last

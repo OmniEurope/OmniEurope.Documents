@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 using OmniEurope.Documents.Charts;
-using OmniEurope.Documents.Conversion.Charts;
+using OmniEurope.Documents.Conversion.WordLayout;
 using OmniEurope.Documents.Excel;
 using static OmniEurope.Documents.Tests.Charts.ChartFactory;
 

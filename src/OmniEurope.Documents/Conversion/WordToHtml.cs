@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: EUPL-1.2
-using OmniEurope.Documents.Conversion.WordHtml;
 using OmniEurope.Documents.Internal;
 using OmniEurope.Documents.Word;
 
@@ -30,7 +29,7 @@ public sealed record WordHtmlOptions
     /// When true, each content control (<c>w:sdt</c>) is wrapped: an inline control in a <c>span</c>, a block
     /// control in a <c>div</c> around its paragraphs and tables. The wrapper carries <c>data-oe-field</c> (the tag,
     /// or <c>data-oe-field-id</c> with the control id when there is no tag), <c>data-oe-field-kind</c> (the lowercase
-    /// <see cref="Word.Editing.WordContentControlKind"/> name), <c>data-oe-field-alias</c> when the control has a
+    /// <see cref="WordContentControlKind"/> name), <c>data-oe-field-alias</c> when the control has a
     /// title and <c>data-oe-placeholder="true"</c> while it shows its placeholder. Row and cell level controls are
     /// not wrapped, nor is a control without content. False by default: the output is then unchanged.
     /// </summary>
@@ -112,10 +111,10 @@ public sealed record WordHtmlResult(string Html, IReadOnlyList<string> Gaps)
 public static class WordToHtml
 {
     /// <summary>The class of the paragraph named by <see cref="WordHtmlOptions.HighlightAddress"/>.</summary>
-    public const string HighlightClass = WordHtml.HtmlBlockWriter.HighlightClass;
+    public const string HighlightClass = HtmlLayout.HtmlClassNames.Highlight;
 
     /// <summary>The id of the paragraph named by <see cref="WordHtmlOptions.HighlightAddress"/>.</summary>
-    public const string HighlightId = WordHtml.HtmlBlockWriter.HighlightId;
+    public const string HighlightId = HtmlBlockWriter.HighlightId;
 
     /// <summary>
     /// Converts a loaded document. Paragraphs carry the address they were read from

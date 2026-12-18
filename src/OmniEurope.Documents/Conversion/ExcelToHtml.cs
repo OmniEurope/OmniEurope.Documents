@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Globalization;
-using OmniEurope.Documents.Conversion.ExcelHtml;
-using OmniEurope.Documents.Conversion.WordHtml;
 using OmniEurope.Documents.Excel;
 
 namespace OmniEurope.Documents.Conversion;
@@ -70,7 +68,7 @@ public sealed record ExcelHtmlResult(string Html, string StyleSheet)
 public static class ExcelToHtml
 {
     /// <summary>The class of every sheet table.</summary>
-    public const string TableClass = ExcelHtml.ExcelHtmlCss.TableClass;
+    public const string TableClass = ExcelHtmlCss.TableClass;
 
     /// <summary>Converts a loaded workbook.</summary>
     public static string Convert(XlsxWorkbook workbook, ExcelHtmlOptions? options = null) => ConvertWithStyleSheet(workbook, options).Html;

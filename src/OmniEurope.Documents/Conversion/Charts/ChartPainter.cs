@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Globalization;
 using OmniEurope.Documents.Charts;
-using OmniEurope.Documents.Conversion.WordLayout;
 using OmniEurope.Documents.Pdf;
 using OmniEurope.Documents.Pdf.Writing;
 
-namespace OmniEurope.Documents.Conversion.Charts;
+namespace OmniEurope.Documents.Conversion.WordLayout;
 
 /// <summary>
 /// Draws a chart as vector graphics in its frame: the chart area's fill, the title centred at the top, the legend on

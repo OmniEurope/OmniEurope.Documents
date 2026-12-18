@@ -4,6 +4,31 @@ Notable changes to this project are documented here, following the Keep a Change
 
 ## [Unreleased]
 
+Version 1.4.0. The namespaces and types of the package no longer depend on each other in a circle: every namespace
+builds only on the ones below it, and no public type refers back to a type that refers to it. A few public members
+moved or were removed for that; each is listed below with the change a consumer makes. Code that only loads, edits,
+converts and saves documents is not affected.
+
+### Breaking changes
+
+- PDF: `PdfPage.Letters`, `PdfPage.Images` and `PdfPage.Text` are extension members of `PdfPageText` in the
+  namespace `OmniEurope.Documents.Pdf.Text`, beside the extraction code. Migration: add
+  `using OmniEurope.Documents.Pdf.Text;`; the calls stay `page.Letters`, `page.Images` and `page.Text`.
+- PDF: `PdfPage.Document` is removed: a page no longer refers to its document. Migration: keep the `PdfDocument`
+  the page was read from (`document.GetPage(n)`, `document.Pages`).
+- Excel: `XlsxCell.Worksheet` and `XlsxWorksheet.Workbook` are removed: cells and sheets no longer refer to their
+  sheet and workbook. Migration: keep the workbook and sheet the cell was reached from.
+- Excel: `CellReference`, `ExcelDate` and `NumberFormatter` moved from `OmniEurope.Documents.Excel` to
+  `OmniEurope.Documents.Excel.Values`, below the formula engine and the chart model that use them. Migration: add
+  `using OmniEurope.Documents.Excel.Values;`.
+- Word: `WordContentControlKind` moved from `OmniEurope.Documents.Word.Editing` to `OmniEurope.Documents.Word`,
+  beside `WordContentControlMark` which carries it. Migration: add `using OmniEurope.Documents.Word;` where only the
+  editing namespace was imported.
+- HTML: `HtmlNode.ParentElement`, `Children`, `InnerHtml`, `OuterHtml`, `DescendantElements()`, `QuerySelector()`,
+  `QuerySelectorAll()` and `HtmlElement.Matches()`, `Closest()` are extension members of `HtmlQueries` in the same
+  namespace, so the node types no longer depend on the serializer and the selector engine. Migration: none in
+  source (same namespace, same call syntax); recompile against 1.4.0.
+
 ### Added
 
 - PDF: `PdfStampOptions.Incremental = false` makes `PdfStamper.StampText` rewrite the whole file without its earlier

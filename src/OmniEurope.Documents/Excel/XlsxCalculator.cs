@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
-namespace OmniEurope.Documents.Excel.Formulas;
+using OmniEurope.Documents.Excel.Formulas;
+
+namespace OmniEurope.Documents.Excel;
 
 /// <summary>
 /// Recalculates every formula of a workbook: each formula is parsed, its references give the formula cells it

@@ -2,10 +2,11 @@
 using System.Globalization;
 using System.Text;
 using OmniEurope.Documents.Imaging;
-using OmniEurope.Documents.Pdf;
 using OmniEurope.Documents.Pdf.Editing;
 using OmniEurope.Documents.Pdf.Reading;
+using OmniEurope.Documents.Pdf.Text;
 using OmniEurope.Documents.Pdf.Writing;
+using OmniEurope.Documents.Pdf;
 
 namespace OmniEurope.Documents.Tests.Pdf;
 

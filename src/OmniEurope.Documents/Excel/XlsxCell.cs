@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Globalization;
+using OmniEurope.Documents.Excel.Values;
 
 namespace OmniEurope.Documents.Excel;
 
@@ -29,17 +30,15 @@ public enum XlsxValueType
 /// <summary>A cell of a worksheet.</summary>
 public sealed class XlsxCell
 {
+    private readonly XlsxBookContext _context;
     private object? _value;
 
-    internal XlsxCell(XlsxWorksheet worksheet, int row, int column)
+    internal XlsxCell(XlsxBookContext context, int row, int column)
     {
-        Worksheet = worksheet;
+        _context = context;
         Row = row;
         Column = column;
     }
-
-    /// <summary>The worksheet holding the cell.</summary>
-    public XlsxWorksheet Worksheet { get; }
 
     /// <summary>The 1-based row.</summary>
     public int Row { get; }
@@ -80,8 +79,8 @@ public sealed class XlsxCell
     {
         XlsxValueType.Empty => string.Empty,
         XlsxValueType.Text => NumberFormatter.FormatText((string)_value!, Style.NumberFormat),
-        XlsxValueType.Number => NumberFormatter.Format((double)_value!, Style.NumberFormat, culture, Worksheet.Workbook.Date1904),
-        XlsxValueType.DateTime => NumberFormatter.Format(ExcelDate.ToSerial((DateTime)_value!, Worksheet.Workbook.Date1904), Style.NumberFormat, culture, Worksheet.Workbook.Date1904),
+        XlsxValueType.Number => NumberFormatter.Format((double)_value!, Style.NumberFormat, culture, _context.Date1904),
+        XlsxValueType.DateTime => NumberFormatter.Format(ExcelDate.ToSerial((DateTime)_value!, _context.Date1904), Style.NumberFormat, culture, _context.Date1904),
         XlsxValueType.Boolean => (bool)_value! ? "TRUE" : "FALSE",
         _ => ((XlsxError)_value!).Code,
     };
@@ -90,7 +89,7 @@ public sealed class XlsxCell
     public double? NumberValue => ValueType switch
     {
         XlsxValueType.Number => (double)_value!,
-        XlsxValueType.DateTime => ExcelDate.ToSerial((DateTime)_value!, Worksheet.Workbook.Date1904),
+        XlsxValueType.DateTime => ExcelDate.ToSerial((DateTime)_value!, _context.Date1904),
         _ => null,
     };
 

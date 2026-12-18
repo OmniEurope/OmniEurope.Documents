@@ -133,7 +133,7 @@ public sealed class ConversionCancellationTests
     {
         using var source = new CancellationTokenSource();
         var context = new LayoutContext(SampleDocuments.Report(), new PdfDocumentBuilder()) { CancellationToken = source.Token };
-        var pages = WordToPdf.Paginate(context);
+        var pages = Paginator.Paginate(context);
         Assert.True(pages.Count > 1);
         var cancelled = 0;
         using var registration = source.Token.Register(() => cancelled++);

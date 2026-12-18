@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 using OmniEurope.Documents.Pdf;
 using OmniEurope.Documents.Pdf.Layout;
 
-namespace OmniEurope.Documents.Conversion.PdfImport;
+namespace OmniEurope.Documents.Conversion;
 
 /// <summary>
 /// Rebuilds tables from text set in aligned columns: the line segments of a page grouped into rows by baseline,

@@ -2,7 +2,7 @@
 using System.Globalization;
 using System.Text;
 
-namespace OmniEurope.Documents.Excel;
+namespace OmniEurope.Documents.Excel.Values;
 
 /// <summary>A1-style cell references: column letters, rows and ranges (1-based).</summary>
 public static class CellReference

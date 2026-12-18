@@ -3,8 +3,9 @@ using System.Globalization;
 using System.IO.Compression;
 using OmniEurope.Documents.Imaging;
 using OmniEurope.Documents.Internal.Crypto;
+using OmniEurope.Documents.Pdf.Objects;
 
-namespace OmniEurope.Documents.Pdf.Objects;
+namespace OmniEurope.Documents.Pdf.Writing;
 
 /// <summary>
 /// Writes a complete file in the compact form of PDF 1.5: every non-stream object goes into compressed

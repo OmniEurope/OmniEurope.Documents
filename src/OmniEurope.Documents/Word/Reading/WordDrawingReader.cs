@@ -4,7 +4,7 @@ using System.Xml.Linq;
 using OmniEurope.Documents.Internal;
 using static OmniEurope.Documents.Word.WordXml;
 
-namespace OmniEurope.Documents.Word.Reading;
+namespace OmniEurope.Documents.Word;
 
 /// <summary>
 /// Reads DrawingML (<c>w:drawing</c>) and VML (<c>w:pict</c>, <c>w:object</c>) objects into pictures, text
@@ -166,7 +166,7 @@ internal sealed class WordDrawingReader(WordPartScope owner)
         catch (Exception exception) when (Charts.ChartReader.IsUnreadable(exception))
         {
             // A chart part that cannot be read costs the chart, not the document.
-            owner.Context.Gaps.Add(DocumentGap.Of(ReadGapCodes.ReadChartUnreadable));
+            owner.Context.Gaps.Add(DocumentGap.Of(Charts.ChartGapCodes.ReadChartUnreadable));
         }
 
         return null;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Globalization;
 
-namespace OmniEurope.Documents.Excel;
+namespace OmniEurope.Documents.Excel.Values;
 
 /// <summary>
 /// The condition of a number format section: a bracket such as <c>[&gt;=1000]</c> made of a comparison

@@ -1,20 +1,17 @@
 // SPDX-License-Identifier: EUPL-1.2
 using OmniEurope.Documents.Pdf.Objects;
 using OmniEurope.Documents.Pdf.Reading;
-using OmniEurope.Documents.Pdf.Text;
 
 namespace OmniEurope.Documents.Pdf;
 
-/// <summary>A page of a <see cref="PdfDocument"/>.</summary>
+/// <summary>A page of a <see cref="PdfDocument"/>. Its text and images are read through the members of
+/// <c>PdfPageText</c> (namespace <c>OmniEurope.Documents.Pdf.Text</c>).</summary>
 public sealed class PdfPage
 {
-    private IReadOnlyList<PdfLetter>? _letters;
-    private IReadOnlyList<PdfPageImage>? _images;
-
-    internal PdfPage(PdfDocument document, int number, PdfDictionary dictionary, PdfDictionary? resources, PdfRectangle mediaBox, PdfRectangle cropBox, int rotation, PdfReference? reference)
+    internal PdfPage(PdfObjectStore store, int number, PdfDictionary dictionary, PdfDictionary? resources, PdfRectangle mediaBox, PdfRectangle cropBox, int rotation, PdfReference? reference)
     {
         Reference = reference;
-        Document = document;
+        Store = store;
         Number = number;
         Dictionary = dictionary;
         Resources = resources;
@@ -22,9 +19,6 @@ public sealed class PdfPage
         CropBox = cropBox;
         Rotation = rotation;
     }
-
-    /// <summary>The document.</summary>
-    public PdfDocument Document { get; }
 
     /// <summary>The 1-based page number.</summary>
     public int Number { get; }
@@ -44,17 +38,6 @@ public sealed class PdfPage
     /// <summary>The displayed height in points (rotation applied).</summary>
     public double Height => Rotation is 90 or 270 ? CropBox.Width : CropBox.Height;
 
-    /// <summary>Every glyph drawn on the page, in drawing order, with its Unicode text and position (user
-    /// space, unrotated). Invisible text (render mode 3, such as an OCR layer) is included.</summary>
-    public IReadOnlyList<PdfLetter> Letters => _letters ??= TextExtractor.Extract(this);
-
-    /// <summary>The images drawn on the page with where they are placed.</summary>
-    public IReadOnlyList<PdfPageImage> Images => _images ??= PageImages.Collect(this);
-
-    /// <summary>The page text in a simple reading order: lines from top to bottom, letters left to right,
-    /// spaces where glyphs are far apart. For multi-column layout use the layout analysis.</summary>
-    public string Text => SimpleTextOrder.Build(Letters);
-
     internal PdfDictionary Dictionary { get; }
 
     /// <summary>The indirect reference of the page object (null for a direct page object).</summary>
@@ -62,7 +45,8 @@ public sealed class PdfPage
 
     internal PdfDictionary? Resources { get; }
 
-    internal PdfObjectStore Store => Document.Store;
+    /// <summary>The objects of the document the page belongs to.</summary>
+    internal PdfObjectStore Store { get; }
 
     /// <summary>The concatenated, decoded content streams of the page.</summary>
     internal byte[] ContentBytes() => ContentBytes(out _);
@@ -102,9 +86,8 @@ public sealed class PdfPage
 /// <summary>Walks the page tree with inherited attributes.</summary>
 internal static class PdfPageTree
 {
-    public static List<PdfPage> Collect(PdfDocument document)
+    public static List<PdfPage> Collect(PdfObjectStore store)
     {
-        var store = document.Store;
         var pages = new List<PdfPage>();
         var root = store.Get<PdfDictionary>(store.Catalog, "Pages");
         if (root is null)
@@ -134,7 +117,7 @@ internal static class PdfPageTree
                 var mediaBox = media ?? new PdfRectangle(0, 0, 612, 792);
                 var cropBox = Intersect(crop ?? mediaBox, mediaBox);
                 var rotation = (((rotate % 360) + 360) % 360) / 90 * 90;
-                pages.Add(new PdfPage(document, pages.Count + 1, node, resources, mediaBox, cropBox, rotation, reference));
+                pages.Add(new PdfPage(store, pages.Count + 1, node, resources, mediaBox, cropBox, rotation, reference));
                 continue;
             }
 

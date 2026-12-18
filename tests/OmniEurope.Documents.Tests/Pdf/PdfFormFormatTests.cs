@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: EUPL-1.2
-using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using OmniEurope.Documents.Pdf;
+using System.Security.Cryptography;
 using OmniEurope.Documents.Pdf.Forms;
 using OmniEurope.Documents.Pdf.Objects;
 using OmniEurope.Documents.Pdf.Signing;
+using OmniEurope.Documents.Pdf.Text;
+using OmniEurope.Documents.Pdf;
 
 namespace OmniEurope.Documents.Tests.Pdf;
 

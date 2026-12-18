@@ -2,6 +2,7 @@
 using System.Globalization;
 using OmniEurope.Documents.Conversion;
 using OmniEurope.Documents.Excel;
+using OmniEurope.Documents.Pdf.Text;
 using OmniEurope.Documents.Pdf;
 
 namespace OmniEurope.Documents.Tests.Excel.Formulas;

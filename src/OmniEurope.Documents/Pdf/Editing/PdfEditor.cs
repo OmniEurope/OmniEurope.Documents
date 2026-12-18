@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Globalization;
 using OmniEurope.Documents.Pdf.Objects;
+using OmniEurope.Documents.Pdf.Reading;
 using OmniEurope.Documents.Pdf.Writing;
 
 namespace OmniEurope.Documents.Pdf.Editing;
@@ -94,21 +95,21 @@ public static class PdfEditor
         var catalog = table.Reserve();
         var tree = table.Reserve();
         var copier = new PdfObjectCopier(table);
-        var bySource = pages.GroupBy(p => p.Page.Document).ToDictionary(g => g.Key, g => (ISet<int>)g.Select(x => x.Page.Reference?.Number ?? -1).ToHashSet());
+        var bySource = pages.GroupBy(p => p.Page.Store).ToDictionary(g => g.Key, g => (ISet<int>)g.Select(x => x.Page.Reference?.Number ?? -1).ToHashSet());
         foreach (var (page, _) in pages)
         {
             copier.Reserve(page);
         }
 
         var kids = new List<PdfObject>();
-        var seen = new HashSet<(PdfDocument, int)>();
+        var seen = new HashSet<(PdfObjectStore, int)>();
         foreach (var (page, rotate) in pages)
         {
             // A page used twice must be two page objects.
-            var copy = seen.Add((page.Document, page.Number)) ? page : null;
+            var copy = seen.Add((page.Store, page.Number)) ? page : null;
             kids.Add(copy is not null
-                ? copier.CopyPage(page, tree, bySource[page.Document], rotate)
-                : new PdfObjectCopier(table).CopyPage(page, tree, bySource[page.Document], rotate));
+                ? copier.CopyPage(page, tree, bySource[page.Store], rotate)
+                : new PdfObjectCopier(table).CopyPage(page, tree, bySource[page.Store], rotate));
         }
 
         table.Set(tree, new PdfDictionary().SetName("Type", "Pages").Set("Kids", new PdfArray(kids)).SetNumber("Count", kids.Count));

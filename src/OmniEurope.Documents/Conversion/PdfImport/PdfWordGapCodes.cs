@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: EUPL-1.2
-namespace OmniEurope.Documents.Conversion.PdfImport;
+namespace OmniEurope.Documents.Conversion;
 
 /// <summary>The codes of the gaps the PDF to Word conversion reports; each is a key of
 /// <c>Resources/GapMessages.resx</c>.</summary>

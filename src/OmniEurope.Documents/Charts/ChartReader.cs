@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Globalization;
 using System.Xml.Linq;
+using OmniEurope.Documents.Excel.Values;
 using OmniEurope.Documents.Excel;
 using static OmniEurope.Documents.Charts.ChartPalette;
 

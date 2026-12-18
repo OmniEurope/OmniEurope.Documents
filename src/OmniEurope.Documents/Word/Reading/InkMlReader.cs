@@ -3,7 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Xml.Linq;
 
-namespace OmniEurope.Documents.Word.Reading;
+namespace OmniEurope.Documents.Word;
 
 /// <summary>One pen trace of an InkML part: its points and its pen, all in centimetres.</summary>
 /// <param name="Points">The sampled positions, x to the right and y downwards.</param>

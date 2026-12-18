@@ -4,9 +4,10 @@ using System.Text;
 using OmniEurope.Documents.Conversion;
 using OmniEurope.Documents.Excel;
 using OmniEurope.Documents.Imaging;
-using OmniEurope.Documents.Pdf;
 using OmniEurope.Documents.Pdf.Objects;
+using OmniEurope.Documents.Pdf.Text;
 using OmniEurope.Documents.Pdf.Writing;
+using OmniEurope.Documents.Pdf;
 
 namespace OmniEurope.Documents.Tests.Pdf;
 

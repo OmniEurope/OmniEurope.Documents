@@ -15,6 +15,27 @@ namespace OmniEurope.Documents.Conversion.WordLayout;
 /// </summary>
 internal sealed class Paginator(LayoutContext context, BlockLayout blocks)
 {
+    // The note restarts can move notes between pages: the layout is run again until they settle, this many times at most.
+    private const int MaxPasses = 4;
+
+    /// <summary>Lays the document out into pages, again while footnote numbering restarts move notes.</summary>
+    public static List<PageFrame> Paginate(LayoutContext context)
+    {
+        var pages = new Paginator(context, new BlockLayout(context)).Run();
+        for (var pass = 1; context.Restart(pages.ConvertAll(page => page.Footnotes.Select(note => note.Id))); pass++)
+        {
+            if (pass == MaxPasses)
+            {
+                context.Gaps.Add(DocumentGap.Of(WordPdfGapCodes.PdfFootnoteRestartUnsettled));
+                break;
+            }
+
+            pages = new Paginator(context, new BlockLayout(context)).Run();
+        }
+
+        return pages;
+    }
+
     private const double Epsilon = 0.01;
     private readonly List<PageFrame> _pages = [];
     private readonly Dictionary<(WordHeaderFooter, double), List<FlowItem>> _headerCache = [];

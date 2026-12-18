@@ -128,7 +128,7 @@ internal sealed class ShapeFactory(LayoutContext context, Func<IReadOnlyList<Wor
             case WordInk ink:
                 return ((paint, x, y) => InkPainter.Paint(paint.Canvas, ink, x, y), ink.Height);
             case WordChart chart:
-                return ((paint, x, y) => new Charts.ChartPainter(context, chart.Chart, chart.Culture ?? System.Globalization.CultureInfo.InvariantCulture).Paint(paint.Canvas, x, y, chart.Width, chart.Height), chart.Height);
+                return ((paint, x, y) => new ChartPainter(context, chart.Chart, chart.Culture ?? System.Globalization.CultureInfo.InvariantCulture).Paint(paint.Canvas, x, y, chart.Width, chart.Height), chart.Height);
             default:
                 return ((_, _, _) => { }, shape.Height);
         }
@@ -143,7 +143,7 @@ internal sealed class ShapeFactory(LayoutContext context, Func<IReadOnlyList<Wor
             return;
         }
 
-        if (picture.Image.ContentType is "image/x-emf" or "image/emf" && Emf.EmfRenderer.TryDraw(paint, picture.Image.Data, x, y, picture.Width, picture.Height))
+        if (picture.Image.ContentType is "image/x-emf" or "image/emf" && EmfRenderer.TryDraw(paint, picture.Image.Data, x, y, picture.Width, picture.Height))
         {
             return;
         }

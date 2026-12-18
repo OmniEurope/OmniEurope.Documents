@@ -86,10 +86,10 @@ public sealed class FormulaOperatorTests
     [Fact]
     public void References_may_name_their_sheet_and_be_absolute()
     {
-        Assert.Equal(7.0, Evaluate("'Autre feuille'!$B$2+Données!A3+Prix!A1", sheet =>
+        Assert.Equal(7.0, Evaluate("'Autre feuille'!$B$2+Données!A3+Prix!A1", (workbook, _) =>
         {
-            sheet.Workbook.AddWorksheet("Autre feuille").Cell("B2").Value = 3;
-            sheet.Workbook.AddWorksheet("Prix").Cell("A1").Value = 1;
+            workbook.AddWorksheet("Autre feuille").Cell("B2").Value = 3;
+            workbook.AddWorksheet("Prix").Cell("A1").Value = 1;
         }));
         Assert.Equal(15.0, Evaluate("SUM(A:A)"));
         Assert.Equal(7.5, Evaluate("SUM(5:5)"));

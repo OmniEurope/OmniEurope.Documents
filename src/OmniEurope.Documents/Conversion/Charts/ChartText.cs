@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Globalization;
-using OmniEurope.Documents.Conversion.WordLayout;
+using OmniEurope.Documents.Excel.Values;
 using OmniEurope.Documents.Excel;
-using OmniEurope.Documents.Pdf;
 using OmniEurope.Documents.Pdf.Writing;
+using OmniEurope.Documents.Pdf;
 
-namespace OmniEurope.Documents.Conversion.Charts;
+namespace OmniEurope.Documents.Conversion.WordLayout;
 
 /// <summary>A rectangle of the page, in points from its top-left corner.</summary>
 internal readonly record struct ChartBox(double X, double Y, double Width, double Height)

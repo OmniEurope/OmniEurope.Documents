@@ -5,7 +5,6 @@ using OmniEurope.Documents.Conversion.WordFields;
 using OmniEurope.Documents.Excel;
 using OmniEurope.Documents.Word;
 using OmniEurope.Documents.Word.Editing;
-using OmniEurope.Documents.Word.Reading;
 using static OmniEurope.Documents.Tests.Charts.ChartFactory;
 
 namespace OmniEurope.Documents.Tests.Word;

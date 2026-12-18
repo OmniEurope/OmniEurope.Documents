@@ -2,8 +2,9 @@
 using OmniEurope.Documents.Conversion;
 using OmniEurope.Documents.Html;
 using OmniEurope.Documents.Markdown;
-using OmniEurope.Documents.Pdf;
 using OmniEurope.Documents.Pdf.Layout;
+using OmniEurope.Documents.Pdf.Text;
+using OmniEurope.Documents.Pdf;
 using OmniEurope.Documents.Word;
 
 namespace OmniEurope.Documents.Tests.Integration;

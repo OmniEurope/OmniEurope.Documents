@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: EUPL-1.2
-using OmniEurope.Documents.Conversion;
 using OmniEurope.Documents.Conversion.HtmlLayout;
+using OmniEurope.Documents.Conversion;
+using OmniEurope.Documents.Pdf.Text;
 using OmniEurope.Documents.Pdf;
 using OmniEurope.Documents.Tests.Word;
-using OmniEurope.Documents.Word;
 using OmniEurope.Documents.Word.Editing;
+using OmniEurope.Documents.Word;
 
 namespace OmniEurope.Documents.Tests.Conversion;
 

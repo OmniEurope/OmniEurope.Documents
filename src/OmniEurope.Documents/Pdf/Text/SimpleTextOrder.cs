@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Text;
-using OmniEurope.Documents.Pdf.Layout;
 
 namespace OmniEurope.Documents.Pdf.Text;
 
@@ -16,7 +15,7 @@ internal static class SimpleTextOrder
 {
     public static string Build(IReadOnlyList<PdfLetter> letters)
     {
-        var lines = TextDirection.Group(letters.Where(l => l.Value.Length > 0)).SelectMany(d => LineGrouping.Group(d.Letters));
+        var lines = TextDirection.Group(letters.Where(l => l.Value.Length > 0)).SelectMany(d => LineGrouping.Group(d.Placed));
         var text = new StringBuilder();
         foreach (var line in lines)
         {

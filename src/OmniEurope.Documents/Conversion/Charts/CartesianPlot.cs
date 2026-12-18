@@ -2,7 +2,7 @@
 using OmniEurope.Documents.Charts;
 using OmniEurope.Documents.Pdf;
 
-namespace OmniEurope.Documents.Conversion.Charts;
+namespace OmniEurope.Documents.Conversion.WordLayout;
 
 /// <summary>
 /// The plot area of a bar or line chart and its two axes. Columns and lines put the categories along the bottom and

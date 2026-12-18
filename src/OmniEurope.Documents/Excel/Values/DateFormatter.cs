@@ -2,7 +2,7 @@
 using System.Globalization;
 using System.Text;
 
-namespace OmniEurope.Documents.Excel;
+namespace OmniEurope.Documents.Excel.Values;
 
 /// <summary>Date and time sections of a number format.</summary>
 internal static class DateFormatter

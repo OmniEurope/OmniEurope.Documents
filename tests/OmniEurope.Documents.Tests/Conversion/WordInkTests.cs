@@ -7,7 +7,6 @@ using OmniEurope.Documents.Pdf;
 using OmniEurope.Documents.Pdf.Rendering;
 using OmniEurope.Documents.Tests.Word;
 using OmniEurope.Documents.Word;
-using OmniEurope.Documents.Word.Reading;
 
 namespace OmniEurope.Documents.Tests.Conversion;
 

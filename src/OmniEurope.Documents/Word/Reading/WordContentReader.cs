@@ -5,7 +5,7 @@ using System.Xml.Linq;
 using OmniEurope.Documents.Internal;
 using static OmniEurope.Documents.Word.WordXml;
 
-namespace OmniEurope.Documents.Word.Reading;
+namespace OmniEurope.Documents.Word;
 
 /// <summary>Shared state of one document read: the package, decoded images and the gaps met.</summary>
 internal sealed class WordReadContext(OpcPackage package)
@@ -28,7 +28,7 @@ internal sealed class WordReadContext(OpcPackage package)
         if (!_paragraphIndexes.TryGetValue(root, out var indexes))
         {
             indexes = new Dictionary<XElement, int>(ReferenceEqualityComparer.Instance);
-            foreach (var element in Editing.WordRunScanner.Paragraphs(root))
+            foreach (var element in WordXml.Paragraphs(root))
             {
                 indexes[element] = indexes.Count;
             }
@@ -144,7 +144,7 @@ internal sealed class WordContentReader
             var isControl = element.Name == W + "sdt";
             if (isControl)
             {
-                _blockControls.Add(Editing.WordContentControlScanner.Mark(element));
+                _blockControls.Add(WordContentControlMark.Read(element));
             }
 
             foreach (var child in (element.Element(W + "sdtContent") ?? element).Elements())
@@ -273,7 +273,7 @@ internal sealed class WordContentReader
         }
         else if (name == "sdt")
         {
-            _inlineControls.Add(Editing.WordContentControlScanner.Mark(child));
+            _inlineControls.Add(WordContentControlMark.Read(child));
             Inlines(child.Element(W + "sdtContent") ?? child, list, revision);
             _inlineControls.RemoveAt(_inlineControls.Count - 1);
         }

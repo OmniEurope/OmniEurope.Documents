@@ -2,7 +2,7 @@
 using System.Xml.Linq;
 using static OmniEurope.Documents.Word.WordXml;
 
-namespace OmniEurope.Documents.Word.Writing;
+namespace OmniEurope.Documents.Word;
 
 /// <summary>Writes run and paragraph properties in the element order the schema requires.</summary>
 internal static class WordPropertyWriter

@@ -2,6 +2,7 @@
 using System.Globalization;
 using System.IO.Compression;
 using System.Text;
+using OmniEurope.Documents.Excel.Values;
 using OmniEurope.Documents.Excel;
 
 namespace OmniEurope.Documents.Tests.Excel;

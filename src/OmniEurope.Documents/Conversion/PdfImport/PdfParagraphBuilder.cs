@@ -4,7 +4,7 @@ using OmniEurope.Documents.Pdf.Layout;
 using OmniEurope.Documents.Pdf.Text;
 using OmniEurope.Documents.Word;
 
-namespace OmniEurope.Documents.Conversion.PdfImport;
+namespace OmniEurope.Documents.Conversion;
 
 /// <summary>
 /// Turns a block of text into a paragraph: its lines joined by spaces (a word hyphenated at a line end joined

@@ -25,7 +25,7 @@ internal sealed class WordPageMap
     public static WordPageMap Build(WordDocument document, FontLibrary fonts)
     {
         var context = new LayoutContext(document, new PdfDocumentBuilder { Fonts = fonts });
-        var pages = WordToPdf.Paginate(context);
+        var pages = Paginator.Paginate(context);
         var map = new WordPageMap { PageCount = pages.Count };
         var sections = new List<WordSection>();
         foreach (var page in pages)

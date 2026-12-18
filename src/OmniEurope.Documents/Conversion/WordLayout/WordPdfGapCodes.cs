@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: EUPL-1.2
-namespace OmniEurope.Documents.Conversion;
+namespace OmniEurope.Documents.Conversion.WordLayout;
 
 /// <summary>The codes of the gaps the Word and Excel to PDF conversions report (the layout, the charts, the
 /// pictures and the fonts); each is a key of <c>Resources/GapMessages.resx</c>.</summary>
@@ -13,7 +13,6 @@ internal static class WordPdfGapCodes
     public static readonly GapCode PdfPictureFormatEmptyFrame = new(nameof(PdfPictureFormatEmptyFrame));
     public static readonly GapCode PdfUnreadablePictureFrame = new(nameof(PdfUnreadablePictureFrame));
     public static readonly GapCode PdfFontReplaced = new(nameof(PdfFontReplaced));
-    public static readonly GapCode PdfCalibriLightReplaced = new(nameof(PdfCalibriLightReplaced));
     public static readonly GapCode PdfContentTallerThanPage = new(nameof(PdfContentTallerThanPage));
     public static readonly GapCode PdfVerticalAlignmentNotApplied = new(nameof(PdfVerticalAlignmentNotApplied));
     public static readonly GapCode PdfSymbolCharactersApproximated = new(nameof(PdfSymbolCharactersApproximated));

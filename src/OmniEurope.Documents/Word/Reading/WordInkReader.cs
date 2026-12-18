@@ -3,7 +3,7 @@ using System.Xml.Linq;
 using OmniEurope.Documents.Internal;
 using static OmniEurope.Documents.Word.WordXml;
 
-namespace OmniEurope.Documents.Word.Reading;
+namespace OmniEurope.Documents.Word;
 
 /// <summary>
 /// Reads Word 2010 freehand ink (<c>w14:contentPart</c> naming an InkML part) into a <see cref="WordInk"/>. The InkML

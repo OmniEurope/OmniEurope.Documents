@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Globalization;
 using OmniEurope.Documents.Conversion;
-using OmniEurope.Documents.Conversion.ExcelHtml;
 using OmniEurope.Documents.Csv;
 using OmniEurope.Documents.Excel;
 using OmniEurope.Documents.Html;

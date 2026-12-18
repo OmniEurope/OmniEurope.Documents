@@ -150,7 +150,7 @@ internal sealed class TextPainter(IPaintHost page)
         }
 
         var path = new PathBuilder();
-        shape.AppendTo(path);
+        path.Append(shape);
         var device = path.Flatten(trm);
         var mode = State.RenderMode;
         if (mode is 0 or 2 or 4 or 6)

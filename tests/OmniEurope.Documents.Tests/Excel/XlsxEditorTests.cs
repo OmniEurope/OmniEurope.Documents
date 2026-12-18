@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Globalization;
 using System.Xml.Linq;
-using OmniEurope.Documents.Excel;
 using OmniEurope.Documents.Excel.Editing;
+using OmniEurope.Documents.Excel.Values;
+using OmniEurope.Documents.Excel;
 using static OmniEurope.Documents.Tests.Word.DocxFactory;
 
 namespace OmniEurope.Documents.Tests.Excel;

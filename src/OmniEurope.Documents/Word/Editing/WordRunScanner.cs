@@ -24,9 +24,6 @@ internal static class WordRunScanner
         "rPr", "t", "tab", "br", "cr", "noBreakHyphen", "softHyphen", "lastRenderedPageBreak",
     };
 
-    public static IEnumerable<XElement> Paragraphs(XElement root) =>
-        root.Descendants(W + "p").Where(p => !p.Ancestors(Mc + "Fallback").Any());
-
     public static List<ScannedRun> Runs(XElement paragraph)
     {
         var result = new List<ScannedRun>();

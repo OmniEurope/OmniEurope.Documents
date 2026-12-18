@@ -2,9 +2,9 @@
 using System.Globalization;
 using System.Xml.Linq;
 using static OmniEurope.Documents.Word.WordXml;
-using static OmniEurope.Documents.Word.Writing.WordPropertyWriter;
+using static OmniEurope.Documents.Word.WordPropertyWriter;
 
-namespace OmniEurope.Documents.Word.Writing;
+namespace OmniEurope.Documents.Word;
 
 /// <summary>Writes the styles, numbering, settings, notes, comments and core properties parts.</summary>
 internal static class WordPartsWriter

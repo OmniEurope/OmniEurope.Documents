@@ -2,7 +2,7 @@
 using System.Xml.Linq;
 using static OmniEurope.Documents.Word.WordXml;
 
-namespace OmniEurope.Documents.Word.Reading;
+namespace OmniEurope.Documents.Word;
 
 /// <summary>Reads <c>w:pPr</c>, <c>w:rPr</c> and their parts. Tracked property changes are ignored (only the current values are read).</summary>
 internal static class WordPropertyReader

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Text;
-using OmniEurope.Documents.Pdf;
 using OmniEurope.Documents.Pdf.Reading;
+using OmniEurope.Documents.Pdf.Text;
+using OmniEurope.Documents.Pdf;
 
 namespace OmniEurope.Documents.Tests.Pdf;
 

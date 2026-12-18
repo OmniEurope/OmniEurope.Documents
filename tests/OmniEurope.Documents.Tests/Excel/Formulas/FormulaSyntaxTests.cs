@@ -45,10 +45,10 @@ public sealed class FormulaSyntaxTests
     [Fact]
     public void Sheet_names_may_be_quoted_hold_quotes_and_look_like_cells()
     {
-        Assert.Equal(6.0, Evaluate("'L''an'!A1+AB1!A1+'AB1'!A2", sheet =>
+        Assert.Equal(6.0, Evaluate("'L''an'!A1+AB1!A1+'AB1'!A2", (workbook, _) =>
         {
-            sheet.Workbook.AddWorksheet("L'an").Cell("A1").Value = 1;
-            var lookalike = sheet.Workbook.AddWorksheet("AB1");
+            workbook.AddWorksheet("L'an").Cell("A1").Value = 1;
+            var lookalike = workbook.AddWorksheet("AB1");
             lookalike.Cell("A1").Value = 2;
             lookalike.Cell("A2").Value = 3;
         }));

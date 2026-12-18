@@ -3,7 +3,7 @@ using System.Globalization;
 using System.Xml.Linq;
 using static OmniEurope.Documents.Word.WordXml;
 
-namespace OmniEurope.Documents.Word.Reading;
+namespace OmniEurope.Documents.Word;
 
 /// <summary>Reads the styles, numbering, settings, theme and core properties parts.</summary>
 internal static class WordPartsReader

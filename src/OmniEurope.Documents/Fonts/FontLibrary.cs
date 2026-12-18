@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Collections.Concurrent;
 using System.Reflection;
-using OmniEurope.Documents.Conversion;
 
 namespace OmniEurope.Documents.Fonts;
 
@@ -174,7 +173,7 @@ public sealed class FontLibrary
     {
         var name = (family ?? string.Empty).Trim().Trim('"', '\'');
         return !_registered.ContainsKey(name) && name.Equals("Calibri Light", StringComparison.OrdinalIgnoreCase)
-            ? DocumentGap.Of(WordPdfGapCodes.PdfCalibriLightReplaced)
+            ? DocumentGap.Of(FontGapCodes.PdfCalibriLightReplaced)
             : null;
     }
 

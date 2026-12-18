@@ -15,14 +15,8 @@ public abstract class HtmlNode
     /// <summary>The parent node, null for a root or a detached node.</summary>
     public HtmlNode? Parent { get; private set; }
 
-    /// <summary>The parent when it is an element.</summary>
-    public HtmlElement? ParentElement => Parent as HtmlElement;
-
     /// <summary>The child nodes, in order.</summary>
     public IReadOnlyList<HtmlNode> ChildNodes => _children;
-
-    /// <summary>The child elements, in order.</summary>
-    public IEnumerable<HtmlElement> Children => _children.OfType<HtmlElement>();
 
     /// <summary>The first child node.</summary>
     public HtmlNode? FirstChild => _children.Count > 0 ? _children[0] : null;
@@ -66,9 +60,6 @@ public abstract class HtmlNode
             }
         }
     }
-
-    /// <summary>Every descendant element in document order.</summary>
-    public IEnumerable<HtmlElement> DescendantElements() => Descendants().OfType<HtmlElement>();
 
     /// <summary>Appends <paramref name="child"/> (detaching it from its current parent first).</summary>
     public T AppendChild<T>(T child)
@@ -121,42 +112,6 @@ public abstract class HtmlNode
         {
             parent.InsertAt(index++, node);
         }
-    }
-
-    /// <summary>The HTML of this node's children.</summary>
-    public string InnerHtml
-    {
-        get
-        {
-            var builder = new StringBuilder();
-            foreach (var child in _children)
-            {
-                HtmlSerializer.Write(child, builder);
-            }
-
-            return builder.ToString();
-        }
-    }
-
-    /// <summary>The HTML of this node and its descendants.</summary>
-    public string OuterHtml
-    {
-        get
-        {
-            var builder = new StringBuilder();
-            HtmlSerializer.Write(this, builder);
-            return builder.ToString();
-        }
-    }
-
-    /// <summary>The first descendant element matching a CSS selector, or null.</summary>
-    public HtmlElement? QuerySelector(string selector) => QuerySelectorAll(selector).FirstOrDefault();
-
-    /// <summary>The descendant elements matching a CSS selector, in document order.</summary>
-    public IReadOnlyList<HtmlElement> QuerySelectorAll(string selector)
-    {
-        var parsed = HtmlSelector.Parse(selector);
-        return DescendantElements().Where(parsed.Matches).ToList();
     }
 
     internal virtual void AppendText(StringBuilder builder)

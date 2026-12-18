@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Text;
 using OmniEurope.Documents.Charts;
 using OmniEurope.Documents.Conversion;
+using OmniEurope.Documents.Excel.Values;
 using OmniEurope.Documents.Excel;
 using OmniEurope.Documents.Tests.Word;
 using OmniEurope.Documents.Word;

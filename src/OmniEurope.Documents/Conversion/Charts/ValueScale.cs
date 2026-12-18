@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 using OmniEurope.Documents.Charts;
 
-namespace OmniEurope.Documents.Conversion.Charts;
+namespace OmniEurope.Documents.Conversion.WordLayout;
 
 /// <summary>
 /// The value axis of a bar or line chart: from zero (or the lowest negative value) to the highest value, both rounded

@@ -2,7 +2,7 @@
 using System.Xml.Linq;
 using static OmniEurope.Documents.Word.WordXml;
 
-namespace OmniEurope.Documents.Word.Writing;
+namespace OmniEurope.Documents.Word;
 
 /// <summary>
 /// Writes the theme part of a style sheet. A theme loaded from a document (<see cref="WordStyleSheet.Theme"/>) is written back

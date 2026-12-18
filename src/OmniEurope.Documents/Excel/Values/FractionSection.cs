@@ -2,7 +2,7 @@
 using System.Globalization;
 using System.Text;
 
-namespace OmniEurope.Documents.Excel;
+namespace OmniEurope.Documents.Excel.Values;
 
 /// <summary>
 /// Fraction sections (<c># ?/?</c>, <c># ??/??</c>, <c># ?/8</c>, <c>?/100</c>): an optional integer part, a

@@ -2,7 +2,7 @@
 using System.Text;
 using OmniEurope.Documents.Internal;
 
-namespace OmniEurope.Documents.Conversion.WordHtml;
+namespace OmniEurope.Documents.Conversion;
 
 /// <summary>
 /// The HTML being written. Text and attribute values always go through <see cref="Encode"/>; tag and

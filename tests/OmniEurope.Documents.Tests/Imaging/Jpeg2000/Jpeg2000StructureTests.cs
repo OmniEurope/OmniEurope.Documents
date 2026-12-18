@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
-using OmniEurope.Documents.Imaging;
 using OmniEurope.Documents.Imaging.Jpeg2000;
+using OmniEurope.Documents.Imaging;
+using OmniEurope.Documents.Pdf.Text;
 using OmniEurope.Documents.Pdf;
 using static OmniEurope.Documents.Tests.Imaging.Jpeg2000.Jpeg2000DecoderTests;
 

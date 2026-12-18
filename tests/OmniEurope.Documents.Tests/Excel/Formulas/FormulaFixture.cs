@@ -36,12 +36,17 @@ internal static class FormulaFixture
     }
 
     /// <summary>The value of <paramref name="formula"/> computed in Z100 of the fixture sheet.</summary>
-    public static object? Evaluate(string formula, Action<XlsxWorksheet>? setup = null, bool date1904 = false)
+    public static object? Evaluate(string formula, Action<XlsxWorksheet>? setup = null, bool date1904 = false) =>
+        Evaluate(formula, setup is null ? null : (_, sheet) => setup(sheet), date1904);
+
+    /// <summary>The value of <paramref name="formula"/> computed in Z100 of the fixture sheet, after a setup that may
+    /// add sheets to the workbook.</summary>
+    public static object? Evaluate(string formula, Action<XlsxWorkbook, XlsxWorksheet>? setup, bool date1904 = false)
     {
         var workbook = Workbook();
         workbook.Date1904 = date1904;
         var sheet = workbook.Worksheet("Données");
-        setup?.Invoke(sheet);
+        setup?.Invoke(workbook, sheet);
         sheet.Cell("Z100").Formula = formula;
         var result = workbook.Recalculate(new XlsxRecalculationOptions { Now = Now });
         Assert.Empty(result.Unsupported);

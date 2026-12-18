@@ -2,6 +2,7 @@
 using System.Reflection;
 using System.Text.RegularExpressions;
 using OmniEurope.Documents.Pdf.Rendering.Fonts;
+using OmniEurope.Documents.Pdf.Text;
 
 namespace OmniEurope.Documents.Tests.Pdf;
 
@@ -11,7 +12,9 @@ public sealed class Type1RegexTimeoutTests
     [Fact]
     public void Every_pattern_reading_a_font_program_has_a_match_timeout()
     {
-        var patterns = typeof(Type1Font).GetFields(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)
+        // The encoding pattern is shared with the text decoder, so it lives beside it; the others are the reader's own.
+        var patterns = new[] { typeof(Type1Font), typeof(Type1Encoding) }
+            .SelectMany(type => type.GetFields(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public))
             .Where(f => f.FieldType == typeof(Regex))
             .Select(f => (f.Name, Regex: (Regex)f.GetValue(null)!))
             .ToList();

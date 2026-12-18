@@ -3,7 +3,7 @@ using System.Globalization;
 using OmniEurope.Documents.Conversion.WordLayout;
 using OmniEurope.Documents.Word;
 
-namespace OmniEurope.Documents.Conversion.WordHtml;
+namespace OmniEurope.Documents.Conversion;
 
 /// <summary>
 /// Writes a table: grid column widths, alignment and indent, rows with their height, cells with their span

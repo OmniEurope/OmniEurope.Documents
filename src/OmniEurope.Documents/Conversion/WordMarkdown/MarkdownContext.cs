@@ -3,7 +3,7 @@ using System.Globalization;
 using OmniEurope.Documents.Internal;
 using OmniEurope.Documents.Word;
 
-namespace OmniEurope.Documents.Conversion.WordMarkdown;
+namespace OmniEurope.Documents.Conversion;
 
 /// <summary>Shared state of one Markdown conversion: the document, the notes referred to (in order of first
 /// reference), the pictures, the list counters and the gaps met.</summary>

@@ -2,7 +2,7 @@
 using System.Globalization;
 using OmniEurope.Documents.Word;
 
-namespace OmniEurope.Documents.Conversion.WordHtml;
+namespace OmniEurope.Documents.Conversion;
 
 /// <summary>
 /// Opens and closes the wrapper elements of content controls (<see cref="WordHtmlOptions.MarkContentControls"/>)

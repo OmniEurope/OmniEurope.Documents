@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: EUPL-1.2
-namespace OmniEurope.Documents.Conversion.WordHtml;
+namespace OmniEurope.Documents.Conversion;
 
 /// <summary>The codes of the gaps of Word to HTML; each is a key of
 /// <c>Resources/GapMessages.resx</c>.</summary>

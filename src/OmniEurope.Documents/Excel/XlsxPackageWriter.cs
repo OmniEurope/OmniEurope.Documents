@@ -2,6 +2,7 @@
 using System.Globalization;
 using System.Xml;
 using OmniEurope.Documents.Csv;
+using OmniEurope.Documents.Excel.Values;
 using OmniEurope.Documents.Internal;
 
 namespace OmniEurope.Documents.Excel;
@@ -13,15 +14,15 @@ internal sealed class XlsxPackageWriter
     private const string Relationships = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     private const string PackageRelationships = "http://schemas.openxmlformats.org/package/2006/relationships";
 
-    private readonly XlsxWorkbook _workbook;
+    private readonly IXlsxBook _workbook;
     private readonly XlsxStyleTable _styles = new();
     private readonly Dictionary<string, int> _sharedIndex = new(StringComparer.Ordinal);
     private readonly List<string> _shared = [];
     private int _sharedCount;
 
-    private XlsxPackageWriter(XlsxWorkbook workbook) => _workbook = workbook;
+    private XlsxPackageWriter(IXlsxBook workbook) => _workbook = workbook;
 
-    public static void Write(XlsxWorkbook workbook, Stream stream)
+    public static void Write(IXlsxBook workbook, Stream stream)
     {
         var writer = new XlsxPackageWriter(workbook);
         using var package = new OpenXmlPackageWriter(stream);
@@ -135,7 +136,7 @@ internal sealed class XlsxPackageWriter
     {
         xml.WriteStartElement("workbook", Main);
         xml.WriteAttributeString("xmlns", "r", null, Relationships);
-        if (_workbook.Date1904)
+        if (_workbook.Context.Date1904)
         {
             xml.WriteStartElement("workbookPr");
             xml.WriteAttributeString("date1904", "1");
