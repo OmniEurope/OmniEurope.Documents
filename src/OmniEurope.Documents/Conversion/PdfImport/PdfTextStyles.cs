@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 using OmniEurope.Documents.Pdf.Layout;
 
-namespace OmniEurope.Documents.Conversion.PdfImport;
+namespace OmniEurope.Documents.Conversion;
 
 /// <summary>
 /// The body size of a document (the size most of its letters are printed in) and its heading levels: a short

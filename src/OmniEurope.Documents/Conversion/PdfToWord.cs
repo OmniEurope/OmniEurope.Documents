@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: EUPL-1.2
-using OmniEurope.Documents.Conversion.PdfImport;
 using OmniEurope.Documents.Pdf;
 using OmniEurope.Documents.Word;
 

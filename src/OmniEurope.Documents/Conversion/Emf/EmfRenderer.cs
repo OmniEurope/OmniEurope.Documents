@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Buffers.Binary;
 using System.Text;
-using OmniEurope.Documents.Conversion.WordLayout;
 using OmniEurope.Documents.Imaging;
 using OmniEurope.Documents.Internal;
 using OmniEurope.Documents.Pdf;
 using OmniEurope.Documents.Pdf.Writing;
 
-namespace OmniEurope.Documents.Conversion.Emf;
+namespace OmniEurope.Documents.Conversion.WordLayout;
 
 /// <summary>
 /// Draws an Enhanced Metafile into a rectangle of a PDF page as vector graphics: lines, polygons,

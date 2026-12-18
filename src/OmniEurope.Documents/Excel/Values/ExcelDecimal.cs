@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Globalization;
 
-namespace OmniEurope.Documents.Excel;
+namespace OmniEurope.Documents.Excel.Values;
 
 /// <summary>
 /// Converts a double to decimal at the 15 significant digits Excel works with, so that 2.675 is the decimal 2.675

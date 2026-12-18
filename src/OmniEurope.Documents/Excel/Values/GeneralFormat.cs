@@ -2,7 +2,7 @@
 using System.Globalization;
 using System.Text;
 
-namespace OmniEurope.Documents.Excel;
+namespace OmniEurope.Documents.Excel.Values;
 
 /// <summary>
 /// The General rendering of a number, the text a spreadsheet's CSV export writes: the value rounded to 15

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: EUPL-1.2
-namespace OmniEurope.Documents.Excel;
+namespace OmniEurope.Documents.Excel.Values;
 
 /// <summary>A serial number broken into the parts the spreadsheet shows for it.</summary>
 internal readonly record struct ExcelDateParts(int Year, int Month, int Day, DayOfWeek DayOfWeek, int Hour, int Minute, int Second, int Millisecond);

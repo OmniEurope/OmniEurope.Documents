@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
-using OmniEurope.Documents.Pdf.Text;
 
-namespace OmniEurope.Documents.Pdf.Layout;
+namespace OmniEurope.Documents.Pdf.Text;
 
 /// <summary>
 /// A direction of text on a page, in degrees counter-clockwise from the page's x axis (rounded to 5 degrees, from 0
@@ -15,7 +14,7 @@ internal readonly record struct TextDirection(double Angle)
 
     /// <summary>The letters grouped by direction, each group projected into its own frame, groups in the order
     /// their first letter is drawn.</summary>
-    public static IEnumerable<(TextDirection Direction, List<PlacedLetter> Letters)> Group(IEnumerable<PdfLetter> letters) =>
+    public static IEnumerable<(TextDirection Direction, List<PlacedLetter> Placed)> Group(IEnumerable<PdfLetter> letters) =>
         letters.GroupBy(l => Of(l.Rotation)).Select(g => (g.Key, g.Select(g.Key.Place).ToList()));
 
     /// <summary>The direction of a rotation: rounded to 5 degrees and brought between 0 and 360.</summary>

@@ -5,7 +5,7 @@ using System.Xml.Linq;
 using OmniEurope.Documents.Internal;
 using static OmniEurope.Documents.Word.WordXml;
 
-namespace OmniEurope.Documents.Word.Writing;
+namespace OmniEurope.Documents.Word;
 
 /// <summary>Relationships of one part being written; equal targets share one id.</summary>
 internal sealed class PartRelationships(string partName)

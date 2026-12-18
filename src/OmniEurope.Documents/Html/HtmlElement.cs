@@ -73,24 +73,6 @@ public sealed class HtmlElement : HtmlNode
     public bool RemoveAttribute(string name) =>
         _attributes.RemoveAll(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) > 0;
 
-    /// <summary>True when this element matches the CSS selector.</summary>
-    public bool Matches(string selector) => HtmlSelector.Parse(selector).Matches(this);
-
-    /// <summary>The closest ancestor-or-self matching the CSS selector.</summary>
-    public HtmlElement? Closest(string selector)
-    {
-        var parsed = HtmlSelector.Parse(selector);
-        for (var element = this; element is not null; element = element.ParentElement)
-        {
-            if (parsed.Matches(element))
-            {
-                return element;
-            }
-        }
-
-        return null;
-    }
-
     internal void AddParsedAttribute(string name, string value)
     {
         if (!HasAttribute(name))

@@ -294,7 +294,7 @@ public static class WordFieldUpdater
         private static Dictionary<XElement, int> Index(XElement scope)
         {
             var indexes = new Dictionary<XElement, int>(ReferenceEqualityComparer.Instance);
-            foreach (var paragraph in WordRunScanner.Paragraphs(scope))
+            foreach (var paragraph in WordXml.Paragraphs(scope))
             {
                 indexes[paragraph] = indexes.Count;
             }

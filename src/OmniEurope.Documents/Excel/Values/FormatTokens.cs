@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Text;
 
-namespace OmniEurope.Documents.Excel;
+namespace OmniEurope.Documents.Excel.Values;
 
 /// <summary>Kinds of token in an Excel number format section.</summary>
 internal enum FormatTokenKind

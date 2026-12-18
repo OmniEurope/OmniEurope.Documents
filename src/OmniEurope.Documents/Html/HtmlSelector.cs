@@ -10,9 +10,9 @@ namespace OmniEurope.Documents.Html;
 /// </summary>
 public sealed class HtmlSelector
 {
-    private readonly List<List<(char Combinator, Compound Part)>> _alternatives;
+    private readonly List<List<(char Combinator, SelectorCompound Part)>> _alternatives;
 
-    private HtmlSelector(List<List<(char Combinator, Compound Part)>> alternatives) => _alternatives = alternatives;
+    private HtmlSelector(List<List<(char Combinator, SelectorCompound Part)>> alternatives) => _alternatives = alternatives;
 
     /// <summary>Parses <paramref name="selector"/>.</summary>
     /// <exception cref="FormatException">The selector is malformed or uses an unsupported feature.</exception>
@@ -20,7 +20,7 @@ public sealed class HtmlSelector
     {
         ArgumentNullException.ThrowIfNull(selector);
         var reader = new SelectorReader(selector);
-        var alternatives = new List<List<(char, Compound)>>();
+        var alternatives = new List<List<(char, SelectorCompound)>>();
         do
         {
             alternatives.Add(reader.ReadComplex());
@@ -38,7 +38,7 @@ public sealed class HtmlSelector
         return _alternatives.Exists(chain => MatchesChain(element, chain, chain.Count - 1));
     }
 
-    private static bool MatchesChain(HtmlElement element, List<(char Combinator, Compound Part)> chain, int index)
+    private static bool MatchesChain(HtmlElement element, List<(char Combinator, SelectorCompound Part)> chain, int index)
     {
         if (!chain[index].Part.Matches(element))
         {
@@ -53,9 +53,9 @@ public sealed class HtmlSelector
         switch (chain[index].Combinator)
         {
             case '>':
-                return element.ParentElement is { } parent && MatchesChain(parent, chain, index - 1);
+                return HtmlTree.ParentElement(element) is { } parent && MatchesChain(parent, chain, index - 1);
             case '+':
-                return PreviousElement(element) is { } previous && MatchesChain(previous, chain, index - 1);
+                return HtmlTree.PreviousElement(element) is { } previous && MatchesChain(previous, chain, index - 1);
             case '~':
                 return PreviousSiblings(element).Any(sibling => MatchesChain(sibling, chain, index - 1));
             default:
@@ -65,7 +65,7 @@ public sealed class HtmlSelector
 
     private static IEnumerable<HtmlElement> PreviousSiblings(HtmlElement element)
     {
-        for (var sibling = PreviousElement(element); sibling is not null; sibling = PreviousElement(sibling))
+        for (var sibling = HtmlTree.PreviousElement(element); sibling is not null; sibling = HtmlTree.PreviousElement(sibling))
         {
             yield return sibling;
         }
@@ -73,45 +73,19 @@ public sealed class HtmlSelector
 
     private static IEnumerable<HtmlElement> Ancestors(HtmlElement element)
     {
-        for (var ancestor = element.ParentElement; ancestor is not null; ancestor = ancestor.ParentElement)
+        for (var ancestor = HtmlTree.ParentElement(element); ancestor is not null; ancestor = HtmlTree.ParentElement(ancestor))
         {
             yield return ancestor;
         }
     }
+}
 
-    internal static HtmlElement? PreviousElement(HtmlElement element)
-    {
-        for (var node = element.PreviousSibling; node is not null; node = node.PreviousSibling)
-        {
-            if (node is HtmlElement sibling)
-            {
-                return sibling;
-            }
-        }
+/// <summary>A compound selector: simple selectors that must all match the same element.</summary>
+internal sealed class SelectorCompound
+{
+    public List<Func<HtmlElement, bool>> Tests { get; } = [];
 
-        return null;
-    }
-
-    internal static HtmlElement? NextElement(HtmlElement element)
-    {
-        for (var node = element.NextSibling; node is not null; node = node.NextSibling)
-        {
-            if (node is HtmlElement sibling)
-            {
-                return sibling;
-            }
-        }
-
-        return null;
-    }
-
-    /// <summary>A compound selector: simple selectors that must all match the same element.</summary>
-    internal sealed class Compound
-    {
-        public List<Func<HtmlElement, bool>> Tests { get; } = [];
-
-        public bool Matches(HtmlElement element) => Tests.TrueForAll(test => test(element));
-    }
+    public bool Matches(HtmlElement element) => Tests.TrueForAll(test => test(element));
 }
 
 /// <summary>Reads the selector grammar.</summary>
@@ -147,10 +121,10 @@ internal sealed class SelectorReader(string text)
         }
     }
 
-    public List<(char Combinator, HtmlSelector.Compound Part)> ReadComplex()
+    public List<(char Combinator, SelectorCompound Part)> ReadComplex()
     {
         SkipSpaces();
-        var chain = new List<(char, HtmlSelector.Compound)> { (' ', ReadCompound()) };
+        var chain = new List<(char, SelectorCompound)> { (' ', ReadCompound()) };
         while (true)
         {
             var hadSpace = SkipSpaces();
@@ -165,9 +139,9 @@ internal sealed class SelectorReader(string text)
         }
     }
 
-    private HtmlSelector.Compound ReadCompound()
+    private SelectorCompound ReadCompound()
     {
-        var compound = new HtmlSelector.Compound();
+        var compound = new SelectorCompound();
         var universal = Peek() == '*';
         if (universal)
         {
@@ -274,11 +248,11 @@ internal sealed class SelectorReader(string text)
         switch (name)
         {
             case "first-child":
-                return e => HtmlSelector.PreviousElement(e) is null;
+                return e => HtmlTree.PreviousElement(e) is null;
             case "last-child":
-                return e => HtmlSelector.NextElement(e) is null;
+                return e => HtmlTree.NextElement(e) is null;
             case "only-child":
-                return e => HtmlSelector.PreviousElement(e) is null && HtmlSelector.NextElement(e) is null;
+                return e => HtmlTree.PreviousElement(e) is null && HtmlTree.NextElement(e) is null;
             case "empty":
                 return e => !e.ChildNodes.Any(n => n is HtmlElement || (n is HtmlText t && t.Data.Length > 0));
             case "nth-child":
@@ -315,7 +289,7 @@ internal sealed class SelectorReader(string text)
         return e =>
         {
             var position = 1;
-            for (var s = HtmlSelector.PreviousElement(e); s is not null; s = HtmlSelector.PreviousElement(s))
+            for (var s = HtmlTree.PreviousElement(e); s is not null; s = HtmlTree.PreviousElement(s))
             {
                 position++;
             }

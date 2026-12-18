@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Globalization;
 using OmniEurope.Documents.Internal.Crypto;
+using OmniEurope.Documents.Pdf.Objects;
 
-namespace OmniEurope.Documents.Pdf.Objects;
+namespace OmniEurope.Documents.Pdf.Writing;
 
 /// <summary>
 /// The indirect objects of a PDF being written, numbered from 1, and the writer of the complete file:
@@ -39,7 +40,7 @@ internal sealed class PdfObjectTable(int firstNumber = 1)
 
     /// <summary>Writes the file; with an encryptor every object but the encryption dictionary is encrypted and the
     /// file is marked PDF 2.0 (the version of the AES-256 handler).</summary>
-    public void Write(Stream output, PdfReference root, PdfReference? info, string version = "1.7", Writing.PdfEncryptor? encryptor = null)
+    public void Write(Stream output, PdfReference root, PdfReference? info, string version = "1.7", PdfEncryptor? encryptor = null)
     {
         var encrypt = encryptor is null ? null : Add(encryptor.Dictionary);
         version = encryptor is null ? version : "2.0";

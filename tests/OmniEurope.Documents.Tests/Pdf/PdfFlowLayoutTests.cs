@@ -4,6 +4,7 @@ using OmniEurope.Documents.Pdf;
 using OmniEurope.Documents.Pdf.Rendering;
 using OmniEurope.Documents.Pdf.Text;
 using OmniEurope.Documents.Pdf.Writing;
+using static OmniEurope.Documents.Tests.Pdf.RenderedPixels;
 
 namespace OmniEurope.Documents.Tests.Pdf;
 
@@ -316,7 +317,7 @@ public sealed class PdfFlowLayoutTests
     private static double PageHeightOf(PdfDocumentBuilder document) => document.Pages.First().Height;
 
     private static RasterImage Render(PdfDocumentBuilder document) =>
-        PdfRenderer.Render(PdfDocument.Open(document.ToArray()).GetPage(1), new PdfRenderOptions { Dpi = 72 }).Image;
+        RenderFirstPage(document.ToArray());
 
     private static bool HasDark(RasterImage image, double x0, double x1, double y0, double y1)
     {
@@ -332,11 +333,5 @@ public sealed class PdfFlowLayoutTests
         }
 
         return false;
-    }
-
-    private static (int R, int G, int B) Pixel(RasterImage image, int x, int y)
-    {
-        var (r, g, b, _) = image.GetRgba(x, y);
-        return (r, g, b);
     }
 }

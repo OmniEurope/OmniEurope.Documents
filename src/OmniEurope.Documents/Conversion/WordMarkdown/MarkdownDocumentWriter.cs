@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Globalization;
 using System.Text;
+using OmniEurope.Documents.Conversion.WordLayout;
 using OmniEurope.Documents.Markdown;
 using OmniEurope.Documents.Word;
 
-namespace OmniEurope.Documents.Conversion.WordMarkdown;
+namespace OmniEurope.Documents.Conversion;
 
 /// <summary>
 /// Writes the blocks of the document body, then the footnote definitions and the picture references. Blocks

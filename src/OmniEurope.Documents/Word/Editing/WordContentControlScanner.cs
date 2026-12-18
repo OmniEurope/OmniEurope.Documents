@@ -11,13 +11,6 @@ internal sealed record ScannedControl(XElement Sdt, WordContentControl Info);
 /// <summary>Finds the content controls of the text parts and reads their properties and current text.</summary>
 internal static class WordContentControlScanner
 {
-    public static readonly XNamespace W14 = "http://schemas.microsoft.com/office/word/2010/wordml";
-
-    private static readonly HashSet<string> OtherTypes = new(StringComparer.Ordinal)
-    {
-        "docPartObj", "docPartList", "citation", "bibliography", "equation", "group", "repeatingSection", "repeatingSectionItem",
-    };
-
     private static readonly HashSet<XName> Containers =
         [W + "p", W + "tc", W + "tr", W + "tbl", W + "txbxContent", W + "body", W + "hdr", W + "ftr", W + "footnote", W + "endnote", W + "comment"];
 
@@ -35,7 +28,7 @@ internal static class WordContentControlScanner
     public static WordContentControl Read(XElement sdt, string partName)
     {
         var properties = sdt.Element(W + "sdtPr");
-        var kind = KindOf(properties);
+        var kind = WordContentControlMark.KindOf(properties);
         return new WordContentControl
         {
             Tag = Val(properties, "tag"),
@@ -52,46 +45,7 @@ internal static class WordContentControlScanner
         };
     }
 
-    /// <summary>The boundary of a control as the model carries it.</summary>
-    public static WordContentControlMark Mark(XElement sdt)
-    {
-        var properties = sdt.Element(W + "sdtPr");
-        return new WordContentControlMark
-        {
-            Tag = Val(properties, "tag"),
-            Alias = Val(properties, "alias"),
-            Id = Int(Val(properties, "id")),
-            Kind = KindOf(properties),
-            ShowingPlaceholder = properties?.Element(W + "showingPlcHdr") is not null,
-        };
-    }
-
     public static bool IsChecked(XElement checkbox) => checkbox.Element(W14 + "checked")?.Attribute(W14 + "val")?.Value is "1" or "true" or "on";
-
-    internal static WordContentControlKind KindOf(XElement? properties)
-    {
-        foreach (var child in properties?.Elements() ?? [])
-        {
-            var kind = child.Name switch
-            {
-                var n when n == W + "text" => WordContentControlKind.Text,
-                var n when n == W + "richText" => WordContentControlKind.RichText,
-                var n when n == W + "date" => WordContentControlKind.Date,
-                var n when n == W + "comboBox" => WordContentControlKind.ComboBox,
-                var n when n == W + "dropDownList" => WordContentControlKind.DropDownList,
-                var n when n == W14 + "checkbox" => WordContentControlKind.Checkbox,
-                var n when n == W + "picture" => WordContentControlKind.Picture,
-                var n when OtherTypes.Contains(n.LocalName) => WordContentControlKind.Other,
-                _ => (WordContentControlKind?)null,
-            };
-            if (kind is not null)
-            {
-                return kind.Value;
-            }
-        }
-
-        return WordContentControlKind.RichText;
-    }
 
     private static WordContentControlLevel LevelOf(XElement sdt)
     {

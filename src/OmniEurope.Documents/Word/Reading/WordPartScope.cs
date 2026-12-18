@@ -2,7 +2,7 @@
 using System.Xml.Linq;
 using OmniEurope.Documents.Internal;
 
-namespace OmniEurope.Documents.Word.Reading;
+namespace OmniEurope.Documents.Word;
 
 /// <summary>
 /// What the drawing and ink readers need from the content part they read: the read context, the part's name, its

@@ -6,18 +6,18 @@ using OmniEurope.Documents.Internal;
 
 namespace OmniEurope.Documents.Excel;
 
-/// <summary>Reads a .xlsx package into an <see cref="XlsxWorkbook"/>.</summary>
+/// <summary>Reads a .xlsx package into an empty workbook.</summary>
 internal static class XlsxPackageReader
 {
     private const string OfficeDocument = "/officeDocument";
 
-    public static XlsxWorkbook Read(Stream stream, PackageLimits? limits)
+    public static void Read(Stream stream, PackageLimits? limits, IXlsxBook workbook)
     {
         ArgumentNullException.ThrowIfNull(stream);
         using var zip = SafeZip.Open(stream, limits, leaveOpen: true);
         try
         {
-            return ReadPackage(zip);
+            ReadPackage(zip, workbook);
         }
         catch (XmlException exception)
         {
@@ -31,7 +31,7 @@ internal static class XlsxPackageReader
         }
     }
 
-    private static XlsxWorkbook ReadPackage(SafeZip zip)
+    private static void ReadPackage(SafeZip zip, IXlsxBook workbook)
     {
         var root = OpcRelationships.Read(zip, string.Empty);
         var workbookPath = root.Find(r => r.Type.EndsWith(OfficeDocument, StringComparison.Ordinal))?.Target ?? "xl/workbook.xml";
@@ -40,7 +40,6 @@ internal static class XlsxPackageReader
             throw new DocumentFormatException("The package has no workbook part.");
         }
 
-        var workbook = new XlsxWorkbook();
         ReadCoreProperties(zip, root, workbook);
         var relationships = OpcRelationships.Read(zip, workbookPath);
         var shared = ReadSharedStrings(zip, relationships.Find(r => r.Type.EndsWith("/sharedStrings", StringComparison.Ordinal))?.Target);
@@ -66,12 +65,10 @@ internal static class XlsxPackageReader
         {
             throw new DocumentFormatException("The workbook has no worksheet.");
         }
-
-        return workbook;
     }
 
     // The colours of the workbook theme; the Office ones when there is none or it cannot be read (reported as a gap).
-    private static Charts.ChartPalette ReadPalette(SafeZip zip, List<OpcRelationship> relationships, XlsxWorkbook workbook)
+    private static Charts.ChartPalette ReadPalette(SafeZip zip, List<OpcRelationship> relationships, IXlsxBook workbook)
     {
         var theme = relationships.Find(r => r.Type.EndsWith("/theme", StringComparison.Ordinal) && !r.External)?.Target;
         try
@@ -80,12 +77,12 @@ internal static class XlsxPackageReader
         }
         catch (Exception exception) when (Charts.ChartReader.IsUnreadable(exception))
         {
-            workbook.AddGap(DocumentGap.Of(Word.Reading.ReadGapCodes.ReadThemeUnreadable));
+            workbook.Context.Gaps.Add(DocumentGap.Of(Charts.ChartGapCodes.ReadThemeUnreadable));
             return Charts.ChartPalette.Default;
         }
     }
 
-    private static List<(string Name, string RelationshipId)> ReadWorkbook(SafeZip zip, string path, XlsxWorkbook workbook)
+    private static List<(string Name, string RelationshipId)> ReadWorkbook(SafeZip zip, string path, IXlsxBook workbook)
     {
         var sheets = new List<(string, string)>();
         using var xml = zip.ReadXml(path)!;
@@ -103,7 +100,7 @@ internal static class XlsxPackageReader
 
             if (xml.LocalName == "workbookPr")
             {
-                workbook.Date1904 = IsTrue(xml.GetAttribute("date1904"));
+                workbook.Context.Date1904 = XlsxXml.IsTrue(xml.GetAttribute("date1904"));
             }
             else if (xml.LocalName == "sheet")
             {
@@ -115,7 +112,7 @@ internal static class XlsxPackageReader
         return sheets;
     }
 
-    private static void ReadCoreProperties(SafeZip zip, List<OpcRelationship> root, XlsxWorkbook workbook)
+    private static void ReadCoreProperties(SafeZip zip, List<OpcRelationship> root, IXlsxBook workbook)
     {
         var path = root.Find(r => r.Type.EndsWith("/core-properties", StringComparison.Ordinal))?.Target;
         using var xml = path is null ? null : zip.ReadXml(path);
@@ -161,46 +158,10 @@ internal static class XlsxPackageReader
         {
             if (xml.NodeType == XmlNodeType.Element && xml.LocalName == "si")
             {
-                strings.Add(ReadRichText(xml));
+                strings.Add(XlsxXml.ReadRichText(xml));
             }
         }
 
         return strings;
     }
-
-    /// <summary>Reads the text of an <c>si</c> or <c>is</c> element: its <c>t</c> and the <c>t</c> of its runs,
-    /// skipping phonetic runs.</summary>
-    internal static string ReadRichText(XmlReader xml)
-    {
-        if (xml.IsEmptyElement)
-        {
-            return string.Empty;
-        }
-
-        var text = new StringBuilder();
-        var depth = xml.Depth;
-        xml.Read();
-        while (!xml.EOF && xml.Depth > depth)
-        {
-            if (xml.NodeType == XmlNodeType.Element && xml.LocalName == "rPh")
-            {
-                xml.Skip();
-            }
-            else if (xml.NodeType == XmlNodeType.Element && xml.LocalName == "t")
-            {
-                text.Append(xml.ReadElementContentAsString());
-            }
-            else
-            {
-                xml.Read();
-            }
-        }
-
-        return OpenXmlPackageWriter.UnescapeOfficeText(text.ToString());
-    }
-
-    internal static bool IsTrue(string? value) => value is "1" or "true" or "on";
-
-    internal static double ParseDouble(string? value) =>
-        double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) ? number : 0;
 }

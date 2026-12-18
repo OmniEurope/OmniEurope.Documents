@@ -336,7 +336,7 @@ internal sealed class PdfFontDecoder
         var result = new Dictionary<int, string>();
         try
         {
-            foreach (System.Text.RegularExpressions.Match match in Rendering.Fonts.Type1Font.EncodingPattern.Matches(clear))
+            foreach (System.Text.RegularExpressions.Match match in Type1Encoding.Pattern.Matches(clear))
             {
                 var code = int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
                 if (code < 256 && GlyphNames.ToUnicode(match.Groups[2].Value) is { } text)

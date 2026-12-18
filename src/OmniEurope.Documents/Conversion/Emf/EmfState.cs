@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 using OmniEurope.Documents.Pdf;
 
-namespace OmniEurope.Documents.Conversion.Emf;
+namespace OmniEurope.Documents.Conversion.WordLayout;
 
 /// <summary>A 2D affine transform (EMF <c>XFORM</c>): x' = x·M11 + y·M21 + Dx, y' = x·M12 + y·M22 + Dy.</summary>
 internal readonly record struct EmfTransform(double M11, double M12, double M21, double M22, double Dx, double Dy)

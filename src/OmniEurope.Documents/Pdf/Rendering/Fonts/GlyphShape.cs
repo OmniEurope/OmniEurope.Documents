@@ -2,7 +2,7 @@
 using OmniEurope.Documents.Fonts;
 using OmniEurope.Documents.Pdf.Text;
 
-namespace OmniEurope.Documents.Pdf.Rendering;
+namespace OmniEurope.Documents.Pdf.Rendering.Fonts;
 
 /// <summary>A drawing command of a glyph outline.</summary>
 internal readonly record struct GlyphCommand(char Op, double X1 = 0, double Y1 = 0, double X2 = 0, double Y2 = 0, double X3 = 0, double Y3 = 0);
@@ -11,28 +11,6 @@ internal readonly record struct GlyphCommand(char Op, double X1 = 0, double Y1 =
 internal sealed class GlyphShape(List<GlyphCommand> commands)
 {
     public List<GlyphCommand> Commands { get; } = commands;
-
-    public void AppendTo(PathBuilder path)
-    {
-        foreach (var c in Commands)
-        {
-            switch (c.Op)
-            {
-                case 'M':
-                    path.MoveTo(c.X1, c.Y1);
-                    break;
-                case 'L':
-                    path.LineTo(c.X1, c.Y1);
-                    break;
-                case 'C':
-                    path.CurveTo(c.X1, c.Y1, c.X2, c.Y2, c.X3, c.Y3);
-                    break;
-                case 'Z':
-                    path.Close();
-                    break;
-            }
-        }
-    }
 
     /// <summary>A TrueType outline (quadratic contours in font units) scaled by <paramref name="scale"/>.</summary>
     public static GlyphShape FromQuadratic(GlyphOutline outline, double scale)

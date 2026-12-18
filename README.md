@@ -4,7 +4,7 @@
 A .NET library to **create, edit, convert and read documents**: Word, Excel, PDF, Markdown and CSV. One
 NuGet package, no user interface, no dependency, licensed under EUPL-1.2.
 
-> **Status: 1.3.1.** The work done and planned is tracked in [docs/plans](docs/plans/README.md).
+> **Status: 1.4.0 (unreleased).** The work done and planned is tracked in [docs/plans](docs/plans/README.md).
 
 ## What the package does
 
@@ -125,12 +125,15 @@ Companion tools: HTML parsing and sanitising, text diff (lines and words).
 One package, one namespace per format, conversions on their own:
 
 - `OmniEurope.Documents.Pdf`
+- `OmniEurope.Documents.Pdf.Text` (`page.Letters`, `page.Images`, `page.Text`: the text and images of a page)
 - `OmniEurope.Documents.Pdf.Forms` (`PdfForm`: read, fill and flatten interactive forms)
 - `OmniEurope.Documents.Pdf.Signing` (`PdfSigner`: PAdES baseline B-B signing and verification)
 - `OmniEurope.Documents.Word`
 - `OmniEurope.Documents.Word.Editing` (`WordEditor`: in-place edits, tracked changes accepted or rejected)
 - `OmniEurope.Documents.Word.Validation` (`WordSchemaValidator`: validation against the ECMA-376 schemas)
 - `OmniEurope.Documents.Excel` (`XlsxWorkbook.Recalculate`: formula recalculation)
+- `OmniEurope.Documents.Excel.Values` (`CellReference`, `ExcelDate`, `NumberFormatter`: A1 references, serial dates
+  and number formats)
 - `OmniEurope.Documents.Excel.Editing` (`XlsxEditor`: in-place cell edits)
 - `OmniEurope.Documents.Markdown`
 - `OmniEurope.Documents.Csv`

@@ -3,7 +3,7 @@ using OmniEurope.Documents.Conversion.WordLayout;
 using OmniEurope.Documents.Markdown;
 using OmniEurope.Documents.Word;
 
-namespace OmniEurope.Documents.Conversion.WordHtml;
+namespace OmniEurope.Documents.Conversion;
 
 /// <summary>
 /// Writes the inline content of one paragraph: the list label, then runs grouped while their resolved

@@ -2,7 +2,7 @@
 using System.Globalization;
 using System.Text;
 
-namespace OmniEurope.Documents.Excel;
+namespace OmniEurope.Documents.Excel.Values;
 
 /// <summary>
 /// Renders values the way Excel displays them under a number format: sections (positive; negative; zero;

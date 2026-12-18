@@ -3,9 +3,10 @@ using System.Globalization;
 using OmniEurope.Documents.Conversion;
 using OmniEurope.Documents.Csv;
 using OmniEurope.Documents.Excel;
-using OmniEurope.Documents.Pdf;
 using OmniEurope.Documents.Pdf.Editing;
+using OmniEurope.Documents.Pdf.Text;
 using OmniEurope.Documents.Pdf.Writing;
+using OmniEurope.Documents.Pdf;
 using OmniEurope.Documents.Tests;
 using OmniEurope.Documents.Word;
 

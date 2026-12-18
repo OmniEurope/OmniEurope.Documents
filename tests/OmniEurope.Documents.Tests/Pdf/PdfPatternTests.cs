@@ -2,6 +2,7 @@
 using OmniEurope.Documents.Imaging;
 using OmniEurope.Documents.Pdf;
 using OmniEurope.Documents.Pdf.Rendering;
+using static OmniEurope.Documents.Tests.Pdf.RenderedPixels;
 
 namespace OmniEurope.Documents.Tests.Pdf;
 
@@ -181,22 +182,5 @@ public sealed class PdfPatternTests
     {
         var dictionary = "/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 20 20] /XStep 20 /YStep 20 /Resources << >> " + extra;
         return RawPdf.Stream(dictionary, RawPdf.Ascii(content));
-    }
-
-    private static RasterImage Render(string content, string resources = "", string pageExtra = "", params object[] objects) =>
-        PdfRenderer.Render(PdfDocument.Open(RawPdf.Page(content, resources, pageExtra, objects)).GetPage(1), new PdfRenderOptions { Dpi = 72 }).Image;
-
-    private static (int R, int G, int B) Pixel(RasterImage image, int x, int y)
-    {
-        var (r, g, b, _) = image.GetRgba(x, y);
-        return (r, g, b);
-    }
-
-    private sealed class NearColour(int tolerance) : IEqualityComparer<(int R, int G, int B)>
-    {
-        public bool Equals((int R, int G, int B) x, (int R, int G, int B) y) =>
-            Math.Abs(x.R - y.R) <= tolerance && Math.Abs(x.G - y.G) <= tolerance && Math.Abs(x.B - y.B) <= tolerance;
-
-        public int GetHashCode((int R, int G, int B) obj) => 0;
     }
 }

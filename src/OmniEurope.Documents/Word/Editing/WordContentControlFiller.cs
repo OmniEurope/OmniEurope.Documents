@@ -147,24 +147,24 @@ internal sealed class WordContentControlFiller(IReadOnlyList<ScannedControl> con
 
     private DocumentGap? WriteChecked(ScannedControl control, bool value)
     {
-        var checkbox = control.Sdt.Element(W + "sdtPr")!.Element(WordContentControlScanner.W14 + "checkbox")!;
-        var state = checkbox.Element(WordContentControlScanner.W14 + (value ? "checkedState" : "uncheckedState"));
+        var checkbox = control.Sdt.Element(W + "sdtPr")!.Element(WordXml.W14 + "checkbox")!;
+        var state = checkbox.Element(WordXml.W14 + (value ? "checkedState" : "uncheckedState"));
         var fallback = value ? DefaultChecked : DefaultUnchecked;
-        var glyph = Glyph(state?.Attribute(WordContentControlScanner.W14 + "val")?.Value ?? fallback, fallback);
-        var reason = WordContentControlText.Replace(control, glyph, isPlaceholderStyle, state?.Attribute(WordContentControlScanner.W14 + "font")?.Value);
+        var glyph = Glyph(state?.Attribute(WordXml.W14 + "val")?.Value ?? fallback, fallback);
+        var reason = WordContentControlText.Replace(control, glyph, isPlaceholderStyle, state?.Attribute(WordXml.W14 + "font")?.Value);
         if (reason is not null)
         {
             return reason;
         }
 
-        var element = checkbox.Element(WordContentControlScanner.W14 + "checked");
+        var element = checkbox.Element(WordXml.W14 + "checked");
         if (element is null)
         {
-            element = new XElement(WordContentControlScanner.W14 + "checked");
+            element = new XElement(WordXml.W14 + "checked");
             checkbox.AddFirst(element);
         }
 
-        element.SetAttributeValue(WordContentControlScanner.W14 + "val", value ? "1" : "0");
+        element.SetAttributeValue(WordXml.W14 + "val", value ? "1" : "0");
         return null;
     }
 

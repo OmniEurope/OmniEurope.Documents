@@ -17,6 +17,7 @@ internal static class WordXml
     public static readonly XNamespace V = "urn:schemas-microsoft-com:vml";
     public static readonly XNamespace W10 = "urn:schemas-microsoft-com:office:word";
     public static readonly XNamespace M = "http://schemas.openxmlformats.org/officeDocument/2006/math";
+    public static readonly XNamespace W14 = "http://schemas.microsoft.com/office/word/2010/wordml";
     public static readonly XNamespace Rel = "http://schemas.openxmlformats.org/package/2006/relationships";
     public static readonly XNamespace Ct = "http://schemas.openxmlformats.org/package/2006/content-types";
     public static readonly XNamespace Cp = "http://schemas.openxmlformats.org/package/2006/metadata/core-properties";
@@ -144,4 +145,8 @@ internal static class WordXml
 
         return element;
     }
+
+    /// <summary>The paragraphs of a part, those of alternate-content fallbacks left out.</summary>
+    public static IEnumerable<XElement> Paragraphs(XElement root) =>
+        root.Descendants(W + "p").Where(p => !p.Ancestors(Mc + "Fallback").Any());
 }

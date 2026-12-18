@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: EUPL-1.2
+using OmniEurope.Documents.Conversion.WordLayout;
 using OmniEurope.Documents.Internal;
 using OmniEurope.Documents.Word;
 
-namespace OmniEurope.Documents.Conversion.WordHtml;
+namespace OmniEurope.Documents.Conversion;
 
 /// <summary>Shared state of one HTML conversion: the document, the options, list counters, note numbering,
 /// picture sources, the note links already written and the gaps met.</summary>

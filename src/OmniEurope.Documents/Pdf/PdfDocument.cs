@@ -55,7 +55,7 @@ public sealed class PdfDocument
         }
 
         Store = new PdfObjectStore(data, password);
-        _pages = PdfPageTree.Collect(this);
+        _pages = PdfPageTree.Collect(Store);
         Information = ReadInformation();
         Version = ReadVersion(data);
     }

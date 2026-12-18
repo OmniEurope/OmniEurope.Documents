@@ -3,6 +3,7 @@ using System.Globalization;
 using OmniEurope.Documents.Pdf.Forms;
 using OmniEurope.Documents.Pdf.Objects;
 using OmniEurope.Documents.Pdf.Reading;
+using OmniEurope.Documents.Pdf.Writing;
 
 namespace OmniEurope.Documents.Pdf.Signing;
 
@@ -27,7 +28,7 @@ internal static class SignatureField
         {
             var empty = EmptyField(document, name);
             update.Edit(empty.Dictionary, empty.Reference).Set("V", signature);
-            UpdateForm(store, update, null, signed: true);
+            AcroFormUpdate.UpdateForm(store, update, null, signed: true);
         }
         else
         {
@@ -35,22 +36,6 @@ internal static class SignatureField
         }
 
         return [.. table.Objects.Select(o => (o.Number, 0, o.Value)), .. update.Objects];
-    }
-
-    /// <summary>Adds a field to the form's <c>Fields</c> (when given) and, for a signature, sets <c>SigFlags</c> 3; a
-    /// form that is a direct object of the catalog is rewritten.</summary>
-    public static void UpdateForm(PdfObjectStore store, IncrementalUpdate update, PdfReference? field, bool signed)
-    {
-        var existing = FormTree.AcroForm(store);
-        if (store.Catalog["AcroForm"] is PdfReference reference && existing is not null)
-        {
-            Extend(store, update.Edit(existing, reference), field, signed);
-            return;
-        }
-
-        var form = Copy(existing);
-        Extend(store, form, field, signed);
-        update.Edit(store.Catalog, store.Trailer["Root"] as PdfReference).Set("AcroForm", form);
     }
 
     private static PdfDictionary Signature(PdfSignatureOptions options)
@@ -90,31 +75,7 @@ internal static class SignatureField
             .SetName("Type", "Annot").SetName("Subtype", "Widget").Set("Rect", PdfArray.OfNumbers(0, 0, 0, 0)).SetNumber("F", 132)
             .Set("P", page.Reference ?? throw new NotSupportedException("The first page is a direct object; the PDF cannot be updated incrementally.")));
         update.Edit(page.Dictionary, page.Reference).Set("Annots", new PdfArray([.. store.Get<PdfArray>(page.Dictionary, "Annots")?.Items ?? [], field]));
-        UpdateForm(store, update, field, signed: true);
-    }
-
-    private static void Extend(PdfObjectStore store, PdfDictionary form, PdfReference? field, bool signed)
-    {
-        if (field is not null)
-        {
-            form.Set("Fields", new PdfArray([.. store.Get<PdfArray>(form, "Fields")?.Items ?? [], field]));
-        }
-
-        if (signed)
-        {
-            form.SetNumber("SigFlags", 3);
-        }
-    }
-
-    private static PdfDictionary Copy(PdfDictionary? original)
-    {
-        var copy = new PdfDictionary();
-        foreach (var (key, value) in original?.Entries ?? [])
-        {
-            copy.Set(key, value);
-        }
-
-        return copy;
+        AcroFormUpdate.UpdateForm(store, update, field, signed: true);
     }
 
     private static void Text(PdfDictionary dictionary, string key, string? value)

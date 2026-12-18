@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Globalization;
-using OmniEurope.Documents.Conversion.WordHtml;
 using OmniEurope.Documents.Excel;
 
-namespace OmniEurope.Documents.Conversion.ExcelHtml;
+namespace OmniEurope.Documents.Conversion;
 
 /// <summary>
 /// Writes the page of <see cref="ExcelToHtml"/>. Every text of the workbook goes through

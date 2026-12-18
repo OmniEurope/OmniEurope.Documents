@@ -3,7 +3,7 @@ using System.Globalization;
 using System.Text;
 using OmniEurope.Documents.Excel;
 
-namespace OmniEurope.Documents.Conversion.ExcelHtml;
+namespace OmniEurope.Documents.Conversion;
 
 /// <summary>
 /// The style sheet of <see cref="ExcelToHtml"/>: one class per distinct cell look and per column width, in

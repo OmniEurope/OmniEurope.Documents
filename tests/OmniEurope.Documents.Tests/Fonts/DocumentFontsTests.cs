@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using OmniEurope.Documents.Conversion;
 using OmniEurope.Documents.Fonts;
+using OmniEurope.Documents.Pdf.Text;
 using OmniEurope.Documents.Pdf;
 using OmniEurope.Documents.Word;
 

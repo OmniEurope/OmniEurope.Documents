@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using OmniEurope.Documents.Excel.Formulas;
 using OmniEurope.Documents.Pdf.Reading;
 using OmniEurope.Documents.Pdf.Rendering.Fonts;
+using OmniEurope.Documents.Pdf.Text;
 
 namespace OmniEurope.Documents.Tests.Pdf;
 
@@ -76,9 +77,9 @@ public sealed class UntrustedInputRegexTests
     [Fact]
     public void The_type1_encoding_pattern_is_bounded_and_non_backtracking()
     {
-        Assert.NotEqual(Regex.InfiniteMatchTimeout, Type1Font.EncodingPattern.MatchTimeout);
-        Assert.True(Type1Font.EncodingPattern.Options.HasFlag(RegexOptions.NonBacktracking));
-        var matches = Type1Font.EncodingPattern.Matches("dup 65 /A put\ndup 66 /B put noise dup x /C put");
+        Assert.NotEqual(Regex.InfiniteMatchTimeout, Type1Encoding.Pattern.MatchTimeout);
+        Assert.True(Type1Encoding.Pattern.Options.HasFlag(RegexOptions.NonBacktracking));
+        var matches = Type1Encoding.Pattern.Matches("dup 65 /A put\ndup 66 /B put noise dup x /C put");
         Assert.Equal(["65:A", "66:B"], matches.Select(m => $"{m.Groups[1].Value}:{m.Groups[2].Value}"));
     }
 

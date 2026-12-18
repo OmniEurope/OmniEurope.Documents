@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: EUPL-1.2
 using static OmniEurope.Documents.Excel.Formulas.FormulaFunctions;
 
+using OmniEurope.Documents.Excel.Values;
+
 namespace OmniEurope.Documents.Excel.Formulas;
 
 /// <summary>

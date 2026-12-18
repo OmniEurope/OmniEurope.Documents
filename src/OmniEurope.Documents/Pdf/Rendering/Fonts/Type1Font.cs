@@ -18,7 +18,6 @@ internal sealed class Type1Font
     // A font program is untrusted input: the patterns match in linear time and give up after a fixed delay.
     private static readonly TimeSpan MatchTimeout = Internal.RegexLimits.MatchTimeout;
     private static readonly Regex MatrixPattern = Pattern(@"/FontMatrix\s*\[([^\]]*)\]");
-    internal static readonly Regex EncodingPattern = Pattern(@"dup\s+(\d+)\s*/([^\s/\[\]{}()<>%]+)\s+put");
     private static readonly Regex SubroutinePattern = Pattern(@"dup\s+(\d+)\s+(\d+)\s+(RD|-\|)\s");
     private static readonly Regex CharStringPattern = Pattern(@"/([^\s/\[\]{}()<>%]+)\s+(\d+)\s+(RD|-\|)\s");
 
@@ -51,7 +50,7 @@ internal sealed class Type1Font
             ? new Matrix(v[0], v[1], v[2], v[3], v[4], v[5])
             : new Matrix(0.001, 0, 0, 0.001, 0, 0);
         var encoding = new Dictionary<int, string>();
-        foreach (Match match in EncodingPattern.Matches(header))
+        foreach (Match match in Type1Encoding.Pattern.Matches(header))
         {
             encoding[int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture)] = match.Groups[2].Value;
         }

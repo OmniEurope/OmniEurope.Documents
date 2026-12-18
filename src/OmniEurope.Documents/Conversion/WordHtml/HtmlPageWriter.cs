@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 using OmniEurope.Documents.Word;
 
-namespace OmniEurope.Documents.Conversion.WordHtml;
+namespace OmniEurope.Documents.Conversion;
 
 /// <summary>
 /// Writes the page: the head with the style sheet (embedded or linked), the running header of the first section, each

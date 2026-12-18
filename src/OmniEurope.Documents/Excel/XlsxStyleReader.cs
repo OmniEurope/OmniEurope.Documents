@@ -8,8 +8,6 @@ namespace OmniEurope.Documents.Excel;
 /// <summary>Reads <c>xl/styles.xml</c> into one <see cref="XlsxStyle"/> per cell format (<c>cellXfs</c> entry).</summary>
 internal static class XlsxStyleReader
 {
-    private sealed record Font(string Name, double Size, bool Bold, bool Italic, bool Underline, bool Strike, string? Color);
-
     public static List<XlsxStyle> Read(SafeZip zip, string? path)
     {
         using var xml = path is null ? null : zip.ReadXml(path);
@@ -18,64 +16,49 @@ internal static class XlsxStyleReader
             return [XlsxStyle.Default];
         }
 
-        var tables = new StyleTables();
+        var tables = new XlsxStyleTables();
         while (xml.Read())
         {
             if (xml.NodeType == XmlNodeType.Element)
             {
-                tables.Visit(xml);
+                Visit(tables, xml);
             }
         }
 
         return tables.Styles.Count > 0 ? tables.Styles : [XlsxStyle.Default];
     }
 
-    /// <summary>The tables of styles.xml as they are read: number formats, fonts, fills, borders and cell formats.</summary>
-    private sealed class StyleTables
+    private static readonly HashSet<string> Sections = ["fonts", "fills", "borders", "cellXfs", "cellStyleXfs", "dxfs"];
+
+    // Only the entries of their own section count: a font inside dxfs is not a font of the font table.
+    private static readonly Dictionary<(string? Section, string Element), Action<XlsxStyleTables, XmlReader>> Readers = new()
     {
-        private static readonly HashSet<string> Sections = ["fonts", "fills", "borders", "cellXfs", "cellStyleXfs", "dxfs"];
+        [("fonts", "font")] = (tables, xml) => tables.Fonts.Add(ReadFont(xml)),
+        [("fills", "fill")] = (tables, xml) => tables.Fills.Add(ReadFill(xml)),
+        [("borders", "border")] = (tables, xml) => tables.Borders.Add(ReadBorder(xml)),
+        [("cellXfs", "xf")] = (tables, xml) => tables.Styles.Add(ReadXf(xml, tables.Formats, tables.Fonts, tables.Fills, tables.Borders)),
+    };
 
-        // Only the entries of their own section count: a font inside dxfs is not a font of the font table.
-        private static readonly Dictionary<(string? Section, string Element), Action<StyleTables, XmlReader>> Readers = new()
+    private static void Visit(XlsxStyleTables tables, XmlReader xml)
+    {
+        var name = xml.LocalName;
+        if (name == "numFmt")
         {
-            [("fonts", "font")] = (tables, xml) => tables.Fonts.Add(ReadFont(xml)),
-            [("fills", "fill")] = (tables, xml) => tables.Fills.Add(ReadFill(xml)),
-            [("borders", "border")] = (tables, xml) => tables.Borders.Add(ReadBorder(xml)),
-            [("cellXfs", "xf")] = (tables, xml) => tables.Styles.Add(ReadXf(xml, tables.Formats, tables.Fonts, tables.Fills, tables.Borders)),
-        };
-
-        private string? _section;
-
-        public Dictionary<int, string> Formats { get; } = new(XlsxStyleTable.BuiltInFormats);
-
-        public List<Font> Fonts { get; } = [];
-
-        public List<string?> Fills { get; } = [];
-
-        public List<(bool Border, string? Color)> Borders { get; } = [];
-
-        public List<XlsxStyle> Styles { get; } = [];
-
-        public void Visit(XmlReader xml)
+            tables.Formats[int.Parse(xml.GetAttribute("numFmtId") ?? "0", CultureInfo.InvariantCulture)] = xml.GetAttribute("formatCode") ?? "General";
+        }
+        else if (Sections.Contains(name))
         {
-            var name = xml.LocalName;
-            if (name == "numFmt")
-            {
-                Formats[int.Parse(xml.GetAttribute("numFmtId") ?? "0", CultureInfo.InvariantCulture)] = xml.GetAttribute("formatCode") ?? "General";
-            }
-            else if (Sections.Contains(name))
-            {
-                _section = name;
-            }
-            else if (Readers.TryGetValue((_section, name), out var read))
-            {
-                read(this, xml);
-            }
+            tables.Section = name;
+        }
+        else if (Readers.TryGetValue((tables.Section, name), out var read))
+        {
+            read(tables, xml);
         }
     }
-    private static Font ReadFont(XmlReader xml)
+
+    private static XlsxFontEntry ReadFont(XmlReader xml)
     {
-        var font = new Font("Calibri", 11, false, false, false, false, null);
+        var font = new XlsxFontEntry("Calibri", 11, false, false, false, false, null);
         foreach (var (name, reader) in Children(xml))
         {
             font = name switch
@@ -84,7 +67,7 @@ internal static class XlsxStyleReader
                 "i" => font with { Italic = On(reader) },
                 "u" => font with { Underline = reader.GetAttribute("val") != "none" },
                 "strike" => font with { Strike = On(reader) },
-                "sz" => font with { Size = XlsxPackageReader.ParseDouble(reader.GetAttribute("val")) },
+                "sz" => font with { Size = XlsxXml.ParseDouble(reader.GetAttribute("val")) },
                 "name" => font with { Name = reader.GetAttribute("val") ?? font.Name },
                 "color" => font with { Color = Rgb(reader) },
                 _ => font,
@@ -132,9 +115,9 @@ internal static class XlsxStyleReader
         return (border, color);
     }
 
-    private static XlsxStyle ReadXf(XmlReader xml, Dictionary<int, string> formats, List<Font> fonts, List<string?> fills, List<(bool Border, string? Color)> borders)
+    private static XlsxStyle ReadXf(XmlReader xml, Dictionary<int, string> formats, List<XlsxFontEntry> fonts, List<string?> fills, List<(bool Border, string? Color)> borders)
     {
-        var font = Pick(fonts, xml.GetAttribute("fontId")) ?? new Font("Calibri", 11, false, false, false, false, null);
+        var font = Pick(fonts, xml.GetAttribute("fontId")) ?? new XlsxFontEntry("Calibri", 11, false, false, false, false, null);
         var border = Pick(borders, xml.GetAttribute("borderId"));
         var formatId = int.TryParse(xml.GetAttribute("numFmtId"), NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : 0;
         var style = new XlsxStyle
@@ -150,7 +133,7 @@ internal static class XlsxStyleReader
             NumberFormat = formats.GetValueOrDefault(formatId, "General"),
             Border = border.Border,
             BorderColor = border.Color,
-            QuotePrefix = XlsxPackageReader.IsTrue(xml.GetAttribute("quotePrefix")),
+            QuotePrefix = XlsxXml.IsTrue(xml.GetAttribute("quotePrefix")),
         };
         foreach (var (name, reader) in Children(xml))
         {
@@ -160,7 +143,7 @@ internal static class XlsxStyleReader
                 {
                     HorizontalAlignment = Enum.TryParse<XlsxHorizontalAlignment>(reader.GetAttribute("horizontal"), ignoreCase: true, out var h) ? h : XlsxHorizontalAlignment.General,
                     VerticalAlignment = Enum.TryParse<XlsxVerticalAlignment>(reader.GetAttribute("vertical"), ignoreCase: true, out var v) ? v : XlsxVerticalAlignment.Bottom,
-                    WrapText = XlsxPackageReader.IsTrue(reader.GetAttribute("wrapText")),
+                    WrapText = XlsxXml.IsTrue(reader.GetAttribute("wrapText")),
                 };
             }
         }
@@ -196,4 +179,24 @@ internal static class XlsxStyleReader
             }
         }
     }
+}
+
+/// <summary>A font of the font table of styles.xml.</summary>
+internal sealed record XlsxFontEntry(string Name, double Size, bool Bold, bool Italic, bool Underline, bool Strike, string? Color);
+
+/// <summary>The tables of styles.xml as they are read: number formats, fonts, fills, borders and cell formats.</summary>
+internal sealed class XlsxStyleTables
+{
+    /// <summary>The section being read (<c>fonts</c>, <c>cellXfs</c>...), null before the first.</summary>
+    public string? Section { get; set; }
+
+    public Dictionary<int, string> Formats { get; } = new(XlsxStyleTable.BuiltInFormats);
+
+    public List<XlsxFontEntry> Fonts { get; } = [];
+
+    public List<string?> Fills { get; } = [];
+
+    public List<(bool Border, string? Color)> Borders { get; } = [];
+
+    public List<XlsxStyle> Styles { get; } = [];
 }

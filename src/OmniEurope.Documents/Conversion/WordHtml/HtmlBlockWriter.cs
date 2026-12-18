@@ -2,7 +2,7 @@
 using OmniEurope.Documents.Conversion.WordLayout;
 using OmniEurope.Documents.Word;
 
-namespace OmniEurope.Documents.Conversion.WordHtml;
+namespace OmniEurope.Documents.Conversion;
 
 /// <summary>
 /// Writes blocks: a paragraph as a heading (outline levels 1 to 6) or a <c>p</c> element carrying its
@@ -12,9 +12,6 @@ namespace OmniEurope.Documents.Conversion.WordHtml;
 /// </summary>
 internal sealed class HtmlBlockWriter(HtmlContext context, HtmlOutput output)
 {
-    /// <summary>The class of the highlighted paragraph (published as <see cref="WordToHtml.HighlightClass"/>).</summary>
-    internal const string HighlightClass = "omni-highlight";
-
     /// <summary>The id of the highlighted paragraph (published as <see cref="WordToHtml.HighlightId"/>).</summary>
     internal const string HighlightId = "omni-highlight";
 
@@ -58,7 +55,7 @@ internal sealed class HtmlBlockWriter(HtmlContext context, HtmlOutput output)
         output.Open(
             tag,
             ("id", highlighted ? HighlightId : null),
-            ("class", highlighted ? HighlightClass : null),
+            ("class", highlighted ? HtmlLayout.HtmlClassNames.Highlight : null),
             ("data-address", address),
             ("style", style));
         var inline = new HtmlInlineWriter(context, output, p, cell, run);

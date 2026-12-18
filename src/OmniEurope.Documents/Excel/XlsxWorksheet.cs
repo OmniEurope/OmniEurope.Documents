@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
+using OmniEurope.Documents.Excel.Values;
+
 namespace OmniEurope.Documents.Excel;
 
 /// <summary>A rectangle of cells, 1-based and inclusive.</summary>
@@ -25,14 +27,14 @@ public sealed class XlsxWorksheet
     private readonly List<XlsxRange> _merges = [];
     private readonly List<XlsxChart> _charts = [];
 
-    internal XlsxWorksheet(XlsxWorkbook workbook, string name)
+    internal XlsxWorksheet(XlsxBookContext context, string name)
     {
-        Workbook = workbook;
+        Context = context;
         Name = ValidateName(name);
     }
 
-    /// <summary>The workbook.</summary>
-    public XlsxWorkbook Workbook { get; }
+    /// <summary>What the sheet shares with its workbook and the other sheets.</summary>
+    internal XlsxBookContext Context { get; }
 
     /// <summary>The sheet name (1-31 characters, none of <c>[]:*?/\</c>).</summary>
     public string Name { get; private set; }
@@ -78,7 +80,7 @@ public sealed class XlsxWorksheet
     public void Rename(string name)
     {
         var valid = ValidateName(name);
-        if (Workbook.Worksheets.Any(w => w != this && w.Name.Equals(valid, StringComparison.OrdinalIgnoreCase)))
+        if (Context.IsNameTaken(valid, Name))
         {
             throw new ArgumentException($"A sheet named '{valid}' already exists.", nameof(name));
         }
@@ -95,7 +97,7 @@ public sealed class XlsxWorksheet
         ArgumentOutOfRangeException.ThrowIfGreaterThan(column, CellReference.MaxColumn);
         if (!_cells.TryGetValue((row, column), out var cell))
         {
-            cell = new XlsxCell(this, row, column);
+            cell = new XlsxCell(Context, row, column);
             _cells.Add((row, column), cell);
         }
 

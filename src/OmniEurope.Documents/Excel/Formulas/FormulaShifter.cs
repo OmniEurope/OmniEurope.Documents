@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Globalization;
-using System.Text;
 using System.Text.RegularExpressions;
+using System.Text;
+using OmniEurope.Documents.Excel.Values;
 
 namespace OmniEurope.Documents.Excel.Formulas;
 

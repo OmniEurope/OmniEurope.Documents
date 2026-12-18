@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO.Compression;
 using System.Text;
 using OmniEurope.Documents.Csv;
+using OmniEurope.Documents.Excel.Values;
 using OmniEurope.Documents.Excel;
 using OmniEurope.Documents.Tests.Excel.Formulas;
 

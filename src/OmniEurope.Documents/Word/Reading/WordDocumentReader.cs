@@ -3,7 +3,7 @@ using System.Xml.Linq;
 using OmniEurope.Documents.Internal;
 using static OmniEurope.Documents.Word.WordXml;
 
-namespace OmniEurope.Documents.Word.Reading;
+namespace OmniEurope.Documents.Word;
 
 /// <summary>Builds the <see cref="WordDocumentContent"/> of a document from a package.</summary>
 internal static class WordDocumentReader
@@ -75,7 +75,7 @@ internal static class WordDocumentReader
         }
         catch (Exception exception) when (Charts.ChartReader.IsUnreadable(exception))
         {
-            context.Gaps.Add(DocumentGap.Of(ReadGapCodes.ReadThemeUnreadable));
+            context.Gaps.Add(DocumentGap.Of(Charts.ChartGapCodes.ReadThemeUnreadable));
             return null;
         }
     }

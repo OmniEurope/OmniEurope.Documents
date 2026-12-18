@@ -1,34 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 namespace OmniEurope.Documents.Word.Editing;
 
-/// <summary>The kind of a content control (<c>w:sdt</c>), from the type element of its properties.</summary>
-public enum WordContentControlKind
-{
-    /// <summary>Plain text (<c>w:text</c>).</summary>
-    Text,
-
-    /// <summary>Rich text (<c>w:richText</c>, or no type element at all).</summary>
-    RichText,
-
-    /// <summary>A date picker (<c>w:date</c>).</summary>
-    Date,
-
-    /// <summary>A combo box (<c>w:comboBox</c>).</summary>
-    ComboBox,
-
-    /// <summary>A drop-down list (<c>w:dropDownList</c>).</summary>
-    DropDownList,
-
-    /// <summary>A check box (<c>w14:checkbox</c>).</summary>
-    Checkbox,
-
-    /// <summary>A picture (<c>w:picture</c>).</summary>
-    Picture,
-
-    /// <summary>Any other control: building block, citation, bibliography, equation, group, repeating section.</summary>
-    Other,
-}
-
 /// <summary>Where a content control sits.</summary>
 public enum WordContentControlLevel
 {

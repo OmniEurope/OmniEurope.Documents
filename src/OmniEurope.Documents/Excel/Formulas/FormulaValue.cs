@@ -183,18 +183,4 @@ internal readonly struct FormulaValue
     }
 
     private static readonly NumberFormatInfo Accounting = new() { CurrencySymbol = "$" };
-
-    /// <summary>The value written back into a cell: number, text, boolean or error; a blank gives 0, as in Excel.</summary>
-    public object? ToCellValue()
-    {
-        var value = Scalar();
-        return value.Kind switch
-        {
-            ValueKind.Number => value.Number,
-            ValueKind.Text => value.Text,
-            ValueKind.Boolean => value.Boolean,
-            ValueKind.Error => new XlsxError(value.Text),
-            _ => 0.0,
-        };
-    }
 }

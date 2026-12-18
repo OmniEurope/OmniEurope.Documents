@@ -6,14 +6,15 @@ using OmniEurope.Documents.Fonts;
 using OmniEurope.Documents.Html;
 using OmniEurope.Documents.Imaging;
 using OmniEurope.Documents.Markdown;
-using OmniEurope.Documents.Pdf;
 using OmniEurope.Documents.Pdf.Editing;
 using OmniEurope.Documents.Pdf.Layout;
 using OmniEurope.Documents.Pdf.Reading;
 using OmniEurope.Documents.Pdf.Rendering;
+using OmniEurope.Documents.Pdf.Text;
+using OmniEurope.Documents.Pdf;
 using OmniEurope.Documents.Tests;
-using OmniEurope.Documents.Word;
 using OmniEurope.Documents.Word.Editing;
+using OmniEurope.Documents.Word;
 
 namespace OmniEurope.Documents.StressTests;
 

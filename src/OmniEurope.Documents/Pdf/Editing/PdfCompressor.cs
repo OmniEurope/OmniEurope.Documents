@@ -4,6 +4,7 @@ using OmniEurope.Documents.Imaging;
 using OmniEurope.Documents.Pdf.Objects;
 using OmniEurope.Documents.Pdf.Reading;
 using OmniEurope.Documents.Pdf.Text;
+using OmniEurope.Documents.Pdf.Writing;
 
 namespace OmniEurope.Documents.Pdf.Editing;
 

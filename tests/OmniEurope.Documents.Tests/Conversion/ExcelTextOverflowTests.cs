@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: EUPL-1.2
+using System.Runtime.CompilerServices;
 using OmniEurope.Documents.Conversion;
 using OmniEurope.Documents.Excel;
 using OmniEurope.Documents.Imaging;
-using OmniEurope.Documents.Pdf;
 using OmniEurope.Documents.Pdf.Rendering;
 using OmniEurope.Documents.Pdf.Text;
+using OmniEurope.Documents.Pdf;
 using OmniEurope.Documents.Word;
 
 namespace OmniEurope.Documents.Tests.Conversion;
@@ -155,20 +156,28 @@ public sealed class ExcelTextOverflowTests
     }
 
     // Five default columns, A to E, held by the used range.
+    // The workbook of each sheet the tests build: a sheet does not reference its workbook.
+    private static readonly ConditionalWeakTable<XlsxWorksheet, XlsxWorkbook> Workbooks = [];
+
+    private static XlsxWorkbook Book(XlsxWorksheet sheet) =>
+        Workbooks.TryGetValue(sheet, out var workbook) ? workbook : throw new InvalidOperationException("The sheet was not built by Sheet().");
+
     private static XlsxWorksheet Sheet()
     {
-        var sheet = new XlsxWorkbook().AddWorksheet("Feuille");
+        var workbook = new XlsxWorkbook();
+        var sheet = workbook.AddWorksheet("Feuille");
+        Workbooks.Add(sheet, workbook);
         sheet.Cell("A3").Value = "·";
         sheet.Cell("E3").Value = "·";
         return sheet;
     }
 
     private static WordTableRow Row(XlsxWorksheet sheet, int index) =>
-        ExcelToPdf.ToWord(sheet.Workbook, new ExcelPdfOptions { SheetTitles = false }).Blocks.OfType<WordTable>().Single().Rows[index];
+        ExcelToPdf.ToWord(Book(sheet), new ExcelPdfOptions { SheetTitles = false }).Blocks.OfType<WordTable>().Single().Rows[index];
 
     private static PdfPage Pdf(XlsxWorksheet sheet, out RasterImage image)
     {
-        var page = PdfDocument.Open(ExcelToPdf.Convert(sheet.Workbook, new ExcelPdfOptions { SheetTitles = false }).Pdf).GetPage(1);
+        var page = PdfDocument.Open(ExcelToPdf.Convert(Book(sheet), new ExcelPdfOptions { SheetTitles = false }).Pdf).GetPage(1);
         image = PdfRenderer.Render(page, new PdfRenderOptions { Dpi = 72 }).Image;
         return page;
     }

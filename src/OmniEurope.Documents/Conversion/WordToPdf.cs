@@ -51,7 +51,6 @@ public sealed record WordPdfResult(byte[] Pdf, int PageCount, IReadOnlyList<stri
 /// </summary>
 public static class WordToPdf
 {
-    private const int MaxPasses = 4;
 
     /// <summary>Converts a loaded document.</summary>
     public static WordPdfResult Convert(WordDocument document, WordPdfOptions? options = null) => Convert(document, options, CancellationToken.None);
@@ -77,7 +76,7 @@ public static class WordToPdf
             Keywords = information.Keywords,
         });
         var context = new LayoutContext(document, builder) { CancellationToken = cancellationToken };
-        var pages = Paginate(context);
+        var pages = Paginator.Paginate(context);
         ReportFloatingShapes(document, context);
         new PagePainter(context, options.Bookmarks).Paint(pages);
         if (builder.OmittedCharacters > 0)
@@ -92,23 +91,6 @@ public static class WordToPdf
 
     // Footnotes restarting at each page are numbered after the pages of the previous layout, until the
     // numbers no longer move a footnote to another page.
-    internal static List<PageFrame> Paginate(LayoutContext context)
-    {
-        var pages = new Paginator(context, new BlockLayout(context)).Run();
-        for (var pass = 1; context.Restart(pages.ConvertAll(page => page.Footnotes.Select(note => note.Id))); pass++)
-        {
-            if (pass == MaxPasses)
-            {
-                context.Gaps.Add(DocumentGap.Of(WordPdfGapCodes.PdfFootnoteRestartUnsettled));
-                break;
-            }
-
-            pages = new Paginator(context, new BlockLayout(context)).Run();
-        }
-
-        return pages;
-    }
-
     /// <summary>Loads a .docx package and converts it.</summary>
     public static WordPdfResult Convert(byte[] docx, WordPdfOptions? options = null) => Convert(docx, options, CancellationToken.None);
 

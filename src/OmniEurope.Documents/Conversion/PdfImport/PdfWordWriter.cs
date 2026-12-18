@@ -5,7 +5,7 @@ using OmniEurope.Documents.Pdf.Layout;
 using OmniEurope.Documents.Pdf.Text;
 using OmniEurope.Documents.Word;
 
-namespace OmniEurope.Documents.Conversion.PdfImport;
+namespace OmniEurope.Documents.Conversion;
 
 /// <summary>Writes the pages of a PDF into a new Word document, page after page.</summary>
 internal sealed class PdfWordWriter(PdfWordOptions options, CancellationToken cancellationToken)

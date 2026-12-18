@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
-using OmniEurope.Documents.Pdf.Text;
 
-namespace OmniEurope.Documents.Pdf.Layout;
+namespace OmniEurope.Documents.Pdf.Text;
 
 /// <summary>A letter with its position in its text direction: x along the baseline, y across it.</summary>
 internal readonly record struct PlacedLetter(PdfLetter Letter, double X, double Y)
@@ -83,7 +82,7 @@ internal static class LineGrouping
             }
         }
 
-        return lines.Select(l => l.SelectMany(b => b.Letters).ToList()).ToList();
+        return lines.Select(l => l.SelectMany(b => b.Members).ToList()).ToList();
     }
 
     /// <summary>
@@ -196,7 +195,7 @@ internal static class LineGrouping
         {
             if (baselines.Count > 0 && baselines[^1].Y - letter.Y <= letter.Size * SameBaseline)
             {
-                baselines[^1].Letters.Add(letter);
+                baselines[^1].Members.Add(letter);
             }
             else
             {
@@ -228,25 +227,25 @@ internal static class LineGrouping
     // The baseline the others are measured against: the largest one carrying a letter or digit (the topmost on a tie),
     // so a row of underscores or dots drawn a little higher does not set the line.
     private static Baseline Main(List<Baseline> line) =>
-        line.Where(b => b.Letters.Exists(l => l.IsLetterOrDigit)).MaxBy(b => b.Size) ?? line.MaxBy(b => b.Size)!;
+        line.Where(b => b.Members.Exists(l => l.IsLetterOrDigit)).MaxBy(b => b.Size) ?? line.MaxBy(b => b.Size)!;
 
     // Smaller and raised or lowered by at most half the larger size, both baselines carrying visible text (a stray
     // blank drawn on a baseline of its own neither hosts nor is a superscript).
     private static bool IsScript(Baseline small, Baseline large, double shift) =>
         small.Size <= large.Size * ScriptRatio && shift <= large.Size * ScriptShift
-        && small.Letters.Exists(l => !l.IsBlank) && large.Letters.Exists(l => !l.IsBlank);
+        && small.Members.Exists(l => !l.IsBlank) && large.Members.Exists(l => !l.IsBlank);
 
     // A letter or digit of one baseline drawn over one of the other: two lines printed over each other.
     private static bool Covers(Baseline one, Baseline other)
     {
         var reach = Math.Max(one.Size, other.Size) * Reach;
-        return Runs(one.Letters.Where(l => l.IsLetterOrDigit), other.Letters.Where(l => l.IsLetterOrDigit)).Any(g => g.Before < -reach || g.After < -reach);
+        return Runs(one.Members.Where(l => l.IsLetterOrDigit), other.Members.Where(l => l.IsLetterOrDigit)).Any(g => g.Before < -reach || g.After < -reach);
     }
 
     // Each run of the smaller baseline touches a letter of the larger one on one side: text raised or lowered
     // inside the line, not a line of its own beside it.
     private static bool SitsAgainst(Baseline small, Baseline large, double reach) =>
-        Runs(small.Letters, large.Letters).All(g => g.Before <= reach || g.After <= reach);
+        Runs(small.Members, large.Members).All(g => g.Before <= reach || g.After <= reach);
 
     // The runs of the first letters (those between two consecutive letters of the others), each with its distance to
     // the other letter just before and just after it (negative when they overlap, infinite when there is none).
@@ -281,9 +280,9 @@ internal static class LineGrouping
     }
 
     // Letters on one baseline; its size is the most frequent size of its letters (the larger on a tie).
-    private sealed record Baseline(double Y, List<PlacedLetter> Letters)
+    private sealed record Baseline(double Y, List<PlacedLetter> Members)
     {
-        public double Size => Letters.GroupBy(l => Math.Round(l.Size, 1)).MaxBy(g => (g.Count(), g.Key))!.Key;
+        public double Size => Members.GroupBy(l => Math.Round(l.Size, 1)).MaxBy(g => (g.Count(), g.Key))!.Key;
     }
 }
 

@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: EUPL-1.2
 using OmniEurope.Documents.Internal;
-using OmniEurope.Documents.Word.Reading;
-using OmniEurope.Documents.Word.Writing;
 
 namespace OmniEurope.Documents.Word;
 

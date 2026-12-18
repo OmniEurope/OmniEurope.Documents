@@ -2,7 +2,7 @@
 using OmniEurope.Documents.Charts;
 using OmniEurope.Documents.Pdf;
 
-namespace OmniEurope.Documents.Conversion.Charts;
+namespace OmniEurope.Documents.Conversion.WordLayout;
 
 /// <summary>
 /// Bars and columns: each category's band holds a group narrower by the gap width (<c>c:gapWidth</c>, in percent of one

@@ -3,7 +3,7 @@ using OmniEurope.Documents.Pdf;
 using OmniEurope.Documents.Pdf.Layout;
 using OmniEurope.Documents.Pdf.Text;
 
-namespace OmniEurope.Documents.Conversion.PdfImport;
+namespace OmniEurope.Documents.Conversion;
 
 /// <summary>Something of a page the document receives, with where it stands (user space).</summary>
 internal abstract record PdfPageItem(PdfRectangle Box);

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 using OmniEurope.Documents.Internal;
+using OmniEurope.Documents.Pdf.Rendering.Fonts;
 using OmniEurope.Documents.Pdf.Text;
 
 namespace OmniEurope.Documents.Pdf.Rendering;
@@ -16,6 +17,29 @@ internal sealed class PathBuilder
     private (double X, double Y) _start;
 
     public bool IsEmpty => _subpaths.Count == 0;
+
+    /// <summary>Appends the outline of a glyph.</summary>
+    public void Append(GlyphShape shape)
+    {
+        foreach (var c in shape.Commands)
+        {
+            switch (c.Op)
+            {
+                case 'M':
+                    MoveTo(c.X1, c.Y1);
+                    break;
+                case 'L':
+                    LineTo(c.X1, c.Y1);
+                    break;
+                case 'C':
+                    CurveTo(c.X1, c.Y1, c.X2, c.Y2, c.X3, c.Y3);
+                    break;
+                case 'Z':
+                    Close();
+                    break;
+            }
+        }
+    }
 
     public void MoveTo(double x, double y)
     {

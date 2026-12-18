@@ -3,6 +3,7 @@ using OmniEurope.Documents.Fonts;
 using OmniEurope.Documents.Internal;
 using OmniEurope.Documents.Pdf.Objects;
 using OmniEurope.Documents.Pdf.Reading;
+using OmniEurope.Documents.Pdf.Rendering.Fonts;
 using OmniEurope.Documents.Pdf.Text;
 
 namespace OmniEurope.Documents.Pdf.Rendering;

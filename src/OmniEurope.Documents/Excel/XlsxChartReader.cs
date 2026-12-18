@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Xml.Linq;
 using OmniEurope.Documents.Charts;
 using OmniEurope.Documents.Excel.Formulas;
+using OmniEurope.Documents.Excel.Values;
 using OmniEurope.Documents.Internal;
 
 namespace OmniEurope.Documents.Excel;
@@ -37,7 +38,7 @@ internal static class XlsxChartReader
             catch (Exception exception) when (ChartReader.IsUnreadable(exception))
             {
                 // A drawing that cannot be read costs the charts it holds, not the workbook.
-                sheet.Workbook.AddGap(DocumentGap.Of(ExcelGapCodes.ExcelDrawingUnreadable));
+                sheet.Context.Gaps.Add(DocumentGap.Of(ExcelGapCodes.ExcelDrawingUnreadable));
             }
         }
     }
@@ -51,7 +52,7 @@ internal static class XlsxChartReader
         }
         catch (Exception exception) when (ChartReader.IsUnreadable(exception))
         {
-            sheet.Workbook.AddGap(DocumentGap.Of(ExcelGapCodes.ExcelDrawingUnreadable));
+            sheet.Context.Gaps.Add(DocumentGap.Of(ExcelGapCodes.ExcelDrawingUnreadable));
             return [];
         }
     }
@@ -72,7 +73,7 @@ internal static class XlsxChartReader
             }
             catch (Exception exception) when (ChartReader.IsUnreadable(exception))
             {
-                sheet.Workbook.AddGap(DocumentGap.Of(Word.Reading.ReadGapCodes.ReadChartUnreadable));
+                sheet.Context.Gaps.Add(DocumentGap.Of(Charts.ChartGapCodes.ReadChartUnreadable));
             }
         }
     }
@@ -178,7 +179,7 @@ internal static class XlsxChartReader
     /// <see cref="ChartReader.MaxChartPoints"/>: a series naming more cells than that reads as empty and the chart is
     /// marked <see cref="Chart.Truncated"/>.
     /// </summary>
-    public static void Fill(XlsxWorkbook workbook)
+    public static void Fill(IXlsxBook workbook)
     {
         var book = new XlsxFormulaBook(workbook);
         foreach (var sheet in workbook.Worksheets)
@@ -215,7 +216,7 @@ internal static class XlsxChartReader
     }
 
     /// <summary>The cells a series formula names, and their values for a chart.</summary>
-    private sealed class CellSource(XlsxWorkbook workbook, XlsxFormulaBook book, XlsxWorksheet sheet, int limit)
+    private sealed class CellSource(IXlsxBook workbook, XlsxFormulaBook book, XlsxWorksheet sheet, int limit)
     {
         private readonly FormulaEvaluator _evaluator = new(book, DateTime.Now) { Sheet = book.Of(sheet) };
 
@@ -267,7 +268,7 @@ internal static class XlsxChartReader
             }
 
             var value = Value(at);
-            return value.Kind == ValueKind.Number ? NumberFormatter.Format(value.Number, cell.Style.NumberFormat, CultureInfo.InvariantCulture, workbook.Date1904) : value.ToText().Text;
+            return value.Kind == ValueKind.Number ? NumberFormatter.Format(value.Number, cell.Style.NumberFormat, CultureInfo.InvariantCulture, workbook.Context.Date1904) : value.ToText().Text;
         }
 
         // The cell's stored value, or for a formula without a stored result the result the engine computes for it.
@@ -276,7 +277,7 @@ internal static class XlsxChartReader
             var cell = at.Sheet.FindCell(at.Row, at.Column);
             if (cell is not { ValueType: XlsxValueType.Empty, Formula: { } formula } || Parse(formula) is not { } node)
             {
-                return XlsxFormulaBook.ValueOf(cell);
+                return XlsxFormulaSheet.ValueOf(cell);
             }
 
             _evaluator.Sheet = book.Of(at.Sheet);
@@ -288,7 +289,7 @@ internal static class XlsxChartReader
             catch (FormulaLimitException)
             {
                 // Past the engine's memory bound, as the recalculation does: the cell keeps its stored (empty) value.
-                return XlsxFormulaBook.ValueOf(cell);
+                return XlsxFormulaSheet.ValueOf(cell);
             }
             finally
             {

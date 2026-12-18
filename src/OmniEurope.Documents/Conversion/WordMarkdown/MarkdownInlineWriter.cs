@@ -4,7 +4,7 @@ using OmniEurope.Documents.Conversion.WordLayout;
 using OmniEurope.Documents.Markdown;
 using OmniEurope.Documents.Word;
 
-namespace OmniEurope.Documents.Conversion.WordMarkdown;
+namespace OmniEurope.Documents.Conversion;
 
 /// <summary>
 /// Writes the inline content of one paragraph as Markdown. Strike, bold and italic open as <c>~~</c>, <c>**</c>

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 using OmniEurope.Documents.Word;
 
-namespace OmniEurope.Documents.Conversion;
+namespace OmniEurope.Documents.Conversion.WordLayout;
 
 /// <summary>
 /// What a table style and the table give one cell, shared by the conversions: the conditional formats of the

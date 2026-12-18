@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: EUPL-1.2
 using OmniEurope.Documents.Conversion;
-using OmniEurope.Documents.Pdf;
 using OmniEurope.Documents.Pdf.Rendering;
+using OmniEurope.Documents.Pdf.Text;
+using OmniEurope.Documents.Pdf;
 using OmniEurope.Documents.Word;
 
 namespace OmniEurope.Documents.Tests.Conversion;

@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
-using OmniEurope.Documents.Conversion.WordLayout;
 using OmniEurope.Documents.Word;
 
-namespace OmniEurope.Documents.Conversion;
+namespace OmniEurope.Documents.Conversion.WordLayout;
 
 /// <summary>Effective paragraph and run formatting, shared by the conversions: the style sheet resolution,
 /// then, in a table cell, the conditional formats of the table style under the direct formatting.</summary>

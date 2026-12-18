@@ -4,7 +4,7 @@ using System.Xml.Linq;
 using OmniEurope.Documents.Internal.Crypto;
 using static OmniEurope.Documents.Word.WordXml;
 
-namespace OmniEurope.Documents.Word.Writing;
+namespace OmniEurope.Documents.Word;
 
 /// <summary>State shared by the parts of one document being written.</summary>
 internal sealed class WordWriteContext
