@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: EUPL-1.2
-using OmniEurope.Documents.Conversion;
-using OmniEurope.Documents.Excel;
-using OmniEurope.Documents.Imaging;
-using OmniEurope.Documents.Pdf;
-using OmniEurope.Documents.Pdf.Editing;
-using OmniEurope.Documents.Pdf.Writing;
-using OmniEurope.Documents.Word;
+using LyraEuropa.Documents.Conversion;
+using LyraEuropa.Documents.Excel;
+using LyraEuropa.Documents.Imaging;
+using LyraEuropa.Documents.Pdf;
+using LyraEuropa.Documents.Pdf.Editing;
+using LyraEuropa.Documents.Pdf.Writing;
+using LyraEuropa.Documents.Word;
 
-namespace OmniEurope.Documents.Tests;
+namespace LyraEuropa.Documents.Tests;
 
 /// <summary>Rich documents written by the package, shared by the fast suite and the stress suite.</summary>
 internal static class SampleDocuments

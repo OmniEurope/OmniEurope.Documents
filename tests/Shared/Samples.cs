@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: EUPL-1.2
-using OmniEurope.Documents.Imaging;
-using OmniEurope.Documents.Pdf.Rendering;
-using OmniEurope.Documents.Pdf.Text;
-using OmniEurope.Documents.Pdf;
+using LyraEuropa.Documents.Imaging;
+using LyraEuropa.Documents.Pdf.Rendering;
+using LyraEuropa.Documents.Pdf.Text;
+using LyraEuropa.Documents.Pdf;
 
-namespace OmniEurope.Documents.Tests;
+namespace LyraEuropa.Documents.Tests;
 
 /// <summary>Inputs and checks shared by the end-to-end scenarios.</summary>
 internal static class Samples

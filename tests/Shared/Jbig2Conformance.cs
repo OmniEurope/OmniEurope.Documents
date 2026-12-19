@@ -2,7 +2,7 @@
 using System.Globalization;
 using System.Text;
 
-namespace OmniEurope.Documents.Tests;
+namespace LyraEuropa.Documents.Tests;
 
 /// <summary>One page of a JBIG2 conformance sample and the reference bitmap it must decode to (1 is black).</summary>
 internal sealed record Jbig2Sample(string File, int Page, string Expected)
