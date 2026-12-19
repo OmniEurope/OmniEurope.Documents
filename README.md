@@ -1,10 +1,22 @@
 <!-- SPDX-License-Identifier: EUPL-1.2 -->
+```text
+██████╗  ██████╗  ██████╗██╗   ██╗███╗   ███╗███████╗███╗   ██╗████████╗███████╗
+██╔══██╗██╔═══██╗██╔════╝██║   ██║████╗ ████║██╔════╝████╗  ██║╚══██╔══╝██╔════╝
+██║  ██║██║   ██║██║     ██║   ██║██╔████╔██║█████╗  ██╔██╗ ██║   ██║   ███████╗
+██║  ██║██║   ██║██║     ██║   ██║██║╚██╔╝██║██╔══╝  ██║╚██╗██║   ██║   ╚════██║
+██████╔╝╚██████╔╝╚██████╗╚██████╔╝██║ ╚═╝ ██║███████╗██║ ╚████║   ██║   ███████║
+╚═════╝  ╚═════╝  ╚═════╝ ╚═════╝ ╚═╝     ╚═╝╚══════╝╚═╝  ╚═══╝   ╚═╝   ╚══════╝
+                  Word  ·  Excel  ·  PDF  ·  Markdown  ·  CSV
+```
+
 # LyraEuropa.Documents
 
 A .NET library to **create, edit, convert and read documents**: Word, Excel, PDF, Markdown and CSV. One
 NuGet package, no user interface, no dependency, licensed under EUPL-1.2.
 
-> **Status: 1.0.0 (unreleased).**
+```powershell
+dotnet add package LyraEuropa.Documents
+```
 
 ## What the package does
 
@@ -85,7 +97,7 @@ strict Content-Security-Policy without `'unsafe-inline'`:
   by `image1.png`, `image2.jpg`..., and `WordHtmlResult.Images` holds each name, media type and bytes. Without it,
   pictures stay `data:` URIs.
 
-A consumer that shows only the page body must now include the style sheet too. HTML to Word reads the single-class
+A consumer that shows only the page body must include the style sheet too. HTML to Word reads the single-class
 rules of a page's own `style` elements (those for `all` or `screen` media and `text/css`), so such a page converts back to Word with its formatting; a linked style
 sheet is never fetched and is reported in the gaps.
 
