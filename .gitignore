@@ -12,3 +12,6 @@ coverage/
 
 # Local agent state (review reports, handoffs) is never published.
 .claude/audit/
+
+# Local planning files are never published.
+docs/plans/

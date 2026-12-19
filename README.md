@@ -4,7 +4,7 @@
 A .NET library to **create, edit, convert and read documents**: Word, Excel, PDF, Markdown and CSV. One
 NuGet package, no user interface, no dependency, licensed under EUPL-1.2.
 
-> **Status: 1.4.0 (unreleased).** The work done and planned is tracked in [docs/plans](docs/plans/README.md).
+> **Status: 1.0.0 (unreleased).**
 
 ## What the package does
 
@@ -166,24 +166,10 @@ Every reader is bounded by default, sized for real office documents rather than 
 
 The package targets `net10.0` and `net11.0`. Building it from source needs the .NET SDK 11.0.100 or later (`global.json`).
 
-## Migrating from 1.3
-
-Version 1.4.0 breaks the dependency cycles between namespaces and between public types. Code that only loads, edits,
-converts and saves documents compiles unchanged; the rest follows this table (the full list is in the
-[changelog](CHANGELOG.md)).
-
-| Used in 1.3 | In 1.4 |
-| --- | --- |
-| `page.Text`, `page.Letters`, `page.Images` on a `PdfPage` | Add `using LyraEuropa.Documents.Pdf.Text;`. The calls are unchanged. |
-| `page.Document` on a `PdfPage` | Removed: keep the `PdfDocument` the page was read from (`document.GetPage(n)`, `document.Pages`). |
-| `cell.Worksheet` on an `XlsxCell`, `sheet.Workbook` on an `XlsxWorksheet` | Removed: keep the workbook and the sheet the cell was reached from. |
-| `CellReference`, `ExcelDate`, `NumberFormatter` | Add `using LyraEuropa.Documents.Excel.Values;` (they moved from `LyraEuropa.Documents.Excel`). |
-| `WordContentControlKind` | Add `using LyraEuropa.Documents.Word;` (it moved from `LyraEuropa.Documents.Word.Editing`). |
-| `node.QuerySelector(...)`, `node.OuterHtml`, `node.InnerHtml`, `node.Children`, `node.ParentElement`, `element.Matches(...)`, `element.Closest(...)` on HTML nodes | Add `using LyraEuropa.Documents.Html;` where the code did not already import it (for example when the node comes from a method of another namespace). The calls are unchanged. |
-
-The members that keep their call syntax on `PdfPage` and on the HTML nodes are now C# 14 extension members: the calling
-project needs the C# 14 compiler (the .NET 10 SDK or later, with a `LangVersion` of `14` or `latest`). A project on an
-older language version cannot call them.
+`PdfPage.Text`, `PdfPage.Letters`, `PdfPage.Images` and the members of the HTML nodes (`QuerySelector`, `OuterHtml`,
+`InnerHtml`, `Children`, `ParentElement`, `Matches`, `Closest`) are C# 14 extension members: the calling project needs the
+C# 14 compiler (the .NET 10 SDK or later, with a `LangVersion` of `14` or `latest`) and the `using` of their namespace
+(`LyraEuropa.Documents.Pdf.Text`, `LyraEuropa.Documents.Html`).
 
 ## Dependencies
 
