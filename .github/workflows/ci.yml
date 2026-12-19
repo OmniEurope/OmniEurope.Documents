@@ -26,14 +26,14 @@ jobs:
         with:
           global-json-file: global.json
       - name: Restore
-        run: dotnet restore OmniEurope.Documents.slnx
+        run: dotnet restore LyraEuropa.Documents.slnx
       - name: Build
         # Directory.Build.props sets TreatWarningsAsErrors: any warning fails this step.
-        run: dotnet build OmniEurope.Documents.slnx --configuration Release --no-restore
+        run: dotnet build LyraEuropa.Documents.slnx --configuration Release --no-restore
       - name: Unit tests (net11.0)
         # The package targets net10.0 and net11.0: each framework runs the suite under its own result file.
         run: >-
-          dotnet test --project tests/OmniEurope.Documents.Tests/OmniEurope.Documents.Tests.csproj
+          dotnet test --project tests/LyraEuropa.Documents.Tests/LyraEuropa.Documents.Tests.csproj
           --framework net11.0 --configuration Release --no-build --no-progress
           --report-trx --report-trx-filename tests-net11.trx --results-directory artifacts/tests-net11
       - name: Verify test results (net11.0)
@@ -42,11 +42,11 @@ jobs:
       - name: Unit tests (net10.0, with coverage)
         # global.json runs dotnet test on Microsoft.Testing.Platform: xunit.v3 is the runner.
         run: >-
-          dotnet test --project tests/OmniEurope.Documents.Tests/OmniEurope.Documents.Tests.csproj
+          dotnet test --project tests/LyraEuropa.Documents.Tests/LyraEuropa.Documents.Tests.csproj
           --framework net10.0 --configuration Release --no-build --no-progress
           --report-trx --report-trx-filename tests.trx --results-directory artifacts/tests
           --coverlet --coverlet-output-format cobertura
-          --coverlet-include '[OmniEurope.Documents]*' '[OmniEurope.Documents.Fonts]*'
+          --coverlet-include '[LyraEuropa.Documents]*' '[LyraEuropa.Documents.Fonts]*'
           --coverlet-exclude-by-attribute GeneratedCodeAttribute ExcludeFromCodeCoverageAttribute
       - name: Verify test results
         # A run that leaves no result file, executes no test, or reports a failed, errored, timed-out or
@@ -58,12 +58,12 @@ jobs:
         run: ./scripts/crap-gate.ps1 -CoverageRoot artifacts/tests -ReportPath artifacts/crap-scores.csv
       - name: Pack
         run: >-
-          dotnet pack src/OmniEurope.Documents/OmniEurope.Documents.csproj
+          dotnet pack src/LyraEuropa.Documents/LyraEuropa.Documents.csproj
           --configuration Release --no-build --output artifacts/package
       - name: Verify package
         # No dependency, every font embedded and licensed, symbols present, no build machine path leaked.
         shell: pwsh
-        run: ./.github/scripts/verify-package.ps1 -Directory artifacts/package -Fonts src/OmniEurope.Documents/Fonts/Bundled -ExtraFonts src/OmniEurope.Documents.Fonts/Fonts
+        run: ./.github/scripts/verify-package.ps1 -Directory artifacts/package -Fonts src/LyraEuropa.Documents/Fonts/Bundled -ExtraFonts src/LyraEuropa.Documents.Fonts/Fonts
       - name: Record validated package provenance
         shell: pwsh
         run: |
@@ -87,12 +87,12 @@ jobs:
         with:
           global-json-file: global.json
       - name: Restore
-        run: dotnet restore OmniEurope.Documents.slnx
+        run: dotnet restore LyraEuropa.Documents.slnx
       - name: Build
-        run: dotnet build OmniEurope.Documents.slnx --configuration Release --no-restore
+        run: dotnet build LyraEuropa.Documents.slnx --configuration Release --no-restore
       - name: Integration tests (net10.0)
         run: >-
-          dotnet test --project tests/OmniEurope.Documents.StressTests/OmniEurope.Documents.StressTests.csproj
+          dotnet test --project tests/LyraEuropa.Documents.StressTests/LyraEuropa.Documents.StressTests.csproj
           --framework net10.0 --configuration Release --no-build --no-progress
           --report-trx --report-trx-filename integration.trx --results-directory artifacts/integration
       - name: Verify test results (net10.0)
@@ -100,7 +100,7 @@ jobs:
         run: ./.github/scripts/verify-trx.ps1 -Directory artifacts/integration -Name integration.trx
       - name: Integration tests (net11.0)
         run: >-
-          dotnet test --project tests/OmniEurope.Documents.StressTests/OmniEurope.Documents.StressTests.csproj
+          dotnet test --project tests/LyraEuropa.Documents.StressTests/LyraEuropa.Documents.StressTests.csproj
           --framework net11.0 --configuration Release --no-build --no-progress
           --report-trx --report-trx-filename integration-net11.trx --results-directory artifacts/integration-net11
       - name: Verify test results (net11.0)

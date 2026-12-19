@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: EUPL-1.2 -->
-# OmniEurope.Documents
+# LyraEuropa.Documents
 
 A .NET library to **create, edit, convert and read documents**: Word, Excel, PDF, Markdown and CSV. One
 NuGet package, no user interface, no dependency, licensed under EUPL-1.2.
@@ -43,7 +43,7 @@ format of a field (date with its pattern, time, number, percent, special) that `
 `PdfFieldValue.Date` and `PdfFieldValue.Number` fill a field in its format, and `PdfForm.AddSignatureField` adds an
 empty signature field that `PdfSigner` can sign (`PdfSignatureOptions.FieldName`). The conversions to PDF write the
 document information given in their options (`Information`: title, author, subject, keywords, creator, producer)
-in the Info dictionary and the XMP metadata; a producer left empty reads `OmniEurope.Documents`.
+in the Info dictionary and the XMP metadata; a producer left empty reads `LyraEuropa.Documents`.
 
 `PdfToWord`, `PdfToMarkdown` and `PdfToHtml` rebuild paragraphs, headings, simple tables and images from the text layer
 of a PDF; a page with no text layer is listed in `ScannedPages`, and the text an application's recogniser
@@ -73,7 +73,7 @@ point at the paragraph an edit will touch. Document text is always encoded and o
 `mailto` links keep their address.
 
 Word to HTML and Excel to HTML write no `style` attribute: the formatting of each element is a generated class
-(`omni-s0`, `omni-s1`..., identical formatting sharing one class) of a single style sheet, so the page shows under a
+(`lyra-s0`, `lyra-s1`..., identical formatting sharing one class) of a single style sheet, so the page shows under a
 strict Content-Security-Policy without `'unsafe-inline'`:
 
 - `StyleSheetHref` links the sheet (`<link rel="stylesheet">`) instead of embedding it; serve its text
@@ -124,33 +124,33 @@ Companion tools: HTML parsing and sanitising, text diff (lines and words).
 
 One package, one namespace per format, conversions on their own:
 
-- `OmniEurope.Documents.Pdf`
-- `OmniEurope.Documents.Pdf.Text` (`page.Letters`, `page.Images`, `page.Text`: the text and images of a page)
-- `OmniEurope.Documents.Pdf.Forms` (`PdfForm`: read, fill and flatten interactive forms)
-- `OmniEurope.Documents.Pdf.Signing` (`PdfSigner`: PAdES baseline B-B signing and verification)
-- `OmniEurope.Documents.Word`
-- `OmniEurope.Documents.Word.Editing` (`WordEditor`: in-place edits, tracked changes accepted or rejected)
-- `OmniEurope.Documents.Word.Validation` (`WordSchemaValidator`: validation against the ECMA-376 schemas)
-- `OmniEurope.Documents.Excel` (`XlsxWorkbook.Recalculate`: formula recalculation)
-- `OmniEurope.Documents.Excel.Values` (`CellReference`, `ExcelDate`, `NumberFormatter`: A1 references, serial dates
+- `LyraEuropa.Documents.Pdf`
+- `LyraEuropa.Documents.Pdf.Text` (`page.Letters`, `page.Images`, `page.Text`: the text and images of a page)
+- `LyraEuropa.Documents.Pdf.Forms` (`PdfForm`: read, fill and flatten interactive forms)
+- `LyraEuropa.Documents.Pdf.Signing` (`PdfSigner`: PAdES baseline B-B signing and verification)
+- `LyraEuropa.Documents.Word`
+- `LyraEuropa.Documents.Word.Editing` (`WordEditor`: in-place edits, tracked changes accepted or rejected)
+- `LyraEuropa.Documents.Word.Validation` (`WordSchemaValidator`: validation against the ECMA-376 schemas)
+- `LyraEuropa.Documents.Excel` (`XlsxWorkbook.Recalculate`: formula recalculation)
+- `LyraEuropa.Documents.Excel.Values` (`CellReference`, `ExcelDate`, `NumberFormatter`: A1 references, serial dates
   and number formats)
-- `OmniEurope.Documents.Excel.Editing` (`XlsxEditor`: in-place cell edits)
-- `OmniEurope.Documents.Markdown`
-- `OmniEurope.Documents.Csv`
-- `OmniEurope.Documents.Html`
-- `OmniEurope.Documents.Diff`
-- `OmniEurope.Documents.Conversion` (Word to PDF, Word to HTML, Word to Markdown, Excel to PDF, Excel to HTML,
+- `LyraEuropa.Documents.Excel.Editing` (`XlsxEditor`: in-place cell edits)
+- `LyraEuropa.Documents.Markdown`
+- `LyraEuropa.Documents.Csv`
+- `LyraEuropa.Documents.Html`
+- `LyraEuropa.Documents.Diff`
+- `LyraEuropa.Documents.Conversion` (Word to PDF, Word to HTML, Word to Markdown, Excel to PDF, Excel to HTML,
   HTML and Markdown to Word or PDF, images to PDF; `WordFieldUpdater`: tables of contents and fields updated from
   the layout)
 
 Shared building blocks the formats rely on, public for direct use:
 
-- `OmniEurope.Documents.Fonts` (`TrueTypeFont`, `TrueTypeSubsetter`, `FontLibrary`: font reading, subsetting and the
+- `LyraEuropa.Documents.Fonts` (`TrueTypeFont`, `TrueTypeSubsetter`, `FontLibrary`: font reading, subsetting and the
   shipped font set)
-- `OmniEurope.Documents.Charts` (`Chart`, `ChartSeries`: the chart model shared by Excel and Word)
-- `OmniEurope.Documents.Imaging` (`ImageDecoder`, `PngCodec`, `JpegEncoder`, `ImageScaler`, `RasterImage`: image
+- `LyraEuropa.Documents.Charts` (`Chart`, `ChartSeries`: the chart model shared by Excel and Word)
+- `LyraEuropa.Documents.Imaging` (`ImageDecoder`, `PngCodec`, `JpegEncoder`, `ImageScaler`, `RasterImage`: image
   codecs and rasters)
-- `OmniEurope.Documents.Text` (`TextEncodingDetector`, `Windows1252Encoding`: text encoding detection)
+- `LyraEuropa.Documents.Text` (`TextEncodingDetector`, `Windows1252Encoding`: text encoding detection)
 
 ## Untrusted input on a server
 
@@ -174,12 +174,12 @@ converts and saves documents compiles unchanged; the rest follows this table (th
 
 | Used in 1.3 | In 1.4 |
 | --- | --- |
-| `page.Text`, `page.Letters`, `page.Images` on a `PdfPage` | Add `using OmniEurope.Documents.Pdf.Text;`. The calls are unchanged. |
+| `page.Text`, `page.Letters`, `page.Images` on a `PdfPage` | Add `using LyraEuropa.Documents.Pdf.Text;`. The calls are unchanged. |
 | `page.Document` on a `PdfPage` | Removed: keep the `PdfDocument` the page was read from (`document.GetPage(n)`, `document.Pages`). |
 | `cell.Worksheet` on an `XlsxCell`, `sheet.Workbook` on an `XlsxWorksheet` | Removed: keep the workbook and the sheet the cell was reached from. |
-| `CellReference`, `ExcelDate`, `NumberFormatter` | Add `using OmniEurope.Documents.Excel.Values;` (they moved from `OmniEurope.Documents.Excel`). |
-| `WordContentControlKind` | Add `using OmniEurope.Documents.Word;` (it moved from `OmniEurope.Documents.Word.Editing`). |
-| `node.QuerySelector(...)`, `node.OuterHtml`, `node.InnerHtml`, `node.Children`, `node.ParentElement`, `element.Matches(...)`, `element.Closest(...)` on HTML nodes | Add `using OmniEurope.Documents.Html;` where the code did not already import it (for example when the node comes from a method of another namespace). The calls are unchanged. |
+| `CellReference`, `ExcelDate`, `NumberFormatter` | Add `using LyraEuropa.Documents.Excel.Values;` (they moved from `LyraEuropa.Documents.Excel`). |
+| `WordContentControlKind` | Add `using LyraEuropa.Documents.Word;` (it moved from `LyraEuropa.Documents.Word.Editing`). |
+| `node.QuerySelector(...)`, `node.OuterHtml`, `node.InnerHtml`, `node.Children`, `node.ParentElement`, `element.Matches(...)`, `element.Closest(...)` on HTML nodes | Add `using LyraEuropa.Documents.Html;` where the code did not already import it (for example when the node comes from a method of another namespace). The calls are unchanged. |
 
 The members that keep their call syntax on `PdfPage` and on the HTML nodes are now C# 14 extension members: the calling
 project needs the C# 14 compiler (the .NET 10 SDK or later, with a `LangVersion` of `14` or `latest`). A project on an
@@ -200,10 +200,10 @@ Third-party data shipped in the package:
 - the Liberation (Sans, Serif, Mono), Carlito and Caladea fonts and Noto Sans Symbols 2 (release
   `NotoSansSymbols2-v2.008` of https://github.com/notofonts/symbols, unhinted TrueType), under the SIL Open
   Font License 1.1 (free commercial use, embedding allowed, sold only with software; licences in
-  `src/OmniEurope.Documents/Fonts/Bundled/LICENSE-*.txt`, packed under `fonts/`);
-- in the separate `OmniEurope.Documents.Fonts.dll` of the same package, loaded only when an application calls it,
+  `src/LyraEuropa.Documents/Fonts/Bundled/LICENSE-*.txt`, packed under `fonts/`);
+- in the separate `LyraEuropa.Documents.Fonts.dll` of the same package, loaded only when an application calls it,
   the Selawik, Gelasio, Noto Sans, Noto Serif, Roboto, Open Sans and Lato fonts, under the SIL Open Font License
-  1.1 (licences and their sources and hashes in `src/OmniEurope.Documents.Fonts/Fonts/LICENSE-*.txt` and
+  1.1 (licences and their sources and hashes in `src/LyraEuropa.Documents.Fonts/Fonts/LICENSE-*.txt` and
   `NOTICE.txt`, embedded in that assembly and packed under `fonts/extra/`). `DocumentFonts.Register(library)` adds
   them to a `FontLibrary` (`DocumentFonts.CreateLibrary()` returns a library holding them): Segoe UI draws
   with Selawik, Georgia with Gelasio, Aptos with Roboto (widths differ) and Aptos Serif with Noto Serif, each
@@ -213,22 +213,22 @@ Third-party data shipped in the package:
 - the Symbol font metrics of Adobe's Core 14 AFM files (`Symbol.afm` from
   https://download.macromedia.com/pub/developer/opentype/tech-notes/Core14_AFMs.zip), unmodified, with
   their licence `MustRead.html` (use, copy and distribution for any purpose, copyright notices kept,
-  modifications noted), in `src/OmniEurope.Documents/Fonts/Bundled/Adobe/`, packed under `fonts/adobe/`
+  modifications noted), in `src/LyraEuropa.Documents/Fonts/Bundled/Adobe/`, packed under `fonts/adobe/`
   and embedded in the assembly next to the metrics;
 - the Office Open XML schemas (W3C XML Schema) of ECMA-376 5th edition, from
   https://ecma-international.org/publications-and-standards/standards/ecma-376/: the transitional schemas of
   Part 4 (December 2016), the strict schemas of Part 1 (December 2016) and the content types and relationships
   schemas of Part 2 (December 2021), only those a Word package needs, unmodified, under Ecma's default copyright
   notice (copies and implementing works allowed, files unmodified, notice kept), in
-  `src/OmniEurope.Documents/Word/Schemas/` with their notice `NOTICE-Ecma.txt` (sources, archive hashes, the one
+  `src/LyraEuropa.Documents/Word/Schemas/` with their notice `NOTICE-Ecma.txt` (sources, archive hashes, the one
   in-memory workaround), embedded in the assembly and the notice packed under `schemas/`.
 
 ## Development
 
 ```powershell
 dotnet build                                                   # build
-dotnet test --project tests/OmniEurope.Documents.Tests         # fast tests (a few seconds)
-dotnet test --project tests/OmniEurope.Documents.StressTests   # long tests, before every release
+dotnet test --project tests/LyraEuropa.Documents.Tests         # fast tests (a few seconds)
+dotnet test --project tests/LyraEuropa.Documents.StressTests   # long tests, before every release
 ```
 
 The long tests read thousands of damaged files and large documents, and compare conversions run in

@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/LyraEuropa.Documents/LyraEuropa.Documents.csproj" />
+    <Project Path="src/LyraEuropa.Documents.Fonts/LyraEuropa.Documents.Fonts.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/LyraEuropa.Documents.Tests/LyraEuropa.Documents.Tests.csproj" />
+    <Project Path="tests/LyraEuropa.Documents.StressTests/LyraEuropa.Documents.StressTests.csproj" />
+  </Folder>
+</Solution>

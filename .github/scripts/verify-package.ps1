@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: EUPL-1.2
-# Fails unless the package declares no dependency, holds both assemblies (OmniEurope.Documents.dll and the extra
-# fonts assembly OmniEurope.Documents.Fonts.dll) for every target framework with their XML docs, embeds every font of each folder in its
+# Fails unless the package declares no dependency, holds both assemblies (LyraEuropa.Documents.dll and the extra
+# fonts assembly LyraEuropa.Documents.Fonts.dll) for every target framework with their XML docs, embeds every font of each folder in its
 # assembly and ships the licence file of every font family next to it (fonts/ and fonts/extra/), each one the SIL
 # Open Font License 1.1. It also checks
 # that the symbol package holds the portable PDB of each assembly, that the package version equals the release tag
@@ -16,8 +16,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$package = Get-ChildItem -LiteralPath $Directory -Filter 'OmniEurope.Documents.*.nupkg' -File | Where-Object { $_.Name -notlike '*.symbols.nupkg' } | Select-Object -First 1
-if (-not $package) { throw "No OmniEurope.Documents package in $Directory." }
+$package = Get-ChildItem -LiteralPath $Directory -Filter 'LyraEuropa.Documents.*.nupkg' -File | Where-Object { $_.Name -notlike '*.symbols.nupkg' } | Select-Object -First 1
+if (-not $package) { throw "No LyraEuropa.Documents package in $Directory." }
 
 $zip = [IO.Compression.ZipFile]::OpenRead($package.FullName)
 try {
@@ -44,15 +44,15 @@ try {
     if ($entries | Where-Object { $_ -match '(?i)\.pdb$' }) { throw "$($package.Name) contains an embedded PDB; symbols belong in the .snupkg." }
 
     foreach ($framework in $Frameworks) {
-        foreach ($file in 'OmniEurope.Documents.dll', 'OmniEurope.Documents.Fonts.dll') {
+        foreach ($file in 'LyraEuropa.Documents.dll', 'LyraEuropa.Documents.Fonts.dll') {
             if ($entries -notcontains "lib/$framework/$file") { throw "$($package.Name) has no lib/$framework/$file." }
         }
     }
 
-    $core = @($entries | Where-Object { $_ -like 'lib/*/OmniEurope.Documents.dll' })
-    if ($core.Count -eq 0) { throw "$($package.Name) holds no lib/*/OmniEurope.Documents.dll." }
-    $extra = @($entries | Where-Object { $_ -like 'lib/*/OmniEurope.Documents.Fonts.dll' })
-    if ($extra.Count -ne $core.Count) { throw "$($package.Name) holds $($extra.Count) lib/*/OmniEurope.Documents.Fonts.dll for $($core.Count) core assembly(ies)." }
+    $core = @($entries | Where-Object { $_ -like 'lib/*/LyraEuropa.Documents.dll' })
+    if ($core.Count -eq 0) { throw "$($package.Name) holds no lib/*/LyraEuropa.Documents.dll." }
+    $extra = @($entries | Where-Object { $_ -like 'lib/*/LyraEuropa.Documents.Fonts.dll' })
+    if ($extra.Count -ne $core.Count) { throw "$($package.Name) holds $($extra.Count) lib/*/LyraEuropa.Documents.Fonts.dll for $($core.Count) core assembly(ies)." }
     $assemblies = @($core) + @($extra)
     foreach ($assembly in $assemblies) {
         $doc = [IO.Path]::ChangeExtension($assembly, '.xml')
@@ -116,7 +116,7 @@ try {
             # Manifest resource names are stored as UTF-8 in the metadata string heap.
             $metadata = [Text.Encoding]::Latin1.GetString((Read-Entry $assembly))
             foreach ($file in $files) {
-                $resource = "OmniEurope.Documents.Fonts.$($file.Name)"
+                $resource = "LyraEuropa.Documents.Fonts.$($file.Name)"
                 if (-not $metadata.Contains($resource)) { throw "$assembly does not embed $resource." }
             }
         }

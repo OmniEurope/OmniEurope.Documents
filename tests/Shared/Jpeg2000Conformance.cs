@@ -2,7 +2,7 @@
 using System.Globalization;
 using System.Text;
 
-namespace OmniEurope.Documents.Tests;
+namespace LyraEuropa.Documents.Tests;
 
 /// <summary>A JPEG 2000 conformance sample, the reference planes it must decode to and the tolerance allowed.</summary>
 internal sealed record Jpeg2000Sample(string Group, string File, string Expected, int Tolerance, string Reference)
