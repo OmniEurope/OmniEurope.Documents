@@ -10,4 +10,10 @@ internal static class RedactGapCodes
     public static readonly GapCode RedactGlyphsMayMove = new(nameof(RedactGlyphsMayMove));
     public static readonly GapCode RedactFormsNestedTooDeep = new(nameof(RedactFormsNestedTooDeep));
     public static readonly GapCode RedactUndecodableForms = new(nameof(RedactUndecodableForms));
+    public static readonly GapCode RedactContentStillDrawnElsewhere = new(nameof(RedactContentStillDrawnElsewhere));
+    public static readonly GapCode RedactTextRemainsElsewhere = new(nameof(RedactTextRemainsElsewhere));
+    public static readonly GapCode RedactMetadataRemoved = new(nameof(RedactMetadataRemoved));
+    public static readonly GapCode RedactEmbeddedFilesKept = new(nameof(RedactEmbeddedFilesKept));
+    public static readonly GapCode RedactUnreadableContentLeftOut = new(nameof(RedactUnreadableContentLeftOut));
+    public static readonly GapCode RedactUnreadableContentKept = new(nameof(RedactUnreadableContentKept));
 }

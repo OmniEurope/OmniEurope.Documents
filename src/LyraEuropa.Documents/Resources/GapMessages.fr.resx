@@ -219,6 +219,24 @@
   <data name="RedactUndecodableForms" xml:space="preserve">
     <value>formulaires indécodables sous une zone supprimés en entier</value>
   </data>
+  <data name="RedactContentStillDrawnElsewhere" xml:space="preserve">
+    <value>un contenu supprimé sous une zone est aussi dessiné hors des zones, où il reste présent</value>
+  </data>
+  <data name="RedactTextRemainsElsewhere" xml:space="preserve">
+    <value>du texte supprimé reste présent hors des zones dans des annotations, des champs, des liens, des scripts ou un autre texte non expurgé</value>
+  </data>
+  <data name="RedactMetadataRemoved" xml:space="preserve">
+    <value>informations du document ou métadonnées contenant du texte supprimé retirées</value>
+  </data>
+  <data name="RedactEmbeddedFilesKept" xml:space="preserve">
+    <value>les fichiers joints et les médias hors des zones sont conservés sans être lus</value>
+  </data>
+  <data name="RedactUnreadableContentLeftOut" xml:space="preserve">
+    <value>contenu illisible d'une page expurgée omis</value>
+  </data>
+  <data name="RedactUnreadableContentKept" xml:space="preserve">
+    <value>contenu illisible hors des zones conservé sans y chercher le texte retiré</value>
+  </data>
   <!-- end of Word and Excel to PDF, PDF rendering and redaction -->
 
   <!-- HTML, Markdown and HTML to Word: Html*, Markdown*, HtmlToWord* -->

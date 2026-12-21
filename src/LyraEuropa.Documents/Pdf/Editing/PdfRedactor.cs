@@ -17,8 +17,9 @@ public sealed record PdfRedactionOptions
     public PdfColor Fill { get; init; } = PdfColor.Black;
 
     /// <summary>Also drop the document information (only the producer is written: the library's name, the source's
-    /// producer being metadata too) and the pages' XMP metadata. Otherwise the information is kept and the producer
-    /// follows the rule of <see cref="PdfInformation"/>.</summary>
+    /// producer being metadata too) and the XMP metadata of the pages and of what they draw. Otherwise they are kept,
+    /// except an entry or a packet that carries removed text (listed in the gaps), and the producer follows the rule of
+    /// <see cref="PdfInformation"/>.</summary>
     public bool RemoveMetadata { get; init; }
 }
 
@@ -36,15 +37,18 @@ public sealed record PdfRedactionResult(byte[] Pdf, int RemovedGlyphs, string Re
 /// whose box meets an area is removed whole (the text after it keeps its place); an image an area covers is removed,
 /// one it meets is redrawn with the pixels under the area in the fill colour; inline images an area meets and forms
 /// that cannot be rewritten are removed whole; forms an area meets are rewritten; annotations whose rectangle meets
-/// an area are removed; marked content around removed text loses its replacement texts. The areas are then painted.
-/// The new file is written like <see cref="PdfEditor"/> writes one (document-level structures such as the outline
-/// and forms are not carried over), so the original content streams are not in it. Vector graphics and shadings
-/// under an area are painted over, not removed (listed in the gaps).
+/// an area are removed, with their pop-up windows and the replies to them; marked content around what lies under an
+/// area loses its replacement texts. The areas are then painted.
+/// The new file is written like <see cref="PdfEditor"/> writes one (document-level structures such as the outline,
+/// the structure tree and forms are not carried over), and nothing in it leads to what was removed: a drawing that
+/// a page only names, without drawing it, leaves too. What stays is listed in the gaps: content that is also drawn
+/// outside the areas, removed text that notes, links or fields repeat there, embedded files, and vector graphics
+/// and shadings under an area, which are painted over and not removed.
 /// </summary>
+/// <remarks>Two hints are not removed and not reported: an embedded font keeps the shapes of the letters it had, and
+/// the room a removed text took stays as wide as it was.</remarks>
 public static class PdfRedactor
 {
-    private static readonly HashSet<string> PathOperators = new(StringComparer.Ordinal) { "m", "l", "c", "v", "y", "re", "sh" };
-
     /// <summary>Redacts the areas; the document itself is left unchanged.</summary>
     /// <exception cref="PdfRedactionException">A page that has areas (or a form drawn there under an area) shows a
     /// non-empty string with a font that cannot be resolved: no <c>Tf</c> before it, or a <c>Tf</c> naming a font absent
@@ -55,37 +59,49 @@ public static class PdfRedactor
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(redactions);
+        return Redact(document, redactions, options, null);
+    }
+
+    private static PdfRedactionResult Redact(PdfDocument document, IEnumerable<PdfRedaction> redactions, PdfRedactionOptions? options, Func<string, bool>? target)
+    {
         options ??= new PdfRedactionOptions();
         var byPage = redactions.GroupBy(r => r.PageNumber).ToDictionary(g => document.GetPage(g.Key).Number, g => g.Select(r => r.Area.Normalize()).ToList());
+        var redacts = byPage.Count > 0 || target is not null;
         var table = new PdfObjectTable();
         var catalog = table.Reserve();
         var tree = table.Reserve();
-        var copier = new PdfObjectCopier(table);
-        var numbers = (ISet<int>)document.Pages.Select(p => p.Reference?.Number ?? -1).ToHashSet();
+        var copier = new PdfObjectCopier(table) { LeaveOut = (dictionary, key) => (options.RemoveMetadata && key == "Metadata") || (redacts && IsBeside(dictionary, key)) };
         foreach (var page in document.Pages)
         {
             copier.Reserve(page);
         }
 
-        var totals = new Totals();
-        var pages = new List<Func<PdfReference>>();
-        foreach (var page in document.Pages)
-        {
-            var areas = byPage.GetValueOrDefault(page.Number);
-            pages.Add(areas is null && !options.RemoveMetadata
-                ? () => copier.CopyPage(page, tree, numbers)
-                : RedactPage(page, areas ?? [], options, table, copier, tree, numbers, totals));
-        }
+        var context = new RedactionContext(document.Store, options.Fill, copier, new RemovedText(target));
+        var plan = redacts ? new RedactionPlan(document, byPage, context) : null;
 
-        // Every page has identified its replacement properties before any shared source object is copied.
-        var kids = pages.Select(copy => (PdfObject)copy()).ToList();
+        // Everything that leaves is known before anything is copied, whichever page or object leads to it first.
+        plan?.Prepare(copier, target is not null);
+        var numbers = (ISet<int>)document.Pages.Select(p => p.Reference?.Number ?? -1).ToHashSet();
+        var kids = document.Pages.Select(page => (PdfObject)copier.CopyPage(page, tree, numbers, entries: plan?[page].Entries, resources: plan?[page].Resources)).ToList();
         table.Set(tree, new PdfDictionary().SetName("Type", "Pages").Set("Kids", new PdfArray(kids)).SetNumber("Count", kids.Count));
         table.Set(catalog, new PdfDictionary().SetName("Type", "Catalog").Set("Pages", tree));
-        var info = options.RemoveMetadata ? new PdfDictionary().Set("Producer", PdfString.FromText(PdfEditor.LibraryName)) : PdfEditor.Information(document.Information);
+        var residue = new RedactionResidue(document.Store, table, context.Removed, context.Gaps);
+        if (redacts)
+        {
+            residue.Scan();
+        }
+
+        var information = redacts && !options.RemoveMetadata ? residue.Clean(document.Information) : document.Information;
+        var info = options.RemoveMetadata ? new PdfDictionary().Set("Producer", PdfString.FromText(PdfEditor.LibraryName)) : PdfEditor.Information(information);
         using var output = new MemoryStream();
         table.Write(output, catalog, table.Add(info));
-        return new PdfRedactionResult(output.ToArray(), totals.Glyphs, totals.Text.ToString(), totals.RemovedImages, totals.BlankedImages, totals.Annotations, totals.Gaps.Messages) { GapDetails = totals.Gaps.ToList() };
+        return new PdfRedactionResult(output.ToArray(), context.RemovedGlyphs, context.RemovedText.ToString(), context.RemovedImages, context.BlankedImages, plan?.RemovedAnnotations ?? 0, context.Gaps.Messages) { GapDetails = context.Gaps.ToList() };
     }
+
+    // Entries that lead beside what the pages show, to the same content in another form: the private data of the
+    // applications, the parts and the structure of the document, which are not carried over.
+    private static bool IsBeside(PdfDictionary dictionary, string key) =>
+        key is "PieceInfo" or "DPart" || (key == "SD" && (dictionary.ContainsKey("S") || dictionary.ContainsKey("D")));
 
     /// <summary>The areas of every occurrence of <paramref name="text"/> on the pages, compared ordinally (or ignoring
     /// case), in page order. Each line of the page layout is searched as its words joined by single spaces, so an
@@ -109,132 +125,22 @@ public static class PdfRedactor
     }
 
     /// <summary>Redacts every occurrence of <paramref name="text"/> (<see cref="FindText(PdfDocument, string, bool)"/>):
-    /// its glyphs are removed from the content, not only covered. With no occurrence, the document is still rewritten.</summary>
+    /// its glyphs are removed from the content, not only covered. With no occurrence, the document is still rewritten.
+    /// Where the text is not drawn on a page line (information, notes, links, over two lines...) it is dropped or listed in the gaps.</summary>
     /// <exception cref="ArgumentException"><paramref name="text"/> is empty.</exception>
-    /// <exception cref="PdfRedactionException">See <see cref="Redact"/>.</exception>
+    /// <exception cref="PdfRedactionException">See <see cref="Redact(PdfDocument, IEnumerable{PdfRedaction}, PdfRedactionOptions)"/>.</exception>
     public static PdfRedactionResult RedactText(PdfDocument document, string text, bool ignoreCase = false, PdfRedactionOptions? options = null) =>
-        Redact(document, FindText(document, text, ignoreCase), options);
+        Redact(document, FindText(document, text, ignoreCase), options, Contains(text, ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
 
     /// <summary>Redacts every match of <paramref name="pattern"/> (<see cref="FindText(PdfDocument, System.Text.RegularExpressions.Regex)"/>).</summary>
-    /// <exception cref="PdfRedactionException">See <see cref="Redact"/>.</exception>
+    /// <exception cref="PdfRedactionException">See <see cref="Redact(PdfDocument, IEnumerable{PdfRedaction}, PdfRedactionOptions)"/>.</exception>
     public static PdfRedactionResult RedactText(PdfDocument document, System.Text.RegularExpressions.Regex pattern, PdfRedactionOptions? options = null) =>
-        Redact(document, FindText(document, pattern), options);
+        Redact(document, FindText(document, pattern), options, value => pattern.Matches(value).Any(m => m.Length > 0));
 
-    /// <exception cref="PdfRedactionException">See <see cref="Redact"/>.</exception>
-    private static Func<PdfReference> RedactPage(PdfPage page, List<PdfRectangle> areas, PdfRedactionOptions options, PdfObjectTable table, PdfObjectCopier copier, PdfReference tree, ISet<int> numbers, Totals totals)
+    // The text as it is, or, unless it is short, whatever the spaces and line ends inside it.
+    private static Func<string, bool> Contains(string text, StringComparison comparison)
     {
-        var store = page.Store;
-        var pending = new List<(PdfReference Target, PdfObject Value)>();
-        PdfObject Register(PdfStream stream)
-        {
-            var placeholder = new PdfDictionary();
-            var target = table.Reserve();
-            copier.Substitute(placeholder, target);
-            pending.Add((target, stream));
-            return placeholder;
-        }
-
-        var context = new RedactionContext(store, areas, options.Fill, Register);
-        var content = page.ContentBytes();
-        var rewritten = areas.Count == 0 ? null : RedactionRewriter.Rewrite(context, content, page.Resources, Matrix.Identity, 0);
-        var body = rewritten?.Content ?? content;
-        var entries = new PdfDictionary();
-        foreach (var (key, value) in page.Dictionary.Entries.Where(e => !(options.RemoveMetadata && e.Key == "Metadata")))
-        {
-            entries.Set(key, value);
-        }
-
-        if (areas.Count > 0)
-        {
-            entries.Set("Contents", Register(RedactionContext.Compressed(Painted(body, areas, options.Fill))));
-            entries.Set("Annots", Annotations(store, page, areas, totals));
-
-            // The thumbnail is a picture of the page before redaction.
-            entries.Remove("Thumb");
-            if (ContentStreamReader.Read(body).Any(o => PathOperators.Contains(o.Operator)))
-            {
-                context.Gaps.Add(DocumentGap.Of(RedactGapCodes.RedactVectorsPaintedOver));
-            }
-        }
-
-        // Delay copying until every rewritten form and mark has identified its replacement texts. A named
-        // property can be shared by aliases, forms and unredacted occurrences; none may retain its old text.
-        foreach (var properties in context.ReplacementProperties)
-        {
-            var target = table.Reserve();
-            copier.Substitute(properties, target);
-            pending.Add((target, RedactionRewriter.WithoutReplacementText(properties)));
-        }
-
-        totals.Add(context);
-        return () =>
-        {
-            foreach (var (target, value) in pending)
-            {
-                table.Set(target, copier.CopyObject(store, value));
-            }
-
-            return copier.CopyPage(page, tree, numbers, entries: entries, resources: rewritten?.Resources ?? page.Resources);
-        };
-    }
-
-    // The page's own drawing inside q/Q (whatever it leaves in the graphics state), then the areas filled.
-    private static byte[] Painted(byte[] content, List<PdfRectangle> areas, PdfColor fill)
-    {
-        var rgb = FormattableString.Invariant($"{fill.R / 255.0:0.###} {fill.G / 255.0:0.###} {fill.B / 255.0:0.###} rg\n");
-        var rectangles = string.Concat(areas.Select(a => FormattableString.Invariant($"{a.Left:0.###} {a.Bottom:0.###} {a.Width:0.###} {a.Height:0.###} re\n")));
-        return [.. "q\n"u8, .. content, .. "\nQ\nq\n"u8, .. System.Text.Encoding.ASCII.GetBytes(rgb + rectangles + "f\nQ\n")];
-    }
-
-    private static PdfArray? Annotations(Reading.PdfObjectStore store, PdfPage page, List<PdfRectangle> areas, Totals totals)
-    {
-        if (store.Get<PdfArray>(page.Dictionary, "Annots") is not { } annotations)
-        {
-            return null;
-        }
-
-        var kept = new List<PdfObject>();
-        foreach (var item in annotations.Items)
-        {
-            var rect = store.Resolve(item) is PdfDictionary annotation && store.Get<PdfArray>(annotation, "Rect") is { Count: 4 } r
-                ? new PdfRectangle(Number(store, r[0]), Number(store, r[1]), Number(store, r[2]), Number(store, r[3])).Normalize()
-                : (PdfRectangle?)null;
-            if (rect is { } box && areas.Any(a => box.Left < a.Right && box.Right > a.Left && box.Bottom < a.Top && box.Top > a.Bottom))
-            {
-                totals.Annotations++;
-            }
-            else
-            {
-                kept.Add(item);
-            }
-        }
-
-        return new PdfArray(kept);
-    }
-
-    private static double Number(Reading.PdfObjectStore store, PdfObject value) => store.Resolve(value) is PdfNumber n ? n.Value : 0;
-
-    private sealed class Totals
-    {
-        public int Glyphs { get; private set; }
-
-        public System.Text.StringBuilder Text { get; } = new();
-
-        public int RemovedImages { get; private set; }
-
-        public int BlankedImages { get; private set; }
-
-        public int Annotations { get; set; }
-
-        public GapSet Gaps { get; } = new();
-
-        public void Add(RedactionContext context)
-        {
-            Glyphs += context.RemovedGlyphs;
-            Text.Append(context.RemovedText);
-            RemovedImages += context.RemovedImages;
-            BlankedImages += context.BlankedImages;
-            Gaps.UnionWith(context.Gaps);
-        }
+        var joined = RemovedText.WithoutSpaces(text);
+        return value => value.Contains(text, comparison) || (joined.Length > 3 && RemovedText.WithoutSpaces(value).Contains(joined, comparison));
     }
 }

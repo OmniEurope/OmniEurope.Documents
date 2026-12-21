@@ -31,6 +31,7 @@ internal sealed class PdfFontDecoder
 
     public PdfFontDecoder(PdfObjectStore store, PdfDictionary font)
     {
+        Dictionary = font;
         var subtype = store.Get(font, "Subtype") is PdfName s ? s.Value : "Type1";
         BaseFont = store.Get(font, "BaseFont") is PdfName b ? b.Value : subtype;
         IsComposite = subtype == "Type0";
@@ -68,6 +69,9 @@ internal sealed class PdfFontDecoder
         Ascent = Math.Clamp(store.Number(Descriptor, "Ascent", 750) / 1000, 0.3, 1.5);
         Descent = Math.Clamp(store.Number(Descriptor, "Descent", -250) / 1000, -0.8, 0);
     }
+
+    /// <summary>The font dictionary the decoder was made from.</summary>
+    public PdfDictionary Dictionary { get; }
 
     public string BaseFont { get; }
 

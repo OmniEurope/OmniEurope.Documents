@@ -67,6 +67,9 @@ internal sealed class PdfCMap
         }
     }
 
+    /// <summary>Every text a code is mapped to.</summary>
+    public IEnumerable<string> Texts => _unicode.Values;
+
     public string? ToUnicode(uint code) => _unicode.TryGetValue(code, out var text) ? text : null;
 
     public int ToCid(uint code)

@@ -49,6 +49,14 @@ deep or undecodable, tiling patterns whose cell shows text or images); vector gr
 painted over, not removed. `PdfRedactor.FindText` lists the areas of a string or a regular expression on every page
 and `PdfRedactor.RedactText` redacts them the same way.
 
+No object of the redacted file leads to what was removed, and what stays is listed in `PdfRedactionResult.Gaps`: check it
+before sending the file. Reported: content also drawn outside the areas, removed text that notes, links, fields or
+scripts repeat, attached files and media (kept unread), content that cannot be decoded, metadata dropped because it
+carried removed text. Not detected:
+the same words drawn as page text elsewhere when you redact by area (use `RedactText`), words inside images or drawn as
+outlines, and names in the file's syntax (resource, glyph or button state names). Not removed: the letter shapes and
+character map of an embedded font, and the width of the gap a removed text leaves, which hints at its length.
+
 `PdfStamper.AddText` writes text at a position, `PdfStamper.StampImage` places an image and
 `PdfStamper.Watermark` writes text across the chosen pages (angle, opacity, in front of or behind the content). `PdfForm.SetFormat` writes the
 format of a field (date with its pattern, time, number, percent, special) that `PdfFormField.Format` reads,

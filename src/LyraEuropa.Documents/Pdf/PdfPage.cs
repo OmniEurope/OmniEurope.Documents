@@ -55,7 +55,15 @@ public sealed class PdfPage
     /// streams that could not be decoded and were left out.</summary>
     internal byte[] ContentBytes(out int unreadable)
     {
-        unreadable = 0;
+        (var content, _, unreadable) = ReadContents();
+        return content;
+    }
+
+    /// <summary>The content of the page as <see cref="ContentBytes(out int)"/> gives it, with the streams it comes from
+    /// and where each one ends in it.</summary>
+    internal (byte[] Content, IReadOnlyList<(PdfStream Stream, long End)> Parts, int Unreadable) ReadContents()
+    {
+        var unreadable = 0;
         var contents = Store.Get(Dictionary, "Contents");
         var parts = contents switch
         {
@@ -63,6 +71,7 @@ public sealed class PdfPage
             PdfArray array => array.Items.Select(Store.Resolve).OfType<PdfStream>().ToList(),
             _ => new List<PdfStream>(),
         };
+        var ends = new List<(PdfStream, long)>();
         using var output = new MemoryStream();
         foreach (var part in parts)
         {
@@ -77,9 +86,10 @@ public sealed class PdfPage
             }
 
             output.WriteByte((byte)'\n');
+            ends.Add((part, output.Position));
         }
 
-        return output.ToArray();
+        return (output.ToArray(), ends, unreadable);
     }
 }
 
