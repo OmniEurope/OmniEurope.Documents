@@ -78,15 +78,43 @@ The reader loses, each kind with a gap whose code ends in `Removed`:
 | Names of special inks and of uncommon embedded fonts | `RedactResourceNamesRemoved` |
 | Content no page shows, such as earlier versions | `RedactUnusedContentRemoved` |
 
-What stays can then only be on the pages. Reported: content also drawn outside the areas; removed words that a page still
-shows (words of four letters or more with a capital or a digit, except very common ones, and lines of eight characters
-or more); what `RedactText` was asked for and did not redact; and letters whose font does not say what they are.
-Not detected: shorter or lower-case words that a page still shows, a removed word that a page shows inside a longer one or
-spelled otherwise (search each name with `RedactText`), words inside images or drawn as outlines, and text that a page
-draws outside its edges or behind something else, or bytes added after the pixels of a fax (CCITT) image, which stay. Damaged data that a page draws is kept and
-reported. Not removed: the width of the gap a removed text leaves,
-which hints at its length. The letters that no page uses any more lose their shape in compact (CFF) and composite TrueType
-fonts; a Type 1 font and a simple TrueType font keep theirs.
+Text that is painted with nothing is left out like invisible text: letters of size 0 or fully transparent (`ca`, `CA`), and text a form
+hides with the state it is drawn in. The visible layers are those a viewer shows on opening, a layer that says itself how it
+is seen on screen (`/AS`) included.
+
+What stays can then only be on the pages. Reported, page by page:
+
+- content also drawn outside the areas, and what `RedactText` was asked for and did not redact;
+- removed words that a page still shows: words of four letters or more with a capital, or with letters and digits, except very common
+  ones, and lines of eight characters or more;
+- removed numbers that a page still shows, alone or in a sentence, whatever separates their digits (spaces, points, commas, hyphens,
+  slashes, brackets, a plus sign) and with or without their decimals: a number of five digits or more, or of eight digits or more when spaces
+  cut it (a telephone, an account); its last eight digits are enough when it has more. A number of four digits counts when it stands
+  alone and is not a year from 1900 to 2099;
+- text whose letters nobody can identify: their font does not say what they are, or the document does not give the font (some
+  viewers draw it all the same; under an area, the redaction is refused);
+- damaged or doubtful data that a page draws and that is kept: an image whose colours, and so whose length, are unknown, a JPEG image without
+  its end mark, a function with words that compute nothing.
+
+Not reported, so read the pages before you send the document:
+
+- numbers of one to three digits, years, and numbers of four digits beside others: they are on most pages, and the gap would say
+  nothing any more. A date is found with its digits in the same order only (`31/07/1985` is not `1985-07-31`), a part of a
+  number is another number, and a number cut by spaces into less than eight digits in all is not put together;
+- words of one to three letters, lower-case and very common words, a removed word inside a longer one, spelled otherwise, or drawn in
+  several pieces (a whole removed line of eight characters or more is found all the same): search each name with `RedactText`;
+- words inside images or drawn as outlines;
+- text that a page draws and nobody sees for another reason than those above, which stays in the file: outside the edges of the page, of
+  a form, of a pattern or of a clipping path, behind something else, in the colour of the paper, at a tiny size, used only as a clipping
+  path (rendering mode 7), or with a glyph of a Type 3 font that has no drawing;
+- bytes hidden in data that is drawn and has no room for a check: after the pixels of a fax (CCITT) image, inside the compressed data of a
+  JPEG, JPEG 2000 or JBIG2 image, after the last point of a mesh shading;
+- names and bytes hidden in an embedded font: the glyph names of a TrueType font (`post`), the end of its `cvt` table and the gaps of its
+  `glyf` table, and the readable part of a Type 1 font other than its name, notices and comments; the name of a font that is not embedded
+  stays because viewers look for it, and is compared with the removed text.
+
+Not removed: the width of the gap a removed text leaves, which hints at its length. The letters that no page uses any more lose
+their shape in compact (CFF) and composite TrueType fonts; a Type 1 font and a simple TrueType font keep theirs.
 
 With `KeepOnlyDisplayedContent = false`, notes, links and fields stay as they are and are only compared with the removed
 text. A comparison cannot recognise every way of writing a text again: read the document before sending it. Reported:
@@ -99,11 +127,11 @@ text. A comparison cannot recognise every way of writing a text again: read the 
   end, or a text that left with a removed note, link or description;
 - metadata dropped because it repeated removed text;
 - attached files, media and electronic signatures, kept as they are;
+- removed words and numbers that a page still shows, seen or not, by the same rules as above;
 - what could not be checked: damaged content, data of an unknown kind, letters whose font does not say what they are
-  or where they are.
+  or where they are, or whose font the document does not give.
 
-Not detected in that mode: the same words drawn as page text elsewhere when you redact by area (use `RedactText`), invisible
-or hidden page text included; words inside images or drawn as outlines; names in the file's syntax (resources, glyphs, tags,
+Not detected in that mode: the words and numbers of a page that the rules above leave out (use `RedactText`); words inside images or drawn as outlines; names in the file's syntax (resources, glyphs, tags,
 fonts); text inside fonts, colour profiles, functions, character maps, image data, and after the end of compressed data; text in another encoding (Base64,
 hexadecimal, shifted letters); initials and other hints a person would understand; the author of a removed note named as the
 author of other notes; and the least telling words of a removed line (one or two digits, common words, words of two or three
