@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: EUPL-1.2
-namespace LyraEuropa.Documents.Pdf.Rendering.Fonts;
+namespace LyraEuropa.Documents.Pdf.Text;
 
 /// <summary>The 391 predefined strings of the Compact Font Format (string identifiers 0 to 390).</summary>
 internal static class CffStandardStrings

@@ -21,8 +21,10 @@ internal enum RemovedTextMatch
 /// document information, metadata, notes, links, fields, scripts. A value is read as it is and decoded
 /// (<see cref="RedactionTextForms"/>), whatever the case. It repeats removed text when it contains a removed line of
 /// four characters or more, spaces aside, or one of its words of four letters or digits or more. It resembles it when
-/// it contains a removed word of five or more inside a longer one, a shorter word that is a line of its own or, in a
-/// longer line, that has a capital or three digits and is no common word, or the same words without their accents.
+/// it contains a removed word of five or more inside a longer one (of four when it has a capital or a digit and is no
+/// common word), a shorter word that is a line of its own or, in a longer line, that has a capital or three digits and
+/// is no common word, the same words without their accents, the last eight digits of a longer number, or a line from
+/// right to left. The letters drawn are read in the order they were drawn in and in reading order (<see cref="RemovedGlyphs"/>).
 /// </summary>
 internal sealed class RemovedText(RedactionTarget? target)
 {
@@ -30,12 +32,14 @@ internal sealed class RemovedText(RedactionTarget? target)
     private readonly RemovedTextIndex _hints = new();
     private readonly RemovedTextIndex _authors = new();
     private readonly StringBuilder _line = new();
+    private readonly RemovedGlyphs _glyphs = new();
     private (double X, double Y)? _end;
 
     /// <summary>Adds a glyph drawn from <paramref name="start"/> to <paramref name="end"/> at a size of
     /// <paramref name="size"/>: a glyph away from the end of the last one starts a word, or a line when it is far.</summary>
     public void AddGlyph(string text, (double X, double Y) start, (double X, double Y) end, double size)
     {
+        _glyphs.Add(text, start, end, size);
         if (_end is { } last)
         {
             var gap = Math.Sqrt(((start.X - last.X) * (start.X - last.X)) + ((start.Y - last.Y) * (start.Y - last.Y)));
@@ -52,6 +56,24 @@ internal sealed class RemovedText(RedactionTarget? target)
         _line.Append(text);
         _end = end;
     }
+
+    /// <summary>Ends a page or a drawing: the letters added since the last one are read again in reading order, for
+    /// what the order they were drawn in, or the room between them, does not tell.</summary>
+    public void EndPage()
+    {
+        EndLine();
+        foreach (var line in _glyphs.TakeLines())
+        {
+            _drawn.Add(line);
+
+            // The same line from right to left, as some programs draw and store it.
+            _hints.AddLine(new string([.. line.Reverse()]));
+        }
+    }
+
+    /// <summary>Whether the text of a page may hold the text asked for in another spelling, or cut in pieces.</summary>
+    /// <exception cref="System.Text.RegularExpressions.RegexMatchTimeoutException">The pattern took longer than its limit.</exception>
+    public bool IsResembledIn(string page) => target?.Resembles(page) == true;
 
     /// <summary>Adds a text that was not drawn glyph by glyph: a note, a field value.</summary>
     public void Add(string text)
@@ -82,7 +104,7 @@ internal sealed class RemovedText(RedactionTarget? target)
     /// <exception cref="System.Text.RegularExpressions.RegexMatchTimeoutException">The pattern took longer than its limit.</exception>
     public RemovedTextMatch Find(string value, bool names = false)
     {
-        EndLine();
+        EndPage();
         if (string.IsNullOrWhiteSpace(value) || IsEmpty)
         {
             return RemovedTextMatch.None;
@@ -103,7 +125,7 @@ internal sealed class RemovedText(RedactionTarget? target)
                 return match;
             }
 
-            if (match != RemovedTextMatch.None || _hints.Find(read) != RemovedTextMatch.None || (!names && _authors.Find(read) != RemovedTextMatch.None))
+            if (match != RemovedTextMatch.None || target?.Resembles(form) == true || _hints.Find(read) != RemovedTextMatch.None || (!names && _authors.Find(read) != RemovedTextMatch.None))
             {
                 found = RemovedTextMatch.Similar;
             }

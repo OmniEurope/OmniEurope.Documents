@@ -18,7 +18,7 @@ namespace LyraEuropa.Documents.Pdf.Editing;
 internal sealed class RedactionResidue(PdfObjectStore store, PdfObjectTable table, RedactionContext context, IReadOnlyDictionary<int, int> drawnOn)
 {
     // Entries that hold no text: signature and check data, the character sets and family names of fonts.
-    private static readonly HashSet<string> NotText = new(StringComparer.Ordinal) { "Cert", "ByteRange", "CIDSystemInfo", "CheckSum", "CharSet", "Style", "FontFamily" };
+    private static readonly HashSet<string> NotText = new(StringComparer.Ordinal) { "Cert", "ByteRange", "CIDSystemInfo", "CheckSum", "CharSet", "FontFamily" };
 
     // Strings of a form of their own (a language, a font selection, an identifier, the table of an indexed colour space), where only
     // a whole word is no coincidence.
@@ -27,7 +27,7 @@ internal sealed class RedactionResidue(PdfObjectStore store, PdfObjectTable tabl
     private static readonly HashSet<string> Dates = new(StringComparer.Ordinal) { "M", "CreationDate", "ModDate" };
 
     // Entries whose names are chosen by who made the document.
-    private static readonly HashSet<string> Named = new(StringComparer.Ordinal) { "Dest", "D", "SD", "V", "DV", "AS" };
+    private static readonly HashSet<string> Named = new(StringComparer.Ordinal) { "Dest", "D", "SD", "V", "DV", "AS", "Name", "Separation", "DeviceN" };
 
     private static readonly HashSet<string> Media = new(StringComparer.Ordinal) { "Sound", "Movie", "Screen", "RichMedia", "3D" };
 
@@ -112,7 +112,7 @@ internal sealed class RedactionResidue(PdfObjectStore store, PdfObjectTable tabl
             case PdfString text:
                 ReadString(text, item);
                 break;
-            case PdfName { Value.Length: > 3 } name when Named.Contains(item.Key):
+            case PdfName { Value.Length: > 1 } name when Named.Contains(item.Key):
                 context.Check(name.Value, item.Page);
                 break;
             case PdfArray array:
@@ -138,7 +138,7 @@ internal sealed class RedactionResidue(PdfObjectStore store, PdfObjectTable tabl
 
     private void ReadItems(PdfArray array, Item item)
     {
-        var key = array.Items.FirstOrDefault() is PdfName { Value: "Indexed" or "ICCBased" } colours ? colours.Value : item.Key;
+        var key = array.Items.FirstOrDefault() is PdfName { Value: "Indexed" or "ICCBased" or "Separation" or "DeviceN" } colours ? colours.Value : item.Key;
         foreach (var value in array.Items.Where(HoldsText))
         {
             _pending.Push(item with { Value = value, Key = key });
@@ -180,7 +180,7 @@ internal sealed class RedactionResidue(PdfObjectStore store, PdfObjectTable tabl
             }
 
             // The states of a button are named after the choices it offers.
-            if (collects && item.Key == "AP" && key.Length > 3)
+            if (collects && item.Key == "AP" && key.Length > 1)
             {
                 context.Check(key, item.Page);
             }
@@ -201,6 +201,19 @@ internal sealed class RedactionResidue(PdfObjectStore store, PdfObjectTable tabl
         }
     }
 
+    // The comments and camera data of a picture; what follows a filter that hides them is not looked at.
+    private void ReadPicture(PdfStream stream, int page)
+    {
+        var filter = Resolve(stream["Filter"]);
+        filter = filter is PdfArray { Count: > 0 } several ? Resolve(several[^1]) : filter;
+        if (filter is PdfName { Value: "DCTDecode" or "JPXDecode" or "JBIG2Decode" } name && Read(stream, out _) is { } picture)
+        {
+            using var dropped = new MemoryStream();
+            DisplayedPictures.Of(name.Value, picture, dropped);
+            CheckAll(dropped.ToArray(), page);
+        }
+    }
+
     private void ReadStream(PdfStream stream, Item item)
     {
         switch (RedactionStreams.KindOf(stream, item.Key, item.Owner, Resolve))
@@ -213,6 +226,9 @@ internal sealed class RedactionResidue(PdfObjectStore store, PdfObjectTable tabl
                 break;
             case RedactionStreamKind.Text when Decoded(stream, item.Page) is { } text:
                 CheckAll(text, item.Page);
+                break;
+            case RedactionStreamKind.Data:
+                ReadPicture(stream, item.Page);
                 break;
             case RedactionStreamKind.CharacterMap when Decoded(stream, item.Page) is { } map:
                 // A code can stand for a whole word in the map from codes to text.
@@ -239,6 +255,7 @@ internal sealed class RedactionResidue(PdfObjectStore store, PdfObjectTable tabl
 
     private void ReadMetadata(PdfReference reference, PdfStream stream, Item item)
     {
+        // The comments and instructions of a packet are searched like its texts.
         var match = Metadata(stream) is { } texts ? texts.Select(t => context.Find(t, item.Page)).DefaultIfEmpty().Max() : RemovedTextMatch.Certain;
         if (match == RemovedTextMatch.Certain)
         {
@@ -268,7 +285,8 @@ internal sealed class RedactionResidue(PdfObjectStore store, PdfObjectTable tabl
             using var reader = XmlReader.Create(input, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
             var root = XDocument.Load(reader).Root!;
             return root.DescendantsAndSelf()
-                .SelectMany(e => e.Attributes().Where(a => !a.IsNamespaceDeclaration).Select(a => a.Value).Append(e.HasElements ? string.Concat(e.Nodes().OfType<XText>()) : e.Value)).Append(root.Value).ToList();
+                .SelectMany(e => e.Attributes().Where(a => !a.IsNamespaceDeclaration).Select(a => a.Value).Append(e.HasElements ? string.Concat(e.Nodes().OfType<XText>()) : e.Value)).Append(root.Value)
+                .Concat(root.Document!.DescendantNodes().Select(n => n switch { XComment comment => comment.Value, XProcessingInstruction { Target: not "xpacket" } instruction => instruction.Target + " " + instruction.Data, _ => null }).OfType<string>()).ToList();
         }
         catch (XmlException)
         {

@@ -151,7 +151,7 @@ internal sealed class DisplayedData(RedactionContext context, RedactionLosses lo
     {
         if (!_globals.TryGetValue(globals, out var reference))
         {
-            _globals[globals] = reference = Add(Changed(globals, data => DisplayedPictures.WithoutExtensions(data, out _)));
+            _globals[globals] = reference = Add(Changed(globals, data => DisplayedPictures.WithoutExtensions(data, Stream.Null)));
         }
 
         return reference;
@@ -198,15 +198,9 @@ internal sealed class DisplayedData(RedactionContext context, RedactionLosses lo
     // Pictures with a format of their own, which carries more than pixels.
     private byte[] Picture(byte[] data, string filter)
     {
-        var described = false;
-        var clean = filter switch
-        {
-            "DCTDecode" or "DCT" => DisplayedPictures.Jpeg(data, out described),
-            "JPXDecode" => DisplayedPictures.Jpeg2000(data, out described),
-            "JBIG2Decode" => DisplayedPictures.WithoutExtensions(data, out described),
-            _ => null,
-        };
-        if (described)
+        using var dropped = new MemoryStream();
+        var clean = DisplayedPictures.Of(filter, data, dropped);
+        if (dropped.Length > 0)
         {
             losses.Add(RedactGapCodes.RedactImageMetadataRemoved);
         }

@@ -50,6 +50,9 @@ internal sealed class PdfFontDecoder
     private readonly (double Origin, double Down) _defaultVertical;
     private readonly Dictionary<int, VerticalMetrics> _verticals = [];
     private readonly Dictionary<int, string> _names = [];
+    private readonly Dictionary<int, string> _builtIn = [];
+    private readonly bool _isEmbedded;
+    private readonly Lazy<int> _spaces;
     private readonly Lazy<(double X0, double Y0, double X1, double Y1)?>? _glyphBounds;
 
     public PdfFontDecoder(PdfObjectStore store, PdfDictionary font)
@@ -58,6 +61,7 @@ internal sealed class PdfFontDecoder
         var subtype = store.Get(font, "Subtype") is PdfName s ? s.Value : "Type1";
         BaseFont = store.Get(font, "BaseFont") is PdfName b ? b.Value : subtype;
         IsComposite = subtype == "Type0";
+        _spaces = new Lazy<int>(() => _toUnicode?.Texts.Count(t => t == " ") ?? 0);
         _toUnicode = Map(store, store.Get(font, "ToUnicode"));
         if (IsComposite)
         {
@@ -80,7 +84,9 @@ internal sealed class PdfFontDecoder
         else
         {
             Descriptor = store.Get<PdfDictionary>(font, "FontDescriptor");
-            _simpleTable = SimpleEncoding(store, font, subtype, _names);
+            var isUnknown = false;
+            _builtIn = (store.Get(font, "Encoding") is PdfName ? null : EmbeddedEncoding.Read(store, font, out isUnknown)) ?? _builtIn;
+            _simpleTable = SimpleEncoding(store, font, subtype, _builtIn, _names);
             ReadSimpleWidths(store, font);
             _defaultWidth = store.Number(Descriptor, "MissingWidth", 0);
             IsType3 = subtype == "Type3";
@@ -93,9 +99,10 @@ internal sealed class PdfFontDecoder
             }
 
             _isSymbol = SymbolFonts.Any(name => BaseFont.Contains(name, StringComparison.OrdinalIgnoreCase));
-            _isGuessed = !_isSymbol && !IsType3 && HasCodesOfItsOwn(store, font, Descriptor);
+            _isGuessed = !_isSymbol && !IsType3 && (isUnknown || HasCodesOfItsOwn(store, font, Descriptor));
         }
 
+        _isEmbedded = store.Get(Descriptor, "FontFile") is PdfStream || store.Get(Descriptor, "FontFile2") is PdfStream || store.Get(Descriptor, "FontFile3") is PdfStream;
         Ascent = Math.Clamp(store.Number(Descriptor, "Ascent", 750) / 1000, 0.3, 1.5);
         Descent = Math.Clamp(store.Number(Descriptor, "Descent", -250) / 1000, -0.8, 0);
     }
@@ -120,9 +127,9 @@ internal sealed class PdfFontDecoder
         ? (PdfNumber.ValueOf(store.Resolve(dw2[0])) / 1000, PdfNumber.ValueOf(store.Resolve(dw2[1])) / 1000)
         : (0.88, -1);
 
-    // An embedded font flagged as symbolic without an encoding: its codes are those of its own table.
+    // An embedded font without an encoding, not said to use the common letters: its codes are those of its own table.
     private static bool HasCodesOfItsOwn(PdfObjectStore store, PdfDictionary font, PdfDictionary? descriptor) =>
-        store.Get(font, "Encoding") is null && ((int)store.Number(descriptor, "Flags") & 4) != 0 && store.Get(descriptor, "FontFile2") is PdfStream;
+        store.Get(font, "Encoding") is null && ((int)store.Number(descriptor, "Flags") & (4 | 32)) != 32 && store.Get(descriptor, "FontFile2") is PdfStream;
 
     /// <summary>The font dictionary the decoder was made from.</summary>
     public PdfDictionary Dictionary { get; }
@@ -233,14 +240,22 @@ internal sealed class PdfFontDecoder
 
     private static readonly string[] SymbolFonts = ["Symbol", "Dingbats", "Wingdings", "Webdings"];
 
-    /// <summary>True when the font does not tell what character the code stands for: its text is a guess.</summary>
-    // Bullets and pictograms are no letters: the private characters of symbol fonts (U+F000 to U+F0FF) count as read,
-    // like a glyph whose name is a word (parenleftbig), while a numbered one (g12) says nothing.
+    // Signs that are no letters, whose glyph names are words of their own (parenleftbig, summationdisplay).
+    private static readonly string[] SignNames =
+    [
+        ".notdef", "paren", "bracket", "brace", "angbracket", "floor", "ceiling", "bar", "integral", "contintegral", "summation", "product", "coproduct", "union", "intersection", "logical", "circle", "radical",
+        "arrow", "slash", "backslash", "vextend", "hat", "tilde", "wide", "square", "bullet", "check", "star", "diamond", "heart", "club", "spade", "triangle", "box", "space", "visiblespace", "nbspace", "nonbreakingspace",
+    ];
+
+    /// <summary>True when the font does not tell what character the code stands for: its text is a guess. The font's
+    /// character map answers first, then the glyph names; a map that gives no character, a private one, or the same space
+    /// to several codes, says nothing. Bullets and pictograms are no letters: the private characters of symbol fonts
+    /// (U+F000 to U+F0FF) count as read, like a glyph named as a sign.</summary>
     public bool IsUnread(uint code)
     {
         if (_toUnicode?.ToUnicode(code) is { } mapped)
         {
-            return mapped.Length == 0 || mapped.Any(c => c is '\0' or '\uFFFD' or (>= '\uE000' and < '\uF000') or (>= '\uF100' and <= '\uF8FF'));
+            return mapped.Length == 0 || mapped.Any(IsNoCharacter) || (code != 32 && mapped == " " && _spaces.Value > 2);
         }
 
         if (IsComposite)
@@ -248,10 +263,19 @@ internal sealed class PdfFontDecoder
             return !_ucs2Encoding;
         }
 
-        return _names.TryGetValue((int)code, out var name)
-            ? !_isSymbol && name != ".notdef" && name.Any(char.IsAsciiDigit) && GlyphNames.ToUnicode(name) is null
-            : _isGuessed;
+        if (_names.TryGetValue((int)code, out var name) || _builtIn.TryGetValue((int)code, out name))
+        {
+            return !_isSymbol && GlyphNames.ToUnicode(name) is null && !Array.Exists(SignNames, sign => name.StartsWith(sign, StringComparison.Ordinal));
+        }
+
+        return _isGuessed || (_isEmbedded && !_isSymbol && code < 256 && _simpleTable?[code] is null);
     }
+
+    private bool IsNoCharacter(char c) => c is '\uFFFD' or (>= '\uE000' and <= '\uF8FF')
+        ? !(IsSymbolic && c is >= '\uF000' and <= '\uF0FF')
+        : char.IsControl(c) && c is not ('\t' or '\n' or '\r');
+
+    private bool IsSymbolic => _isSymbol || SymbolFonts.Any(name => BaseFont.Contains(name, StringComparison.OrdinalIgnoreCase));
 
     // c [w1y vx vy ...] or cfirst clast w1y vx vy, for each CID (65536 at most).
     private void ReadVerticals(PdfObjectStore store, PdfArray? w2)
@@ -395,16 +419,13 @@ internal sealed class PdfFontDecoder
         }
     }
 
-    private static string?[] SimpleEncoding(PdfObjectStore store, PdfDictionary font, string subtype, Dictionary<int, string> names)
+    private static string?[] SimpleEncoding(PdfObjectStore store, PdfDictionary font, string subtype, Dictionary<int, string> builtIn, Dictionary<int, string> names)
     {
         var encoding = store.Get(font, "Encoding");
         var table = BaseTable(store, font, subtype, encoding);
-        if (encoding is not PdfName && EmbeddedType1Encoding(store, font) is { } builtIn)
+        foreach (var (code, name) in builtIn)
         {
-            foreach (var (code, text) in builtIn)
-            {
-                table[code] = text;
-            }
+            table[code] = GlyphNames.ToUnicode(name) ?? table[code];
         }
 
         if (encoding is PdfDictionary withDifferences && store.Get<PdfArray>(withDifferences, "Differences") is { } differences)
@@ -450,37 +471,6 @@ internal sealed class PdfFontDecoder
                 code++;
             }
         }
-    }
-
-    // The built-in encoding of an embedded Type 1 font: "dup 65 /A put" lines of its clear-text part.
-    private static Dictionary<int, string>? EmbeddedType1Encoding(PdfObjectStore store, PdfDictionary font)
-    {
-        var descriptor = store.Get<PdfDictionary>(font, "FontDescriptor");
-        if (store.Get(descriptor, "FontFile") is not PdfStream program)
-        {
-            return null;
-        }
-
-        var clear = Encoding.Latin1.GetString(store.DecodeBytes(program).AsSpan(0, Math.Min(64 * 1024, (int)store.Number(program, "Length1", 64 * 1024))));
-        var result = new Dictionary<int, string>();
-        try
-        {
-            foreach (System.Text.RegularExpressions.Match match in Type1Encoding.Pattern.Matches(clear))
-            {
-                var code = int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
-                if (code < 256 && GlyphNames.ToUnicode(match.Groups[2].Value) is { } text)
-                {
-                    result[code] = text;
-                }
-            }
-        }
-        catch (System.Text.RegularExpressions.RegexMatchTimeoutException)
-        {
-            // A font program that takes too long to read has no usable built-in encoding: the base encoding stays.
-            return null;
-        }
-
-        return result.Count > 0 ? result : null;
     }
 
     private static TrueTypeFont? StandardFace(string baseFont)

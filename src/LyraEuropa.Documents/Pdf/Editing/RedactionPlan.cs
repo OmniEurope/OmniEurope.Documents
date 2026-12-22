@@ -12,13 +12,12 @@ namespace LyraEuropa.Documents.Pdf.Editing;
 /// </summary>
 internal sealed class RedactionPlan
 {
-    private static readonly HashSet<string> VectorOperators = new(StringComparer.Ordinal) { "m", "l", "c", "v", "y", "re", "sh" };
-
     private readonly RedactionContext _context;
     private readonly IReadOnlyDictionary<int, List<PdfRectangle>> _areas;
     private readonly RedactionAnnotations _annotations;
     private readonly RedactionUsage _usage;
     private readonly Dictionary<PdfPage, PageCopy> _pages = [];
+    private readonly Dictionary<PdfStream, byte[]?> _pixels = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<PdfObject, int> _keptParts = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<PdfObject, int> _changedParts = new(ReferenceEqualityComparer.Instance);
 
@@ -66,11 +65,6 @@ internal sealed class RedactionPlan
         var rewritten = RedactionRewriter.Rewrite(_context, Text.ContentStreamReader.Read(content), page.Resources, Text.Matrix.Identity, 0);
         TraceParts(parts);
         var body = rewritten?.Content ?? content;
-        if (Text.ContentStreamReader.Read(body).Any(o => VectorOperators.Contains(o.Operator)))
-        {
-            _context.Report(RedactGapCodes.RedactVectorsPaintedOver);
-        }
-
         // The thumbnail is a picture of the page before redaction, and its associated files hold its content in another form.
         var entries = page.Dictionary.Entries.Where(e => e.Key is not ("Thumb" or "AF")).Aggregate(new PdfDictionary(), (d, e) => d.Set(e.Key, e.Value));
         foreach (var beside in new[] { "Thumb", "AF" }.Select(key => Store.Get(page.Dictionary, key)).OfType<PdfObject>())
@@ -222,6 +216,7 @@ internal sealed class RedactionPlan
             _context.Gaps.Add(RedactGapCodes.RedactRemovedTextUnreadable, page);
         }
 
+        _context.Removed.EndPage();
         foreach (var letter in letters)
         {
             var (sin, cos) = Math.SinCos(letter.Rotation * Math.PI / 180);
@@ -303,11 +298,45 @@ internal sealed class RedactionPlan
     }
 
     // A drawing still used may be another object with the very bytes of a removed one.
-    private static IEnumerable<PdfStream> Twins(RedactionUsage usage, HashSet<PdfObject> removed)
+    private IEnumerable<PdfStream> Twins(RedactionUsage usage, HashSet<PdfObject> removed)
     {
         var byLength = removed.OfType<PdfStream>().Where(IsDrawing).ToLookup(s => s.Data.Length);
         return byLength.Count == 0 ? [] : usage.Drawn.OfType<PdfStream>().Where(s => IsDrawing(s) && !removed.Contains(s))
-            .Where(s => byLength[s.Data.Length].Any(r => r.Data.AsSpan().SequenceEqual(s.Data)));
+            .Where(s => byLength[s.Data.Length].Any(r => r.Data.AsSpan().SequenceEqual(s.Data)) || (IsImage(s) && removed.OfType<PdfStream>().Any(r => IsImage(r) && HasSamePixels(r, s))));
+    }
+
+    private static bool IsImage(PdfStream stream) => stream["Subtype"] is PdfName { Value: "Image" };
+
+    // The same picture may be stored twice in two ways: only those of one size are decoded and compared.
+    private bool HasSamePixels(PdfStream removed, PdfStream kept) =>
+        new[] { "Width", "Height" }.All(key => Store.Number(removed, key) == Store.Number(kept, key)) && Pixels(removed) is { } pixels && Pixels(kept) is { } others && pixels.AsSpan().SequenceEqual(others);
+
+    private byte[]? Pixels(PdfStream image)
+    {
+        if (!_pixels.TryGetValue(image, out var hash))
+        {
+            _pixels[image] = hash = Text.PdfImageDecoder.TryDecode(Store, image, null, null) is { } decoded ? System.Security.Cryptography.SHA256.HashData(Colors(decoded)) : null;
+        }
+
+        return hash;
+    }
+
+    // Grey is written as the colour it is; what is transparent stays compared by its colour.
+    private static byte[] Colors(Imaging.RasterImage image)
+    {
+        if (image.ColorType == Imaging.ImageColorType.Cmyk)
+        {
+            return image.Pixels;
+        }
+
+        var isGray = image.ColorType is Imaging.ImageColorType.Gray or Imaging.ImageColorType.GrayAlpha;
+        var colors = new byte[image.Width * image.Height * 3];
+        for (int from = 0, to = 0; to < colors.Length; from += image.Components, to += 3)
+        {
+            (colors[to], colors[to + 1], colors[to + 2]) = (image.Pixels[from], image.Pixels[from + (isGray ? 0 : 1)], image.Pixels[from + (isGray ? 0 : 2)]);
+        }
+
+        return colors;
     }
 
     private static bool IsDrawing(PdfStream stream) => stream.Data.Length > 0 && stream["Subtype"] is PdfName { Value: "Image" or "Form" };

@@ -82,7 +82,7 @@ public static class PdfRedactor
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(redactions);
-        return Redact(document, new RedactionFindings(redactions.ToList(), [], []), options, null);
+        return Redact(document, new RedactionFindings(redactions.ToList(), [], document.Pages.Where(p => p.IsReadInPart).Select(p => p.Number).ToList()), options, null);
     }
 
     private static PdfRedactionResult RedactText(PdfDocument document, RedactionTarget target, PdfRedactionOptions? options)

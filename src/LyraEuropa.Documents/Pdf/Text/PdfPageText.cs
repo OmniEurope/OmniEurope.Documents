@@ -23,6 +23,9 @@ public static class PdfPageText
         /// <summary>False when the forms of the page draw more letters than are read.</summary>
         internal bool HasAllLetters => LetterCache.GetValue(page, static p => TextExtractor.Extract(p)).Complete;
 
+        /// <summary>True when the letters were already read and some were not: a search done on this page missed them.</summary>
+        internal bool IsReadInPart => LetterCache.TryGetValue(page, out var letters) && !letters.Complete;
+
         /// <summary>The images drawn on the page with where they are placed.</summary>
         public IReadOnlyList<PdfPageImage> Images => ImageCache.GetValue(page, static p => PageImages.Collect(p));
 

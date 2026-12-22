@@ -71,6 +71,7 @@ internal sealed class RedactionContext(PdfObjectStore store, PdfColor fill, PdfO
     /// <summary>Starts a page.</summary>
     public void Start(int page, PdfRectangle visible, IReadOnlyList<PdfRectangle> areas)
     {
+        Removed.EndPage();
         Visible = visible;
         (Page, Areas, FormBudget) = (page, areas, OperationsPerPage);
         Edits.Clear();
@@ -84,6 +85,10 @@ internal sealed class RedactionContext(PdfObjectStore store, PdfColor fill, PdfO
         if (Bounded(() => Removed.IsTargetedIn(text), page))
         {
             Gaps.Add(RedactGapCodes.RedactTextRemainsElsewhere, page);
+        }
+        else if (Bounded(() => Removed.IsResembledIn(text), page))
+        {
+            Gaps.Add(RedactGapCodes.RedactSimilarTextKept, page);
         }
     }
 

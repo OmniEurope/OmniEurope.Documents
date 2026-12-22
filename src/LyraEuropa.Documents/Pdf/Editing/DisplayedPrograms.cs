@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Buffers.Binary;
 using System.Text;
+using LyraEuropa.Documents.Pdf.Text;
 
 namespace LyraEuropa.Documents.Pdf.Editing;
 
@@ -168,15 +169,16 @@ internal static class DisplayedPrograms
         {
             var clean = (byte[])font.Clone();
             var at = (int)font[2];
-            var names = Index(font, ref at);
-            var tops = Index(font, ref at);
-            var strings = Index(font, ref at);
+            var names = CompactFontIndex.Read(font, ref at);
+            var tops = CompactFontIndex.Read(font, ref at);
+            var strings = CompactFontIndex.Read(font, ref at);
             foreach (var (start, end) in names)
             {
                 clean.AsSpan(start, end - start).Fill((byte)'X');
             }
 
-            foreach (var sid in tops.SelectMany(top => Notices(font, top.Start, top.End)).Where(sid => sid >= 391 && sid - 391 < strings.Count))
+            // The version, the notices, the names, the program and the base font name; the first 391 strings are those of the format.
+            foreach (var sid in tops.SelectMany(top => CompactFontIndex.Operands(font, top.Start, top.End)).Where(o => o.Key is <= 4 or 1200 or 1221 or 1222 or 1238).Select(o => o.Value).Where(sid => sid >= 391 && sid - 391 < strings.Count))
             {
                 var (start, end) = strings[sid - 391];
                 clean.AsSpan(start, end - start).Fill((byte)' ');
@@ -188,88 +190,6 @@ internal static class DisplayedPrograms
         {
             return null;
         }
-    }
-
-    private static List<(int Start, int End)> Index(byte[] font, ref int at)
-    {
-        var count = (font[at] << 8) | font[at + 1];
-        at += 2;
-        if (count == 0)
-        {
-            return [];
-        }
-
-        var size = font[at++];
-        var offsets = at;
-        int Offset(int index)
-        {
-            var value = 0;
-            for (var k = 0; k < size; k++)
-            {
-                value = (value << 8) | font[offsets + (index * size) + k];
-            }
-
-            return value;
-        }
-
-        var data = offsets + ((count + 1) * size) - 1;
-        var entries = Enumerable.Range(0, count).Select(i => (data + Offset(i), data + Offset(i + 1))).ToList();
-        at = data + Offset(count);
-        return entries;
-    }
-
-    // The strings of the version, the notices, the names, the program and the base font name of a font.
-    private static List<int> Notices(byte[] font, int at, int end)
-    {
-        var (found, last) = (new List<int>(), 0);
-        while (at < end)
-        {
-            var b = font[at++];
-            switch (b)
-            {
-                case 12:
-                    if (font[at++] is 0 or 21 or 22 or 38)
-                    {
-                        found.Add(last);
-                    }
-
-                    break;
-                case <= 21:
-                    if (b <= 4)
-                    {
-                        found.Add(last);
-                    }
-
-                    break;
-                case 28:
-                    last = (short)((font[at] << 8) | font[at + 1]);
-                    at += 2;
-                    break;
-                case 29:
-                    last = BinaryPrimitives.ReadInt32BigEndian(font.AsSpan(at));
-                    at += 4;
-                    break;
-                case 30:
-                    while ((font[at] & 15) != 15 && font[at] >> 4 != 15)
-                    {
-                        at++;
-                    }
-
-                    at++;
-                    break;
-                case <= 246:
-                    last = b - 139;
-                    break;
-                case <= 250:
-                    last = ((b - 247) * 256) + font[at++] + 108;
-                    break;
-                default:
-                    last = (-(b - 251) * 256) - font[at++] - 108;
-                    break;
-            }
-        }
-
-        return found;
     }
 
     /// <summary>A Type 1 font whose readable part has no comments and no texts: its notices are blank.</summary>

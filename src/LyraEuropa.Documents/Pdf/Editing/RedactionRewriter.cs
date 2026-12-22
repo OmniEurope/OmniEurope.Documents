@@ -180,11 +180,7 @@ internal sealed class RedactionRewriter
         }
 
         _context.VectorsUnderAreas++;
-        if (_depth > 0)
-        {
-            _context.Report(RedactGapCodes.RedactVectorsPaintedOver);
-        }
-
+        _context.Report(RedactGapCodes.RedactVectorsPaintedOver);
         CleanMarks();
     }
 
@@ -409,7 +405,9 @@ internal sealed class RedactionRewriter
     {
         if (!font.IsType3)
         {
-            return RedactionContext.Bounds(trm, Math.Max(glyph.Advance, 0), font.Ascent - font.Descent, 0, font.Descent);
+            // Some fonts say that their letters have no height.
+            var (top, bottom) = (font.Ascent < 0.5 ? 0.75 : font.Ascent, font.Descent > -0.05 ? -0.2 : font.Descent);
+            return RedactionContext.Bounds(trm, Math.Max(glyph.Advance, 0), top - bottom, 0, bottom);
         }
 
         return font.GlyphBounds is { } b

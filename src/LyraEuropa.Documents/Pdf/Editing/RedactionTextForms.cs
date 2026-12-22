@@ -90,7 +90,34 @@ internal static class RedactionTextForms
     /// <summary>Whether a line ends with a hyphen that may cut a word.</summary>
     public static bool EndsCut(string line) => line.Length > 1 && line[^1] is '-' or '\u2010' && char.IsLetterOrDigit(line[^2]);
 
-    /// <summary>The text without its accents, for a copy typed without them.</summary>
+    /// <summary>The words made by letters or digits that stand alone one after the other: <c>B o b</c> makes <c>Bob</c>.</summary>
+    public static IEnumerable<string> LettersApart(IEnumerable<string> words)
+    {
+        var run = new StringBuilder();
+        foreach (var word in words.Append(string.Empty))
+        {
+            if (word.Length == 1)
+            {
+                run.Append(word);
+                continue;
+            }
+
+            if (run.Length > 1)
+            {
+                yield return run.ToString();
+            }
+
+            run.Clear();
+        }
+    }
+
+    // Letters that a copy typed on another keyboard writes otherwise, and that are no letter with an accent.
+    private static readonly Dictionary<char, string> Respelled = new()
+    {
+        ['ß'] = "ss", ['ẞ'] = "SS", ['œ'] = "oe", ['Œ'] = "OE", ['æ'] = "ae", ['Æ'] = "AE", ['ø'] = "o", ['Ø'] = "O", ['ł'] = "l", ['Ł'] = "L", ['đ'] = "d", ['Đ'] = "D", ['ð'] = "d", ['Ð'] = "D", ['þ'] = "th", ['Þ'] = "Th", ['ı'] = "i",
+    };
+
+    /// <summary>The text without its accents, for a copy typed without them: <c>Straße</c> becomes <c>Strasse</c>.</summary>
     public static string WithoutAccents(string text)
     {
         if (Ascii.IsValid(text))
@@ -100,7 +127,7 @@ internal static class RedactionTextForms
 
         try
         {
-            return string.Concat(text.Normalize(NormalizationForm.FormD).Where(c => !IsMark(c)));
+            return string.Concat(text.Normalize(NormalizationForm.FormD).Where(c => !IsMark(c)).Select(c => Respelled.TryGetValue(c, out var letters) ? letters : c.ToString()));
         }
         catch (ArgumentException)
         {
@@ -110,6 +137,20 @@ internal static class RedactionTextForms
     }
 
     public static bool IsMark(char c) => CharUnicodeInfo.GetUnicodeCategory(c) is UnicodeCategory.NonSpacingMark or UnicodeCategory.EnclosingMark;
+
+    /// <summary>The text from its last character to its first, when it has letters written from right to left: some
+    /// programs draw them, and store them, in the order they are seen.</summary>
+    public static string? Reversed(string text)
+    {
+        if (!text.Any(c => c is (>= '\u0590' and <= '\u08FF') or (>= '\uFB1D' and <= '\uFEFC')))
+        {
+            return null;
+        }
+
+        var letters = text.ToCharArray();
+        Array.Reverse(letters);
+        return new string(letters);
+    }
 
     private static bool IsInvisible(char c) => c is '\u00AD' or '\u2060' or '\uFEFF' or (>= '\u200B' and <= '\u200F');
 
@@ -163,7 +204,7 @@ internal static class RedactionTextForms
         var forms = new List<string> { value };
         for (var i = 0; i < forms.Count; i++)
         {
-            foreach (var form in new[] { Percent(forms[i]), Script(forms[i]), References(forms[i]), Untagged(forms[i]), Spaced(forms[i]), WithoutZeros(forms[i]) })
+            foreach (var form in new[] { Percent(forms[i]), Script(forms[i]), References(forms[i]), Untagged(forms[i]), Spaced(forms[i]), WithoutZeros(forms[i]), WithoutLanguages(forms[i]) })
             {
                 if (form is not null && forms.Count < MaxForms && !forms.Contains(form))
                 {
@@ -173,6 +214,32 @@ internal static class RedactionTextForms
         }
 
         return forms;
+    }
+
+    // UTF-16 text may name its language between two escape characters, inside a word too.
+    private static string? WithoutLanguages(string text)
+    {
+        var start = text.IndexOf('\u001B');
+        if (start < 0)
+        {
+            return null;
+        }
+
+        var result = new StringBuilder(text.Length);
+        for (var at = 0; at < text.Length; at++)
+        {
+            var end = text[at] == '\u001B' && at + 1 < text.Length ? text.IndexOf('\u001B', at + 1, Math.Min(8, text.Length - at - 1)) : -1;
+            if (end > 0)
+            {
+                at = end;
+            }
+            else
+            {
+                result.Append(text[at]);
+            }
+        }
+
+        return result.ToString();
     }
 
     private static string? WithoutZeros(string text) => text.Contains('\0') ? text.Replace("\0", string.Empty, StringComparison.Ordinal) : null;

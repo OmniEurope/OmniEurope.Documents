@@ -75,9 +75,13 @@ internal sealed class DisplayedColors(DisplayedObjects objects)
         }
     }
 
-    // The colours the indexes can name, no more.
-    private static PdfString Cut(byte[] table, PdfNumber high, int components) =>
-        new(table[..Math.Min(table.Length, (Math.Clamp(high.IntValue, 0, 255) + 1) * components)], hex: true);
+    // The colours the indexes can name, no more; a table can still spell a text.
+    private PdfString Cut(byte[] table, PdfNumber high, int components)
+    {
+        var colors = new PdfString(table[..Math.Min(table.Length, (Math.Clamp(high.IntValue, 0, 255) + 1) * components)], hex: true);
+        objects.Context.Check(colors.ToText(), objects.Page, onlyCertain: true);
+        return colors;
+    }
 
     // The inks of a printing press have a meaning for viewers; any other name is chosen by who made the document.
     private PdfName Ink(PdfObject? value)

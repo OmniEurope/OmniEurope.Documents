@@ -9,6 +9,9 @@ internal sealed class RemovedTextIndex
     private const int MinimumLength = 4;
     private const int MinimumInside = 5;
 
+    // What two ways of writing a telephone or an account number have in common.
+    private const int NumberEnd = 8;
+
     // A line found without its punctuation, or across the words of a value that starts or ends inside one, is a
     // coincidence when it is short.
     private const int MinimumBare = 6;
@@ -22,12 +25,15 @@ internal sealed class RemovedTextIndex
         "the", "an", "of", "to", "in", "at", "by", "for", "and", "or", "is", "are", "was", "it", "its", "he", "she", "we", "you", "our", "his", "her", "as", "be", "not", "but", "ms", "mrs",
         "der", "die", "das", "den", "dem", "ein", "und", "im", "am", "von", "zu", "ist", "mit", "auf", "für", "sie", "er", "es", "wir", "ich", "de", "het", "een", "van", "op", "te",
         "el", "los", "las", "y", "con", "por", "del", "una", "lo", "gli", "di", "da", "per", "che", "non", "pdf", "www", "com", "org", "net", "http", "id", "ref",
+        "dans", "avec", "pour", "mais", "elle", "nous", "vous", "tout", "plus", "date", "page", "nom", "rue", "sous", "vers", "chez", "leur", "cette", "this", "that", "with", "from", "name", "your", "have", "will", "they", "been", "eine", "oder", "nach", "voor", "niet", "zijn", "deze", "para", "como", "della", "sono", "file", "form", "text", "note", "total",
     };
 
     private readonly TextNeedles _lines = new();
     private readonly TextNeedles _bare = new();
     private readonly TextNeedles _inside = new();
     private readonly TextNeedles _plain = new();
+    private readonly TextNeedles _numbers = new();
+    private readonly HashSet<string> _plainWords = new(StringComparer.Ordinal);
     private readonly HashSet<string> _words = new(StringComparer.Ordinal);
     private readonly HashSet<string> _short = new(StringComparer.Ordinal);
     private readonly HashSet<string> _whole = new(StringComparer.Ordinal);
@@ -44,6 +50,9 @@ internal sealed class RemovedTextIndex
         public SpacedText Bare { get; } = SpacedText.Of(folded, char.IsLetterOrDigit);
 
         public IReadOnlyList<string> Words { get; } = RemovedTextIndex.Words(folded).ToList();
+
+        /// <summary>The digits, whatever is between them.</summary>
+        public string Digits { get; } = string.Concat(folded.Where(char.IsAsciiDigit));
 
         /// <summary>The letters and digits without their accents.</summary>
         public string Plain => _plain.Value;
@@ -75,6 +84,7 @@ internal sealed class RemovedTextIndex
 
         _lines.Add(compact, MinimumLength);
         _bare.Add(Lettered(folded), MinimumBare);
+        AddNumbers(folded);
         var words = Words(folded).ToList();
         foreach (var word in words)
         {
@@ -88,11 +98,38 @@ internal sealed class RemovedTextIndex
                 _short.Add(lower);
             }
 
-            _inside.Add(lower, MinimumInside);
+            _inside.Add(lower, IsTelling(word) && !Common.Contains(lower) ? MinimumLength : MinimumInside);
             var plain = RedactionTextForms.WithoutAccents(lower);
+            if (plain.Length >= MinimumLength)
+            {
+                _plainWords.Add(plain);
+            }
+
             if (!ReferenceEquals(plain, lower))
             {
                 _plain.Add(plain, MinimumLength);
+            }
+        }
+    }
+
+    // The ends of the numbers of a line, written with spaces or signs between their digits or not.
+    private void AddNumbers(string line)
+    {
+        var digits = new StringBuilder();
+        foreach (var c in line.Append('x'))
+        {
+            if (char.IsAsciiDigit(c))
+            {
+                digits.Append(c);
+            }
+            else if (!char.IsWhiteSpace(c) && c is not ('.' or '-' or '/' or '(' or ')' or '+'))
+            {
+                if (digits.Length >= NumberEnd)
+                {
+                    _numbers.Add(digits.ToString(digits.Length - NumberEnd, NumberEnd), NumberEnd);
+                }
+
+                digits.Clear();
             }
         }
     }
@@ -114,7 +151,7 @@ internal sealed class RemovedTextIndex
             return RemovedTextMatch.Certain;
         }
 
-        return parts.Exists(_short.Contains) || value.Words.Any(w => _inside.In(w.ToLowerInvariant())) || (!_plain.IsEmpty && _plain.In(value.Plain))
+        return parts.Exists(_short.Contains) || parts.Exists(p => _plainWords.Contains(RedactionTextForms.WithoutAccents(p))) || _numbers.In(value.Digits) || value.Words.Any(w => _inside.In(w.ToLowerInvariant())) || (!_plain.IsEmpty && _plain.In(value.Plain))
             ? RemovedTextMatch.Similar
             : RemovedTextMatch.None;
     }

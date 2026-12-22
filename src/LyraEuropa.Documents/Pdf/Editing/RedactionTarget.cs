@@ -22,6 +22,10 @@ internal abstract class RedactionTarget
     /// cells may follow each other there: a pattern is not looked for across them.</summary>
     public virtual bool IsInPage(string text) => IsIn(text);
 
+    /// <summary>Whether a text holds something close to the text asked for that is not it: another case, other accents
+    /// (<c>Straße</c> for <c>Strasse</c>), letters drawn apart, or a match cut over several strings.</summary>
+    public abstract bool Resembles(string text);
+
     /// <summary>Whether a value read outside the page lines contains the text, over line ends too.</summary>
     public abstract bool IsIn(string value);
 
@@ -37,6 +41,10 @@ internal abstract class RedactionTarget
         private readonly string _folded = RedactionTextForms.Fold(text);
         private readonly SpacedText _joined = SpacedText.Of(RedactionTextForms.Fold(text), c => !char.IsWhiteSpace(c));
         private readonly TextNeedles _needle = Needle(SpacedText.Of(RedactionTextForms.Fold(text), c => !char.IsWhiteSpace(c)));
+
+        private readonly string _plain = RedactionTextForms.WithoutAccents(RedactionTextForms.Fold(text)).ToLowerInvariant();
+        private readonly TextNeedles _plainNeedle = Needle(SpacedText.Of(RedactionTextForms.WithoutAccents(RedactionTextForms.Fold(text)), c => !char.IsWhiteSpace(c)));
+        private readonly string? _reversed = RedactionTextForms.Reversed(RedactionTextForms.WithoutSpaces(RedactionTextForms.Fold(text)));
 
         private static TextNeedles Needle(SpacedText joined)
         {
@@ -64,7 +72,23 @@ internal abstract class RedactionTarget
             return value.Contains(text, comparison) || (_folded.Length > 0 && folded.Contains(_folded, comparison)) || JoinedIn(folded) || (folded.Contains('\n') && JoinedIn(RedactionTextForms.Unhyphenated(folded)));
         }
 
-        public override bool IsSpacedOut(string folded) => JoinedIn(folded) && !Matches(folded, folded: true).Any();
+        public override bool IsSpacedOut(string folded) => !Matches(folded, folded: true).Any() && (JoinedIn(folded) || ApartIn(folded) || ReversedIn(folded));
+
+        // A name of two or three letters is looked for in letters that stand alone only.
+        private bool ApartIn(string folded) => _joined.Text.Length > 1 && RedactionTextForms.LettersApart(folded.Split(' ')).Any(w => w.Contains(RedactionTextForms.WithoutSpaces(_folded), comparison));
+
+        private bool ReversedIn(string folded) => _reversed is not null && RedactionTextForms.WithoutSpaces(folded).Contains(_reversed, comparison);
+
+        public override bool Resembles(string text)
+        {
+            if (_plain.Length < 2)
+            {
+                return false;
+            }
+
+            var plain = RedactionTextForms.WithoutAccents(RedactionTextForms.Fold(text)).ToLowerInvariant();
+            return plain.Contains(_plain, StringComparison.Ordinal) || SpacedText.Of(plain, c => !char.IsWhiteSpace(c)).Has(_plainNeedle, MinimumAcrossWords);
+        }
 
         // Whatever the spaces and line ends. The case is compared apart: the needles are in lower case.
         private bool JoinedIn(string folded) =>
@@ -90,6 +114,13 @@ internal abstract class RedactionTarget
             (folded ? _folded : pattern).Matches(line).Where(m => m.Length > 0).Select(m => (m.Index, m.Length));
 
         public override bool IsInPage(string text) => Matches(text, folded: false).Any() || Matches(RedactionTextForms.Fold(text), folded: true).Any();
+
+        // The strings of a line are drawn one by one: a match may be cut at any of them.
+        public override bool Resembles(string text)
+        {
+            var folded = RedactionTextForms.Fold(text);
+            return folded.Contains('\n') && (Matches(folded.Replace("\n", string.Empty, StringComparison.Ordinal), folded: true).Any() || Matches(folded.Replace('\n', ' '), folded: true).Any());
+        }
 
         public override bool IsIn(string value)
         {

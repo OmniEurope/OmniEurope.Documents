@@ -6,13 +6,22 @@ using LyraEuropa.Documents.Imaging.Jbig2;
 namespace LyraEuropa.Documents.Pdf.Editing;
 
 /// <summary>Takes out of pictures in a format of their own what is no pixel: comments, camera data, thumbnails, and what
-/// follows the picture. The pixels are not decoded, nor changed. Null when the format cannot be followed.</summary>
+/// follows the picture; what is taken out goes to <c>dropped</c>. The pixels are not decoded, nor changed. Null when the
+/// format cannot be followed.</summary>
 internal static class DisplayedPictures
 {
-    /// <summary>A JPEG picture with the segments decoding needs.</summary>
-    public static byte[]? Jpeg(byte[] data, out bool described)
+    /// <summary>The picture without its descriptions, for the filter it is stored with.</summary>
+    public static byte[]? Of(string filter, byte[] data, Stream dropped) => filter switch
     {
-        described = false;
+        "DCTDecode" or "DCT" => Jpeg(data, dropped),
+        "JPXDecode" => Jpeg2000(data, dropped),
+        "JBIG2Decode" => WithoutExtensions(data, dropped),
+        _ => null,
+    };
+
+    /// <summary>A JPEG picture with the segments decoding needs.</summary>
+    public static byte[]? Jpeg(byte[] data, Stream dropped)
+    {
         if (data.Length < 4 || data[0] != 0xFF || data[1] != 0xD8)
         {
             return null;
@@ -37,7 +46,7 @@ internal static class DisplayedPictures
             var marker = data[at + 1];
             if (marker == 0xD9)
             {
-                described |= data.AsSpan(at + 2).IndexOfAnyExcept((byte)0, (byte)'\r', (byte)'\n') >= 0;
+                Drop(data.AsSpan(at + 2), dropped);
                 output.Write(data, at, 2);
                 return output.ToArray();
             }
@@ -48,7 +57,7 @@ internal static class DisplayedPictures
                 return null;
             }
 
-            described |= Segment(data.AsSpan(at..end), marker, output);
+            Segment(data.AsSpan(at..end), marker, output, dropped);
             at = end;
             if (marker == 0xDA)
             {
@@ -61,23 +70,37 @@ internal static class DisplayedPictures
         return at >= data.Length ? output.ToArray() : null;
     }
 
-    // Writes a segment when decoding needs it; true when it was a description.
-    private static bool Segment(ReadOnlySpan<byte> segment, byte marker, MemoryStream output)
+    // What follows a picture; zeros and line ends say nothing.
+    private static void Drop(ReadOnlySpan<byte> rest, Stream dropped)
+    {
+        if (rest.IndexOfAnyExcept((byte)0, (byte)'\r', (byte)'\n') >= 0)
+        {
+            dropped.Write(rest);
+        }
+    }
+
+    // Writes a segment, or the part of it that decoding needs.
+    private static void Segment(ReadOnlySpan<byte> segment, byte marker, MemoryStream output, Stream dropped)
     {
         switch (marker)
         {
             case >= 0xC0 and <= 0xCF or 0xDA or 0xDB or 0xDC or 0xDD:
                 output.Write(segment);
-                return false;
+                break;
             case 0xE0 when segment.Length >= 16 && segment[4..].StartsWith("JFIF\0"u8):
                 output.Write([0xFF, 0xE0, 0, 16, .. segment[4..16], 0, 0]);
-                return segment.Length > 18;
+                dropped.Write(segment.Length > 18 ? segment[18..] : []);
+                break;
             case 0xEE when segment.Length >= 16 && segment[4..].StartsWith("Adobe"u8):
                 output.Write([0xFF, 0xEE, 0, 14, .. segment[4..16]]);
-                return segment.Length > 16;
+                dropped.Write(segment[16..]);
+                break;
+            case 0xE2 when segment[4..].StartsWith("ICC_PROFILE\0"u8):
+                // The colour profile of the image is the one the document gives.
+                break;
             default:
-                // The colour profile is that of the image in the document.
-                return !(marker == 0xE2 && segment[4..].StartsWith("ICC_PROFILE\0"u8));
+                dropped.Write(segment[4..]);
+                break;
         }
     }
 
@@ -96,9 +119,8 @@ internal static class DisplayedPictures
     }
 
     /// <summary>JBIG2 data without its comments.</summary>
-    public static byte[]? WithoutExtensions(byte[] data, out bool described)
+    public static byte[]? WithoutExtensions(byte[] data, Stream dropped)
     {
-        described = false;
         List<Jbig2Segment> segments;
         try
         {
@@ -114,33 +136,27 @@ internal static class DisplayedPictures
         foreach (var segment in segments)
         {
             var isComment = segment.Type is > Jbig2Segments.Tables or 52;
-            described |= isComment;
-            if (!isComment)
-            {
-                output.Write(data, start, segment.DataEnd - start);
-            }
-
+            (isComment ? dropped : output).Write(data, start, segment.DataEnd - start);
             start = segment.DataEnd;
         }
 
-        described |= data.AsSpan(start).IndexOfAnyExcept((byte)0, (byte)'\r', (byte)'\n') >= 0;
+        Drop(data.AsSpan(start), dropped);
         return output.ToArray();
     }
 
     /// <summary>A JPEG 2000 picture: the boxes that say how to read the pixels, and the pixels without comments.</summary>
-    public static byte[]? Jpeg2000(byte[] data, out bool described)
+    public static byte[]? Jpeg2000(byte[] data, Stream dropped)
     {
-        described = false;
         if (data.Length > 2 && data[0] == 0xFF && data[1] == 0x4F)
         {
-            return Codestream(data, ref described);
+            return Codestream(data, dropped);
         }
 
         using var output = new MemoryStream(data.Length);
-        return Boxes(data, output, ref described, "jP  ", "ftyp", "jp2h", "jp2c") ? output.ToArray() : null;
+        return Boxes(data, output, dropped, "jP  ", "ftyp", "jp2h", "jp2c") ? output.ToArray() : null;
     }
 
-    private static bool Boxes(ReadOnlySpan<byte> data, MemoryStream output, ref bool described, params ReadOnlySpan<string> kept)
+    private static bool Boxes(ReadOnlySpan<byte> data, MemoryStream output, Stream dropped, params ReadOnlySpan<string> kept)
     {
         Span<byte> head = stackalloc byte[8];
         while (data.Length >= 8)
@@ -158,11 +174,11 @@ internal static class DisplayedPictures
             data = data[(int)length..];
             if (!kept.Contains(type))
             {
-                described = true;
+                dropped.Write(content);
                 continue;
             }
 
-            if (Box(type, content, ref described) is not { } clean)
+            if (Box(type, content, dropped) is not { } clean)
             {
                 return false;
             }
@@ -173,21 +189,21 @@ internal static class DisplayedPictures
             output.Write(clean);
         }
 
-        described |= data.IndexOfAnyExcept((byte)0, (byte)'\r', (byte)'\n') >= 0;
+        Drop(data, dropped);
         return output.Length > 0;
     }
 
-    private static byte[]? Box(string type, ReadOnlySpan<byte> content, ref bool described)
+    private static byte[]? Box(string type, ReadOnlySpan<byte> content, Stream dropped)
     {
         if (type == "jp2c")
         {
-            return Codestream(content.ToArray(), ref described);
+            return Codestream(content.ToArray(), dropped);
         }
 
         if (type == "jp2h")
         {
             using var inner = new MemoryStream();
-            return Boxes(content, inner, ref described, "ihdr", "bpcc", "colr", "pclr", "cmap", "cdef", "res ") ? inner.ToArray() : null;
+            return Boxes(content, inner, dropped, "ihdr", "bpcc", "colr", "pclr", "cmap", "cdef", "res ") ? inner.ToArray() : null;
         }
 
         var bytes = content.ToArray();
@@ -195,18 +211,18 @@ internal static class DisplayedPictures
     }
 
     // The main header, then each part of a tile: a header whose length the part says, and its data.
-    private static byte[]? Codestream(byte[] data, ref bool described)
+    private static byte[]? Codestream(byte[] data, Stream dropped)
     {
         using var output = new MemoryStream(data.Length);
         output.Write(data, 0, 2);
         Span<byte> size = stackalloc byte[4];
-        var at = Header(data, 2, 0x90, output, ref described);
+        var at = Header(data, 2, 0x90, output, dropped);
         while (at >= 0 && at + 12 <= data.Length && data[at] == 0xFF && data[at + 1] == 0x90)
         {
             long length = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(at + 6));
             var end = length == 0 ? (data is [.., 0xFF, 0xD9] ? data.Length - 2 : data.Length) : (int)Math.Min(at + length, data.Length);
             using var part = new MemoryStream();
-            var pixels = Header(data, at + 12, 0x93, part, ref described);
+            var pixels = Header(data, at + 12, 0x93, part, dropped);
             if (pixels < 0 || pixels > end)
             {
                 return null;
@@ -232,13 +248,13 @@ internal static class DisplayedPictures
             at += 2;
         }
 
-        described |= data.AsSpan(at).IndexOfAnyExcept((byte)0, (byte)'\r', (byte)'\n') >= 0;
+        Drop(data.AsSpan(at), dropped);
         return output.ToArray();
     }
 
     // Copies the segments of a header but its comments and the lengths of tiles (they change, and are optional): where
     // the marker that ends it stands, or -1.
-    private static int Header(byte[] data, int at, byte last, MemoryStream output, ref bool described)
+    private static int Header(byte[] data, int at, byte last, MemoryStream output, Stream dropped)
     {
         while (at + 4 <= data.Length && data[at] == 0xFF)
         {
@@ -253,9 +269,11 @@ internal static class DisplayedPictures
                 return -1;
             }
 
-            var isComment = data[at + 1] == 0x64;
-            described |= isComment;
-            if (!isComment && data[at + 1] != 0x55)
+            if (data[at + 1] == 0x64)
+            {
+                dropped.Write(data, at + 4, length - 4);
+            }
+            else if (data[at + 1] != 0x55)
             {
                 output.Write(data, at, length);
             }
