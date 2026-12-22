@@ -81,6 +81,27 @@ public sealed class PdfRedactionStillShownTests
     [InlineData("Salaire 4250,00", "(Total 4.250,00)")]
     [InlineData("ne le 31/07/1985", "(31/07/1985)")]
     [InlineData("Dossier 48293178", "(48) Tj 14 0 Td (2931) Tj 28 0 Td (78)")]
+    [InlineData("NISS 85073112345", "(85073112345) Tj 100 0 Td (125,50)")]
+    [InlineData("NISS 85073112345", "(85073112345) Tj 100 0 Td (250)")]
+    [InlineData("Tel 0475123456", "(0475123456) Tj 100 0 Td (250)")]
+    [InlineData("Client 48293178", "(48293178) Tj 100 0 Td (125)")]
+    [InlineData("Client 77421", "(77421) Tj 0 -15 Td (350 kg)")]
+    [InlineData("Client 77421", "(77421) Tj 100 0 Td (300,00) Tj -100 -15 Td (88532) Tj 100 0 Td (410,00)")]
+    [InlineData("Client 88532", "(77421) Tj 100 0 Td (300,00) Tj -100 -15 Td (88532) Tj 100 0 Td (410,00)")]
+    [InlineData("Dossier 482931", "(482931) Tj 100 0 Td (125,00)")]
+    [InlineData("85073112345 125", "(ref 85073112345)")]
+    [InlineData("482931 125", "(ref 482931)")]
+    [InlineData("2 142 500", "(ref 142 500)")]
+    [InlineData("Loyer 142 500", "(2) Tj 100 0 Td (142 500)")]
+    [InlineData("Loyer 142 500,00", "(2) Tj 40 0 Td (142 500,00) Tj 80 0 Td (285 000,00)")]
+    [InlineData("Loyer 125 000", "(2026) Tj 100 0 Td (125 000)")]
+    [InlineData("Prix 250,00", "(1) Tj 40 0 Td (250,00) Tj 80 0 Td (250,00)")]
+    [InlineData("Code 4829", "(4829) Tj 100 0 Td (125)")]
+    [InlineData("Dossier 77421", "(ref 2026/77421)")]
+    [InlineData("Dossier 77421/2026", "(ref 77421)")]
+    [InlineData("Dossier 4829 317", "(ref 4829317)")]
+    [InlineData("Salaire 84'250", "(brut 84250)")]
+    [InlineData("Salaire 84250", @"(brut 84\222250)")]
     public void A_number_an_area_removed_that_a_page_still_shows_is_reported(string removed, string still)
     {
         var onAnother = TwoPages(Shown(removed), Public + $"BT /F1 12 Tf 10 100 Td {still} Tj ET", FontOnly, []);
@@ -92,6 +113,72 @@ public sealed class PdfRedactionStillShownTests
         }
     }
 
+    // How a number of at least five digits is written, and the short numbers of the cells around it.
+    private static string Written(Random random, string digits) => random.Next(digits.Length < 8 ? 5 : 6) switch
+    {
+        0 => digits,
+        1 => digits + ",50",
+        5 => string.Join(' ', digits.Chunk(2).Select(c => new string(c))),
+        var sign => string.Join(" .'"[sign - 2], digits[..(((digits.Length - 1) % 3) + 1)], string.Join(" .'"[sign - 2], digits[(((digits.Length - 1) % 3) + 1)..].Chunk(3).Select(c => new string(c)))),
+    };
+
+    private static string Cells(Random random)
+    {
+        string[] cells = ["2", "12", "250", "125", "000", "2026", "4829", "125,50", "3,5", "1 250", "31/12"];
+        return string.Join(' ', Enumerable.Range(0, random.Next(4)).Select(_ => cells[random.Next(cells.Length)]));
+    }
+
+    [Fact]
+    public void A_number_of_five_digits_or_more_shown_whole_is_found_whatever_short_numbers_are_around_it()
+    {
+        string[] between = [" ", "\n", "  ", ", ", " - ", "\u00A0"];
+        var random = new Random(20261222);
+        for (var i = 0; i < 20_000; i++)
+        {
+            var digits = random.Next(1, 10) + string.Concat(Enumerable.Range(0, random.Next(4, 12)).Select(_ => random.Next(10)));
+            var beside = between[random.Next(between.Length)];
+            var page = "page two\n" + Cells(random) + beside + Written(random, digits) + beside + Cells(random) + "\nend";
+            string[] lines = ["n " + digits, "n " + Written(random, digits), Cells(random) + " " + digits + " " + Cells(random)];
+            foreach (var line in lines)
+            {
+                Assert.True(Finds(line, page), $"removed '{line}', page '{page}'");
+            }
+        }
+    }
+
+    private static bool Finds(string removed, string page)
+    {
+        var text = new RemovedText(null);
+        text.Add(removed);
+        return text.IsShownIn(page);
+    }
+
+    [Theory]
+    [InlineData('-')]
+    [InlineData('\u2010')]
+    [InlineData('\u2011')]
+    [InlineData('\u2013')]
+    [InlineData('\'')]
+    [InlineData('\u2019')]
+    [InlineData('/')]
+    [InlineData('.')]
+    [InlineData('\u202F')]
+    public void Every_sign_between_the_digits_of_a_number_is_passed_over(char sign)
+    {
+        Assert.True(Finds("tel 0475123456", $"gsm 0475{sign}12{sign}34{sign}56"));
+        Assert.True(Finds($"tel 0475{sign}12{sign}34{sign}56", "gsm 0475123456"));
+    }
+
+    [Fact]
+    public void A_page_full_of_digits_is_read_once()
+    {
+        var page = string.Join(' ', Enumerable.Range(0, 500_000).Select(i => i % 10));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+
+        Assert.False(Finds("n 85073112345", page));
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20), $"{clock.Elapsed}");
+    }
+
     // Small numbers and years are on most pages; a part of a number, or digits of two of them, is another number.
     [Theory]
     [InlineData("page 12 de 482", "les 482 du 12")]
@@ -100,6 +187,16 @@ public sealed class PdfRedactionStillShownTests
     [InlineData("n 77421", "ref 774215")]
     [InlineData("n 77421", "ref 9774 215")]
     [InlineData("ref 4829", "48 29")]
+    [InlineData("n 4829 12", "ref 4829")]
+    [InlineData("n 482931", "ref 48 29 31")]
+    [InlineData("le 31/07/1985", "le 31/07/85")]
+    [InlineData("le 31/07/1985", "le 1985-07-31")]
+    [InlineData("le 31/07/1985", "depuis 07/1985")]
+    [InlineData("prix 250,00", "prix 1.250,00")]
+    [InlineData("prix 1 500,00", "prix 2 500,00")]
+    [InlineData("tel 02 555 12 34", "tel 02 555 99 88")]
+    [InlineData("tel +32 475 12 34 56", "tel +32 475 99 88 77")]
+    [InlineData("n 2026/482.931", "ref 482931")]
     public void A_number_that_says_nothing_or_another_one_is_not_reported(string removed, string still)
     {
         var source = TwoPages(Shown(removed), Public + Shown(still, 100), FontOnly, []);

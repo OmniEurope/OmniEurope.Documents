@@ -87,10 +87,13 @@ What stays can then only be on the pages. Reported, page by page:
 - content also drawn outside the areas, and what `RedactText` was asked for and did not redact;
 - removed words that a page still shows: words of four letters or more with a capital, or with letters and digits, except very common
   ones, and lines of eight characters or more;
-- removed numbers that a page still shows, alone or in a sentence, whatever separates their digits (spaces, points, commas, hyphens,
-  slashes, brackets, a plus sign) and with or without their decimals: a number of five digits or more, or of eight digits or more when spaces
-  cut it (a telephone, an account); its last eight digits are enough when it has more. A number of four digits counts when it stands
-  alone and is not a year from 1900 to 2099;
+- removed numbers that a page still shows, alone, in a sentence or beside other numbers (a table), whatever separates their digits (up to
+  three spaces, points, commas, hyphens, apostrophes, slashes, brackets or plus signs) and with or without their decimals: a number of five
+  digits or more, decimals included; when spaces cut it, of eight digits or more (a telephone, an account), or of five when three
+  digits follow each space (`142 500`). Its last eight digits are enough when it has more. A number of four digits counts when no other
+  number stands right beside it in what was removed, when only spaces set it apart from others on the page, and when it is not a year from
+  1900 to 2099. Numbers side by side can be read in several ways, and the page is searched for all of them: `2` then `142 500` shows
+  `142 500`, but two cells can also make a removed number by chance;
 - text whose letters nobody can identify: their font does not say what they are, or the document does not give the font (some
   viewers draw it all the same; under an area, the redaction is refused);
 - damaged or doubtful data that a page draws and that is kept: an image whose colours, and so whose length, are unknown, a JPEG image without
@@ -99,14 +102,20 @@ What stays can then only be on the pages. Reported, page by page:
 Not reported, so read the pages before you send the document:
 
 - numbers of one to three digits, years, and numbers of four digits beside others: they are on most pages, and the gap would say
-  nothing any more. A date is found with its digits in the same order only (`31/07/1985` is not `1985-07-31`), a part of a
-  number is another number, and a number cut by spaces into less than eight digits in all is not put together;
+  nothing any more;
+- a date with its digits in another order, or with its year in two digits: `31/07/1985` is neither `1985-07-31` nor `31/07/85`;
+- a part of a number: `77421` in `774215`, `250,00` in `1.250,00`. In what was removed, `1 500,00` is not read as `500,00`, nor the start of
+  a telephone (`02 555 12 34`, `+32 475 12 34 56`) as a number, and a number that a sign joins to others is looked for by itself only when it
+  has five digits in one piece: `77421` of `2026/77421`, not `482.931` of `2026/482.931`;
+- a number of less than eight digits cut by spaces, or drawn in several pieces, unless three digits follow each space or start each new piece;
+- digits other than 0 to 9 (Arabic ones, for example), unless they are part of a whole removed line of eight characters or more;
 - words of one to three letters, lower-case and very common words, a removed word inside a longer one, spelled otherwise, or drawn in
   several pieces (a whole removed line of eight characters or more is found all the same): search each name with `RedactText`;
 - words inside images or drawn as outlines;
 - text that a page draws and nobody sees for another reason than those above, which stays in the file: outside the edges of the page, of
   a form, of a pattern or of a clipping path, behind something else, in the colour of the paper, at a tiny size, used only as a clipping
-  path (rendering mode 7), or with a glyph of a Type 3 font that has no drawing;
+  path (rendering mode 7), with a glyph of a Type 3 font that has no drawing, or in a fully transparent group when the text sets its own
+  opacity again;
 - bytes hidden in data that is drawn and has no room for a check: after the pixels of a fax (CCITT) image, inside the compressed data of a
   JPEG, JPEG 2000 or JBIG2 image, after the last point of a mesh shading;
 - names and bytes hidden in an embedded font: the glyph names of a TrueType font (`post`), the end of its `cvt` table and the gaps of its

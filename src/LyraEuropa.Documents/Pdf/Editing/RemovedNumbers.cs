@@ -1,22 +1,24 @@
 // SPDX-License-Identifier: EUPL-1.2
-using System.Text;
-
 namespace LyraEuropa.Documents.Pdf.Editing;
 
 /// <summary>
-/// The numbers of removed lines, to tell whether a page still shows one of them, whatever is between its digits (spaces,
-/// points, commas, hyphens, slashes, brackets, a plus sign) and with or without its decimals. A number counts from five
-/// digits, or eight when it is made of several numbers set apart by spaces (a telephone, an account); one of four digits
-/// counts when it stands alone and is no year from 1900 to 2099. Of a number of more than eight digits the last eight are
-/// enough. Numbers of one to three digits, years, and numbers of four digits beside others are on most pages: they are left out.
-/// A date with its digits in another order, or a part of a number, is another number.
+/// The numbers of removed lines, to tell whether a page still shows one of them. Where a number ends is not decided: digits
+/// with a space between them can be one number (142 500) or two cells of a table. A page shows a number when one of its groups
+/// of digits, or several that follow one another, make it. Between two groups stand one to three characters: spaces, points,
+/// commas, hyphens, apostrophes, slashes, brackets, plus signs.
+/// <para>A number counts from five digits, its decimals included; cut by spaces, from eight, or from five when three digits
+/// follow each space. Of a number of more than eight digits the last eight are enough. One of four digits counts when it is
+/// the only number of its row in what was removed, only spaces set it apart from others on the page, and it is no year from
+/// 1900 to 2099.</para>
+/// <para>In what was removed, every group of five digits or more is a number, and so is what stands between two spaces, with and
+/// without its decimals. Left out there: the start of a telephone (02 555 in 02 555 12 34, 32 475 in +32 475 12 34 56) and the
+/// hundreds of an amount (500,00 in 1 500,00). Everywhere, three digits after a point, a comma or an apostrophe belong to the
+/// one to three digits before it: 1.250,00 does not show 250,00.</para>
 /// </summary>
 internal sealed class RemovedNumbers
 {
     private const int LoneLength = 4;
     private const int Shortest = 5;
-    private const int ShortestApart = 8;
-    private const int LongestApart = 20;
     private const int End = 8;
 
     // What is between two digits of a number is short: a row of points leads to another one.
@@ -25,67 +27,32 @@ internal sealed class RemovedNumbers
     private readonly HashSet<string> _numbers = new(StringComparer.Ordinal);
     private readonly HashSet<string> _ends = new(StringComparer.Ordinal);
 
-    /// <summary>One number as it is written: its digits, those before its decimals when it has some, and whether it is an
-    /// ordinary number, with its thousands set apart or not, rather than a date or a reference.</summary>
-    private readonly record struct Number(string Digits, string? Whole, bool IsPlain)
-    {
-        public string? Lone => (IsPlain ? Digits : Whole) is { Length: LoneLength } digits && string.CompareOrdinal(digits, "1900") is var from && (from < 0 || string.CompareOrdinal(digits, "2099") > 0) ? digits : null;
-    }
-
-    private readonly record struct Group(string Digits, char Separator);
-
     /// <summary>Adds the numbers of a line.</summary>
     public void Add(string line)
     {
-        foreach (var run in Runs(line))
+        foreach (var row in Rows(line))
         {
-            if (run is [{ Lone: { } lone }])
+            foreach (var reading in row.Readings().Where(row.IsRemoved))
             {
-                _numbers.Add(lone);
-            }
-
-            foreach (var number in Spellings(run))
-            {
-                _numbers.Add(number);
-                if (number.Length > End)
-                {
-                    _ends.Add(number[^End..]);
-                }
+                (reading.IsLong ? _ends : _numbers).Add(reading.Digits);
             }
         }
     }
 
     /// <summary>Whether a text shows one of the numbers.</summary>
-    public bool AreIn(string text) => _numbers.Count > 0 && Runs(text).Any(run =>
-        run.Exists(n => n.Lone is { } lone && _numbers.Contains(lone)) || Spellings(run).Any(n => _numbers.Contains(n) || (n.Length >= End && _ends.Contains(n[^End..]))));
+    public bool AreIn(string text) => _numbers.Count + _ends.Count > 0 && Rows(text).Any(row => row.Readings().Any(reading =>
+        (reading.Digits.Length == End && _ends.Contains(reading.Digits)) || (!reading.IsLong && _numbers.Contains(reading.Digits) && row.IsShown(reading))));
 
-    // The numbers of a run, then those that follow one another taken as one.
-    private static IEnumerable<string> Spellings(List<Number> run)
+    /// <summary>Digits, and the sign before them: a space when there is one, nothing at the start of a row.</summary>
+    private readonly record struct Group(string Digits, char Separator, bool IsAfterPlus);
+
+    /// <summary>The groups from one to another taken as one number: its digits, or the last eight when it is longer.</summary>
+    private readonly record struct Reading(int First, int Last, string Digits, bool IsLong);
+
+    // The groups of digits with nothing but separators between them.
+    private static IEnumerable<Row> Rows(string text)
     {
-        for (var first = 0; first < run.Count; first++)
-        {
-            var before = string.Empty;
-            for (var last = first; last < run.Count && (last == first || before.Length + run[last].Digits.Length <= LongestApart); last++)
-            {
-                var minimum = last == first ? Shortest : ShortestApart;
-                foreach (var digits in new[] { run[last].Digits, run[last].Whole })
-                {
-                    if (digits is not null && before.Length + digits.Length >= minimum)
-                    {
-                        yield return before + digits;
-                    }
-                }
-
-                before += run[last].Digits;
-            }
-        }
-    }
-
-    // The numbers with nothing but separators between them.
-    private static IEnumerable<List<Number>> Runs(string text)
-    {
-        var run = new List<Number>();
-        var number = new List<Group>();
+        var groups = new List<Group>();
         var end = -1;
         for (var at = 0; at < text.Length;)
         {
@@ -101,26 +68,23 @@ internal sealed class RemovedNumbers
                 at++;
             }
 
-            var group = new Group(text[start..at], end < 0 ? '\0' : Separator(text.AsSpan(end, start - end)));
-            end = at;
-            if (number.Count > 0 && !Continues(number, group))
+            var separator = end < 0 ? '\0' : Separator(text.AsSpan(end, start - end));
+
+            // A comma before more than three digits stands between two numbers.
+            separator = separator == ',' && at - start > 3 ? ' ' : separator;
+            if (separator == '\0' && groups.Count > 0)
             {
-                run.Add(Read(number));
-                number.Clear();
-                if (group.Separator == '\0')
-                {
-                    yield return run;
-                    run = [];
-                }
+                yield return new Row(groups);
+                groups = [];
             }
 
-            number.Add(group);
+            groups.Add(new Group(text[start..at], separator, start > 0 && text[start - 1] == '+'));
+            end = at;
         }
 
-        if (number.Count > 0)
+        if (groups.Count > 0)
         {
-            run.Add(Read(number));
-            yield return run;
+            yield return new Row(groups);
         }
     }
 
@@ -134,7 +98,7 @@ internal sealed class RemovedNumbers
             {
                 separator = ' ';
             }
-            else if (c is not ('.' or ',' or '-' or '\u2011' or '\u2013' or '/' or '(' or ')' or '+'))
+            else if (c is not ('.' or ',' or '-' or '\u2010' or '\u2011' or '\u2013' or '\'' or '\u2019' or '/' or '(' or ')' or '+'))
             {
                 return '\0';
             }
@@ -147,23 +111,106 @@ internal sealed class RemovedNumbers
         return between.Length <= LongestSeparator ? separator : '\0';
     }
 
-    private static bool Continues(List<Group> number, Group next) => next.Separator switch
+    /// <summary>Groups of digits that follow one another, and the numbers they can be read as.</summary>
+    private sealed class Row(List<Group> groups)
     {
-        '\0' => false,
-        ' ' => next.Digits.Length == 3 && IsPlain(number) && number.Skip(1).All(g => g.Separator == ' '),
-        ',' => next.Digits.Length <= 3,
-        _ => true,
-    };
+        /// <summary>Every way to take groups that follow one another as one number, those of one to three digits aside. Past
+        /// eight digits, more groups before them change nothing.</summary>
+        public IEnumerable<Reading> Readings()
+        {
+            for (var last = 0; last < groups.Count; last++)
+            {
+                var digits = string.Empty;
+                for (var first = last; first >= 0 && digits.Length <= End; first--)
+                {
+                    digits = groups[first].Digits + digits;
+                    if (digits.Length >= LoneLength)
+                    {
+                        yield return digits.Length > End ? new Reading(first, last, digits[^End..], true) : new Reading(first, last, digits, false);
+                    }
+                }
+            }
+        }
 
-    // One group of digits, or thousands set apart: 4250, 4 250, 4.250, 4,250.
-    private static bool IsPlain(List<Group> number) =>
-        number.Count == 1 || (number[0].Digits.Length <= 3 && number[1].Separator is ' ' or '.' or ',' && number.Skip(1).All(g => g.Digits.Length == 3 && g.Separator == number[1].Separator));
+        /// <summary>Whether a page that shows these groups shows the number.</summary>
+        public bool IsShown(Reading number) => number.Digits.Length switch
+        {
+            LoneLength => IsPlain(number.First, number.Last) && StartsApart(number.First) && EndsApart(number),
+            _ => IsNumber(number),
+        };
 
-    private static Number Read(List<Group> number)
-    {
-        var digits = new StringBuilder().AppendJoin(string.Empty, number.Select(g => g.Digits)).ToString();
-        var last = number[^1];
-        var hasDecimals = number.Count > 1 && last.Separator is ',' or '.' && last.Digits.Length <= 2 && IsPlain(number.GetRange(0, number.Count - 1));
-        return new Number(digits, hasDecimals ? digits[..^last.Digits.Length] : null, IsPlain(number));
+        /// <summary>Whether the number is one of those that these groups, which were removed, can stand for.</summary>
+        public bool IsRemoved(Reading number) => number switch
+        {
+            { IsLong: true } => EndsApart(number) || number.First == number.Last,
+            { Digits.Length: LoneLength } => IsPlain(number.First, number.Last) && IsWhole(number) && !IsYear(number.Digits),
+            _ when number.First == number.Last => true,
+            _ => StartsApart(number.First) && EndsApart(number) && IsNumber(number) && !IsStartOfTelephone(number) && !IsHundreds(number),
+        };
+
+        private static bool IsYear(string digits) => string.CompareOrdinal(digits, "1900") >= 0 && string.CompareOrdinal(digits, "2099") <= 0;
+
+        private bool IsNumber(Reading number) =>
+            number.Digits.Length >= End || (number.Digits.Length >= Shortest && Spaces(number).All(g => g.Digits.Length == 3) && !IsInsideAnother(number));
+
+        // The groups of a number that a space sets apart from the one before.
+        private IEnumerable<Group> Spaces(Reading number)
+        {
+            for (var i = number.First + 1; i <= number.Last; i++)
+            {
+                if (groups[i].Separator == ' ')
+                {
+                    yield return groups[i];
+                }
+            }
+        }
+
+        // One group of digits, or thousands set apart: 4250, 4 250, 4.250, 4,250, 4'250.
+        private bool IsPlain(int first, int last)
+        {
+            for (var i = first + 1; i <= last; i++)
+            {
+                if (groups[i].Digits.Length != 3 || groups[i].Separator != groups[first + 1].Separator || !(groups[i].Separator == ' ' || IsThousandsSign(groups[i].Separator)))
+                {
+                    return false;
+                }
+            }
+
+            return first == last || groups[first].Digits.Length <= 3;
+        }
+
+        private static bool IsThousandsSign(char c) => c is '.' or ',' or '\'' or '\u2019';
+
+        // 250,00 or 250.000 in 1.250.000,00: no space, so no other number.
+        private bool IsInsideAnother(Reading number) =>
+            (CanBeThousands(number.First) && IsThousandsSign(groups[number.First].Separator))
+            || (!HasDecimals(number) && CanBeThousands(number.Last + 1) && IsThousandsSign(groups[number.Last + 1].Separator));
+
+        // Three digits after one to three others.
+        private bool CanBeThousands(int group) => group > 0 && group < groups.Count && groups[group].Digits.Length == 3 && groups[group - 1].Digits.Length <= 3;
+
+        private bool IsDecimals(int group) => groups[group] is { Separator: '.' or ',', Digits.Length: <= 2 };
+
+        private bool HasDecimals(Reading number) => number.Last > number.First && IsDecimals(number.Last);
+
+        private bool StartsApart(int group) => groups[group].Separator is '\0' or ' ';
+
+        private bool IsEnd(int group) => group == groups.Count || groups[group].Separator == ' ';
+
+        private bool EndsApart(Reading number) =>
+            IsEnd(number.Last + 1) || (IsDecimals(number.Last + 1) && IsEnd(number.Last + 2) && IsPlain(number.First, number.Last));
+
+        private bool IsWhole(Reading number) =>
+            number.First == 0 && (IsEndOfRow(number.Last) || (IsEndOfRow(number.Last + 1) && IsDecimals(number.Last + 1)));
+
+        private bool IsEndOfRow(int group) => group == groups.Count - 1;
+
+        // 02 555 in 02 555 12 34, 32 475 in +32 475 12 34 56.
+        private bool IsStartOfTelephone(Reading number) =>
+            number.Digits.Length < End && !IsWhole(number) && !IsEndOfRow(number.Last) && Spaces(number).Any() && (groups[number.First].Digits[0] == '0' || groups[number.First].IsAfterPlus);
+
+        // The thousands before it are set apart by a space, like another number would be: 500,00 in 1 500,00.
+        private bool IsHundreds(Reading number) =>
+            HasDecimals(number) && number.Last == number.First + 1 && CanBeThousands(number.First) && StartsApart(number.First - 1);
     }
 }
