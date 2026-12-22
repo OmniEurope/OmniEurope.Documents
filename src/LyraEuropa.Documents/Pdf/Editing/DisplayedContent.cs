@@ -178,31 +178,32 @@ internal sealed class DisplayedContent(DisplayedObjects objects, PdfDictionary? 
         }
     }
 
+    // The operators that show a text with the current font.
+    private static readonly HashSet<string> Shows = new(StringComparer.Ordinal) { "Tj", "TJ", "'", "\"" };
+
     // The operators that name something, or show something.
     private void Named(ContentOperation operation)
     {
         var (op, operands) = (operation.Operator, operation.Operands);
-        var last = operands[^1];
-        switch (op)
+        if (Shows.Contains(op))
         {
-            case "Tj" or "TJ" or "'" or "\"":
-                Show(op, operands);
-                break;
-            case "BI":
-                Inline(operation);
-                break;
-            case "Do" or "gs" or "sh" when last is PdfName name:
-                Resourced(op, name);
-                break;
-            case "Tf" or "d" when operands.Count > 1 && last is PdfNumber value:
-                Set(operands[^2], value);
-                break;
-            case "ri":
-                Emit(op, DisplayedObjects.Known(last, DisplayedNames.Intents));
-                break;
-            default:
-                Color(op, operands);
-                break;
+            Show(op, operands);
+        }
+        else if (op == "BI")
+        {
+            Inline(operation);
+        }
+        else if (op is "Do" or "gs" or "sh" && operands[^1] is PdfName name)
+        {
+            Resourced(op, name);
+        }
+        else if (op is "Tf" or "d" && operands.Count > 1 && operands[^1] is PdfNumber value)
+        {
+            Set(operands[^2], value);
+        }
+        else
+        {
+            Color(op, operands);
         }
     }
 
@@ -242,7 +243,11 @@ internal sealed class DisplayedContent(DisplayedObjects objects, PdfDictionary? 
 
     private void Color(string op, IReadOnlyList<PdfObject> operands)
     {
-        if (op is "cs" or "CS" && operands[^1] is PdfName space)
+        if (op == "ri")
+        {
+            Emit(op, DisplayedObjects.Known(operands[^1], DisplayedNames.Intents));
+        }
+        else if (op is "cs" or "CS" && operands[^1] is PdfName space)
         {
             Emit(op, Space(space));
         }

@@ -95,6 +95,7 @@ public sealed class PdfDisplayedContentTests
             { Colours("[/Indexed /DeviceRGB 1 (\\000\\100\\200\\300\\020\\040TOPSECRET)]"), "/C1 cs 1 sc 20 100 30 30 re f", [] },
             { Colours("[/Indexed [/ICCBased 9 0 R] 1 8 0 R]"), "/C1 cs 1 sc 20 100 30 30 re f", [Raw("", "abcdefTOPSECRET"), RawPdf.Stream("/N 3 /Alternate /DeviceRGB", Bytes(new byte[36], "acsp", new byte[92], "TOPSECRET"))] },
             { Colours("[/Indexed [/DeviceN [/Cyan /TOPSECRET] /DeviceRGB 8 0 R] 1 (abcd)]"), "/C1 cs 1 sc 20 100 30 30 re f", [Raw("/FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1]", "{ 0.5 }")] },
+            { Colours("[/DeviceRGB (TOPSECRET)]"), "/C1 cs 0 1 0 sc 20 100 30 30 re f", [] },
             { Colours("[/Pattern /DeviceRGB] /C2 [/TOPSECRET]"), "/C1 cs 1 0 0 sc 20 100 30 30 re f /C2 cs 0 0 1 rg 60 100 9 9 re f", [] },
             { Colours("/DeviceRGB"), "[3 2] 0 d /TOPSECRET ri /Perceptual ri 20 100 30 30 re S /TOPSECRET gs /TOPSECRET sh (TOPSECRET) d", [] },
             { WithForm, draw, [Raw("/Type /XObject /Subtype /Image /Width 8 /Height 1 /ImageMask true /Filter /CCITTFaxDecode /DecodeParms << /K -1 /Columns 8 /Rows 1 /BlackIs1 true /Note (TOPSECRET) >>", "\u0080\0\u0080\0")] },

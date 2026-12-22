@@ -88,23 +88,26 @@ internal static class DisplayedPictures
             return;
         }
 
-        switch (marker)
+        var rest = segment[4..];
+        var isJfif = marker == 0xE0 && rest.StartsWith("JFIF\0"u8);
+        if (segment.Length >= 16 && (isJfif || (marker == 0xEE && rest.StartsWith("Adobe"u8))))
         {
-            case 0xE0 when segment.Length >= 16 && segment[4..].StartsWith("JFIF\0"u8):
-                output.Write([0xFF, 0xE0, 0, 16, .. segment[4..16], 0, 0]);
-                dropped.Write(segment.Length > 18 ? segment[18..] : []);
-                break;
-            case 0xEE when segment.Length >= 16 && segment[4..].StartsWith("Adobe"u8):
-                output.Write([0xFF, 0xEE, 0, 14, .. segment[4..16]]);
-                dropped.Write(segment[16..]);
-                break;
-            case 0xE2 when segment[4..].StartsWith("ICC_PROFILE\0"u8):
-                // The colour profile of the image is the one the document gives.
-                break;
-            default:
-                dropped.Write(segment[4..]);
-                break;
+            Shorten(segment, isJfif ? 2 : 0, output, dropped);
         }
+        else if (marker != 0xE2 || !rest.StartsWith("ICC_PROFILE\0"u8))
+        {
+            // The colour profile of the image is the one the document gives: that of the picture is no loss to name.
+            dropped.Write(rest);
+        }
+    }
+
+    // The twelve bytes that say how to read the colours, then the size of a thumbnail that is not there any more.
+    private static void Shorten(ReadOnlySpan<byte> segment, int thumbnail, MemoryStream output, Stream dropped)
+    {
+        output.Write([0xFF, segment[1], 0, (byte)(14 + thumbnail)]);
+        output.Write(segment[4..16]);
+        output.Write(new byte[thumbnail]);
+        dropped.Write(segment[Math.Min(16 + thumbnail, segment.Length)..]);
     }
 
     // Compressed data runs to the next marker that is neither a stuffed byte nor a restart.
