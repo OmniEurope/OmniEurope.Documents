@@ -15,6 +15,7 @@ internal sealed class RedactionPlan
     private static readonly HashSet<string> VectorOperators = new(StringComparer.Ordinal) { "m", "l", "c", "v", "y", "re", "sh" };
 
     private readonly RedactionContext _context;
+    private readonly IReadOnlyDictionary<int, List<PdfRectangle>> _areas;
     private readonly RedactionAnnotations _annotations;
     private readonly RedactionUsage _usage;
     private readonly Dictionary<PdfPage, PageCopy> _pages = [];
@@ -24,7 +25,7 @@ internal sealed class RedactionPlan
     /// <exception cref="PdfRedactionException">Text of a page with areas is shown with a font that cannot be resolved.</exception>
     public RedactionPlan(PdfDocument document, IReadOnlyDictionary<int, List<PdfRectangle>> areas, RedactionContext context)
     {
-        _context = context;
+        (_context, _areas) = (context, areas);
         _usage = Usage();
         _annotations = new RedactionAnnotations(document.Store, document.Pages, areas, context.Removed);
         foreach (var page in document.Pages)
@@ -111,9 +112,20 @@ internal sealed class RedactionPlan
         }
     }
 
-    // The page's own drawing inside q/Q (whatever it leaves in the graphics state), then the areas filled.
-    private static byte[] Painted(byte[] content, List<PdfRectangle> areas, PdfColor fill)
+    /// <summary>The areas of a page.</summary>
+    public IReadOnlyList<PdfRectangle> Areas(PdfPage page) => _areas.GetValueOrDefault(page.Number) ?? [];
+
+    /// <summary>The annotations of a page that stay.</summary>
+    public IEnumerable<PdfDictionary> Shown(PdfPage page) => _annotations.Shown(page);
+
+    /// <summary>The page's own drawing inside q/Q (whatever it leaves in the graphics state), then the areas filled.</summary>
+    public static byte[] Painted(byte[] content, IReadOnlyList<PdfRectangle> areas, PdfColor fill)
     {
+        if (areas.Count == 0)
+        {
+            return content;
+        }
+
         var rgb = FormattableString.Invariant($"{fill.R / 255.0:0.###} {fill.G / 255.0:0.###} {fill.B / 255.0:0.###} rg\n");
         var rectangles = string.Concat(areas.Select(a => FormattableString.Invariant($"{a.Left:0.###} {a.Bottom:0.###} {a.Width:0.###} {a.Height:0.###} re\n")));
         return [.. "q\n"u8, .. content, .. "\nQ\nq\n"u8, .. System.Text.Encoding.ASCII.GetBytes(rgb + rectangles + "f\nQ\n")];
@@ -122,8 +134,8 @@ internal sealed class RedactionPlan
     private RedactionUsage Usage() => new(Store, _context.Traces.Copies, _context.Font);
 
     /// <summary>Tells the copier what leaves, and records the gaps of what stays; <paramref name="readsPages"/> looks
-    /// for the text asked for in the text of the pages too.</summary>
-    public void Prepare(PdfObjectCopier copier, bool readsPages)
+    /// for the text asked for in the text of the pages too, <paramref name="keepsHidden"/> for what the content holds without showing it.</summary>
+    public void Prepare(PdfObjectCopier copier, bool readsPages, bool keepsHidden)
     {
         var usage = _usage;
         foreach (var (page, copy) in _pages)
@@ -153,7 +165,7 @@ internal sealed class RedactionPlan
         copier.Purge(DocumentStructures());
         copier.Purge(FollowAlternates(usage, removed));
         copier.Purge(removed.Concat(usage.Named).Where(o => !usage.Drawn.Contains(o) && !_keptParts.ContainsKey(o)));
-        ReportRemains(usage, removed);
+        ReportRemains(usage, removed, keepsHidden);
     }
 
     // Everything the redaction removed something from: what it rewrote, and what it removed whole with all that draws.
@@ -248,7 +260,7 @@ internal sealed class RedactionPlan
         return pages;
     }
 
-    private void ReportRemains(RedactionUsage usage, HashSet<PdfObject> removed)
+    private void ReportRemains(RedactionUsage usage, HashSet<PdfObject> removed, bool keepsHidden)
     {
         var copies = _context.Traces.Copies;
         PdfObject Written(PdfObject value) => copies.TryGetValue(value, out var copy) ? copy : value;
@@ -274,7 +286,7 @@ internal sealed class RedactionPlan
             _context.Check(text, page);
         }
 
-        foreach (var (page, copy) in _pages.Where(_ => !_context.Removed.IsEmpty))
+        foreach (var (page, copy) in _pages.Where(_ => keepsHidden && !_context.Removed.IsEmpty))
         {
             _context.Check(RedactionHeldText.Read(copy.Content), page.Number);
         }

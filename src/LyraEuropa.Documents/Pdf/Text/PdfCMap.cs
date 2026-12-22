@@ -24,6 +24,9 @@ internal sealed class PdfCMap
     /// <summary>False for a map that does not say how a string splits into codes.</summary>
     public bool HasCodeSpaces => _codeSpaces.Count > 0;
 
+    /// <summary>How long the codes of each range are, in bytes, with the ends of the range.</summary>
+    public IReadOnlyList<(int Length, uint Low, uint High)> CodeSpaces => _codeSpaces;
+
     public static PdfCMap Parse(byte[] data)
     {
         var cmap = new PdfCMap();

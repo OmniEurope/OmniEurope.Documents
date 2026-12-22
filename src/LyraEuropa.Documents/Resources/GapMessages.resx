@@ -258,6 +258,57 @@
   <data name="RedactUnreadableContentKept" xml:space="preserve">
     <value>damaged content was kept without being checked for the removed text (page(s) {0})</value>
   </data>
+  <data name="RedactInformationRemoved" xml:space="preserve">
+    <value>the title, the author and the other information of the document were removed</value>
+  </data>
+  <data name="RedactBookmarksRemoved" xml:space="preserve">
+    <value>the bookmarks were removed</value>
+  </data>
+  <data name="RedactNotesRemoved" xml:space="preserve">
+    <value>notes, highlights and stamps can no longer be edited: what the page shows of them is now part of it, their text and author were removed</value>
+  </data>
+  <data name="RedactUndrawnNotesRemoved" xml:space="preserve">
+    <value>a note or a form field without a drawing of its own was removed: some programs showed it (page(s) {0})</value>
+  </data>
+  <data name="RedactLinksRemoved" xml:space="preserve">
+    <value>the links were removed: their text stays, it can no longer be clicked</value>
+  </data>
+  <data name="RedactFormFieldsRemoved" xml:space="preserve">
+    <value>the form fields were removed: what they show stays, it can no longer be filled in</value>
+  </data>
+  <data name="RedactSignaturesRemoved" xml:space="preserve">
+    <value>the electronic signatures were removed: only their drawing stays, without any value</value>
+  </data>
+  <data name="RedactAccessibilityRemoved" xml:space="preserve">
+    <value>the accessibility tags, the language and the descriptions of images were removed: a screen reader has only the text of the pages</value>
+  </data>
+  <data name="RedactAttachedFilesRemoved" xml:space="preserve">
+    <value>the attached files, sounds and videos were removed</value>
+  </data>
+  <data name="RedactPageNamesRemoved" xml:space="preserve">
+    <value>the page labels, the named places and the article threads were removed</value>
+  </data>
+  <data name="RedactScriptsRemoved" xml:space="preserve">
+    <value>the scripts and automatic actions were removed</value>
+  </data>
+  <data name="RedactApplicationDataRemoved" xml:space="preserve">
+    <value>private data of the program that made the document was removed</value>
+  </data>
+  <data name="RedactLayersRemoved" xml:space="preserve">
+    <value>the layers were removed: what they show when the document opens stays, what they hide is gone</value>
+  </data>
+  <data name="RedactHiddenTextRemoved" xml:space="preserve">
+    <value>invisible text was removed, such as that of a scan made searchable: this text can no longer be searched or copied (page(s) {0})</value>
+  </data>
+  <data name="RedactImageMetadataRemoved" xml:space="preserve">
+    <value>the comments, camera data and thumbnails held in images were removed</value>
+  </data>
+  <data name="RedactResourceNamesRemoved" xml:space="preserve">
+    <value>special inks and uncommon embedded fonts lost their names</value>
+  </data>
+  <data name="RedactUnusedContentRemoved" xml:space="preserve">
+    <value>content that no page shows was removed, such as earlier versions of the document</value>
+  </data>
   <!-- end of Word and Excel to PDF, PDF rendering and redaction -->
 
   <!-- HTML, Markdown and HTML to Word: Html*, Markdown*, HtmlToWord* -->

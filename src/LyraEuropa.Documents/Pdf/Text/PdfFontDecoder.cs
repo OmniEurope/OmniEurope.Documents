@@ -199,6 +199,12 @@ internal sealed class PdfFontDecoder
     /// <summary>The glyph name an encoding difference gives a code of a simple font, or null.</summary>
     public string? GlyphName(uint code) => _names.TryGetValue((int)code, out var name) ? name : null;
 
+    /// <summary>What the font's own character map says a code stands for, null when it says nothing.</summary>
+    public string? Mapped(uint code) => _toUnicode?.ToUnicode(code);
+
+    /// <summary>The map from codes to glyphs of a composite font.</summary>
+    public PdfCMap? Codes => _encoding;
+
     /// <summary>The character identifier of a code of a composite font (the code itself for a simple font).</summary>
     public int Cid(uint code) => IsComposite && _encoding is not null ? _encoding.ToCid(code) : (int)code;
 

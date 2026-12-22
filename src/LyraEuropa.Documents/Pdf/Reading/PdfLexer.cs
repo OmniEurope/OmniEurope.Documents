@@ -165,7 +165,7 @@ internal sealed class PdfLexer(byte[] data, long position = 0)
 
         if (double.TryParse(cleaned, NumberStyles.Float, CultureInfo.InvariantCulture, out var real))
         {
-            number = PdfNumber.Of(real);
+            number = PdfNumber.Read(real);
             return true;
         }
 

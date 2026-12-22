@@ -21,6 +21,19 @@ public sealed record PdfRedactionOptions
     /// except an entry or a packet that repeats removed text or cannot be read (listed in the gaps), and the producer follows the rule of
     /// <see cref="PdfInformation"/>.</summary>
     public bool RemoveMetadata { get; init; }
+
+    /// <summary>True (the default) to write only what the pages display: the new file is made again from what drawing
+    /// them takes, and everything else is left out, whether it resembles the removed text or not. The pages look the same
+    /// outside the areas; notes, stamps and filled fields that are seen become drawings of the page. The reader loses the
+    /// document information, bookmarks, links, form fields, electronic signatures, accessibility tags and descriptions,
+    /// attached files, scripts, page labels and named destinations, layers, invisible text (that of a scan made
+    /// searchable) and the descriptions held in images; each kind the document had is listed in the gaps with a code that
+    /// ends in <c>Removed</c>.
+    /// <para>False to keep all this and only compare it with the removed text: what repeats or resembles that text is
+    /// listed in the gaps, to be checked by a person. A comparison cannot recognise every way of writing a text again:
+    /// choose it only for a document whose notes, links and fields must stay, and read it before sending it.</para>
+    /// <para>It applies when there is something to redact: an area, or a text asked for.</para></summary>
+    public bool KeepOnlyDisplayedContent { get; init; } = true;
 }
 
 /// <summary>What a redaction removed: glyphs (with their text, for an audit), images dropped or redrawn, annotations;
@@ -105,11 +118,15 @@ public static class PdfRedactor
         var plan = redacts ? new RedactionPlan(document, byPage, context) : null;
 
         // Everything that leaves is known before anything is copied, whichever page or object leads to it first.
-        plan?.Prepare(copier, target is not null);
+        plan?.Prepare(copier, target is not null, !options.KeepOnlyDisplayedContent);
+        if (plan is not null && options.KeepOnlyDisplayedContent)
+        {
+            var pages = new DisplayedDocument(document, plan, context, table).Write(tree);
+            return Finish(table, catalog, tree, pages, Anonymous(), context, plan);
+        }
+
         var numbers = (ISet<int>)document.Pages.Select(p => p.Reference?.Number ?? -1).ToHashSet();
         var kids = document.Pages.Select(page => (PdfObject)copier.CopyPage(page, tree, numbers, entries: plan?[page].Entries, resources: plan?[page].Resources)).ToList();
-        table.Set(tree, new PdfDictionary().SetName("Type", "Pages").Set("Kids", new PdfArray(kids)).SetNumber("Count", kids.Count));
-        table.Set(catalog, new PdfDictionary().SetName("Type", "Catalog").Set("Pages", tree));
         var residue = new RedactionResidue(document.Store, table, context, plan?.PagesOf(copier) ?? []);
         if (redacts)
         {
@@ -117,7 +134,15 @@ public static class PdfRedactor
         }
 
         var information = redacts && !options.RemoveMetadata ? residue.Clean(document.Information) : document.Information;
-        var info = options.RemoveMetadata ? new PdfDictionary().Set("Producer", PdfString.FromText(PdfEditor.LibraryName)) : PdfEditor.Information(information);
+        return Finish(table, catalog, tree, kids, options.RemoveMetadata ? Anonymous() : PdfEditor.Information(information), context, plan);
+    }
+
+    private static PdfDictionary Anonymous() => new PdfDictionary().Set("Producer", PdfString.FromText(PdfEditor.LibraryName));
+
+    private static PdfRedactionResult Finish(PdfObjectTable table, PdfReference catalog, PdfReference tree, IReadOnlyList<PdfObject> pages, PdfDictionary info, RedactionContext context, RedactionPlan? plan)
+    {
+        table.Set(tree, new PdfDictionary().SetName("Type", "Pages").Set("Kids", new PdfArray(pages)).SetNumber("Count", pages.Count));
+        table.Set(catalog, new PdfDictionary().SetName("Type", "Catalog").Set("Pages", tree));
         using var output = new MemoryStream();
         table.Write(output, catalog, table.Add(info));
         var gaps = context.Gaps.ToGapSet();

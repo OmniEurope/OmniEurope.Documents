@@ -258,6 +258,57 @@
   <data name="RedactUnreadableContentKept" xml:space="preserve">
     <value>un contenu endommagé a été conservé sans qu'on ait pu y chercher le texte supprimé (page(s) {0})</value>
   </data>
+  <data name="RedactInformationRemoved" xml:space="preserve">
+    <value>le titre, l'auteur et les autres informations du document ont été supprimés</value>
+  </data>
+  <data name="RedactBookmarksRemoved" xml:space="preserve">
+    <value>les signets ont été supprimés</value>
+  </data>
+  <data name="RedactNotesRemoved" xml:space="preserve">
+    <value>les notes, surlignages et tampons ne sont plus modifiables : ce que la page en montre en fait maintenant partie, leur texte et leur auteur ont été supprimés</value>
+  </data>
+  <data name="RedactUndrawnNotesRemoved" xml:space="preserve">
+    <value>une note ou un champ de formulaire sans dessin propre a été supprimé : certains logiciels l'affichaient (page(s) {0})</value>
+  </data>
+  <data name="RedactLinksRemoved" xml:space="preserve">
+    <value>les liens ont été supprimés : leur texte reste, il n'est plus cliquable</value>
+  </data>
+  <data name="RedactFormFieldsRemoved" xml:space="preserve">
+    <value>les champs de formulaire ont été supprimés : ce qu'ils affichent reste, ils ne peuvent plus être remplis</value>
+  </data>
+  <data name="RedactSignaturesRemoved" xml:space="preserve">
+    <value>les signatures électroniques ont été supprimées : seul leur dessin reste, sans aucune valeur</value>
+  </data>
+  <data name="RedactAccessibilityRemoved" xml:space="preserve">
+    <value>les balises d'accessibilité, la langue et les descriptions d'images ont été supprimées : un lecteur d'écran n'a plus que le texte des pages</value>
+  </data>
+  <data name="RedactAttachedFilesRemoved" xml:space="preserve">
+    <value>les fichiers joints, les sons et les vidéos ont été supprimés</value>
+  </data>
+  <data name="RedactPageNamesRemoved" xml:space="preserve">
+    <value>les étiquettes de page, les emplacements nommés et les fils d'article ont été supprimés</value>
+  </data>
+  <data name="RedactScriptsRemoved" xml:space="preserve">
+    <value>les scripts et les actions automatiques ont été supprimés</value>
+  </data>
+  <data name="RedactApplicationDataRemoved" xml:space="preserve">
+    <value>des données privées du logiciel qui a créé le document ont été supprimées</value>
+  </data>
+  <data name="RedactLayersRemoved" xml:space="preserve">
+    <value>les calques ont été supprimés : ce qu'ils affichent à l'ouverture reste, ce qu'ils masquent a disparu</value>
+  </data>
+  <data name="RedactHiddenTextRemoved" xml:space="preserve">
+    <value>du texte invisible a été supprimé, comme celui d'un document numérisé rendu interrogeable : ce texte ne peut plus être cherché ni copié (page(s) {0})</value>
+  </data>
+  <data name="RedactImageMetadataRemoved" xml:space="preserve">
+    <value>les commentaires, les données d'appareil photo et les vignettes contenus dans les images ont été supprimés</value>
+  </data>
+  <data name="RedactResourceNamesRemoved" xml:space="preserve">
+    <value>des encres spéciales et des polices incorporées peu courantes ont perdu leur nom</value>
+  </data>
+  <data name="RedactUnusedContentRemoved" xml:space="preserve">
+    <value>du contenu qu'aucune page n'affiche a été supprimé, comme des versions antérieures du document</value>
+  </data>
   <!-- end of Word and Excel to PDF, PDF rendering and redaction -->
 
   <!-- HTML, Markdown and HTML to Word: Html*, Markdown*, HtmlToWord* -->

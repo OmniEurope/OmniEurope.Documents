@@ -67,7 +67,8 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
         return reference;
     }
 
-    private static void SetFrame(PdfDictionary copy, PdfPage page, int rotation)
+    /// <summary>Sets the boxes and the rotation of a page.</summary>
+    internal static void SetFrame(PdfDictionary copy, PdfPage page, int rotation)
     {
         copy.Set("MediaBox", Box(page.MediaBox));
         if (!page.CropBox.Equals(page.MediaBox))

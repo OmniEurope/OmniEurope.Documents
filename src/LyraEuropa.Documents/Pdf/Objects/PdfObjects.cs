@@ -62,8 +62,13 @@ public sealed class PdfNumber(double value, bool isInteger) : PdfObject
     /// <summary>A real number.</summary>
     public static PdfNumber Of(double value) => new(value, false);
 
+    /// <summary>A real read from a file: written again with the digits it had, so that a copy draws the same.</summary>
+    internal static PdfNumber Read(double value) => new(value, false) { IsExact = true };
+
+    private bool IsExact { get; init; }
+
     /// <inheritdoc />
-    public override string ToString() => IsInteger ? ((long)Value).ToString(CultureInfo.InvariantCulture) : PdfFormat.Real(Value);
+    public override string ToString() => IsInteger ? ((long)Value).ToString(CultureInfo.InvariantCulture) : PdfFormat.Real(Value, IsExact);
 }
 
 /// <summary>A string: raw bytes, written literal or hexadecimal.</summary>
@@ -246,7 +251,10 @@ public sealed class PdfReference(int number, int generation) : PdfObject, IEquat
 internal static class PdfFormat
 {
     /// <summary>A real with at most 4 decimals, no exponent, no trailing zeros.</summary>
-    public static string Real(double value)
+    public static string Real(double value) => Real(value, exact: false);
+
+    /// <summary>A real with at most 4 decimals, or 10 when it is <paramref name="exact"/>.</summary>
+    public static string Real(double value, bool exact)
     {
         if (!double.IsFinite(value))
         {
@@ -254,7 +262,7 @@ internal static class PdfFormat
         }
 
         // The format rounds by itself, identically on every framework (Math.Round(double, n) does not).
-        var text = value.ToString("0.####", CultureInfo.InvariantCulture);
+        var text = value.ToString(exact ? "0.##########" : "0.####", CultureInfo.InvariantCulture);
         return text == "-0" ? "0" : text;
     }
 }
