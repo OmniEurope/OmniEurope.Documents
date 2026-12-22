@@ -171,4 +171,35 @@ public sealed class CharStringTests
             [(".notdef", CharStringAssembler.Type1("0 500 hsbw endchar")), ("A", square), ("acute", acute), ("test", glyph)]);
         return Type1Font.Parse(program, length1, length2);
     }
+
+    // A width may come before the four operands, and the end of the program stands for its last operator.
+    [Theory]
+    [InlineData("120 60 65 194 endchar")]
+    [InlineData("120 60 65 194")]
+    [InlineData("25 120 60 65 194 endchar")]
+    [InlineData("10 hmoveto 120 60 65 194 endchar")]
+    [InlineData("25 10 hmoveto 120 60 65 194 endchar")]
+    public void Type2_ends_with_the_two_glyphs_of_an_accented_letter(string text)
+    {
+        var data = CharStringAssembler.Type2(text);
+        var program = new Type2CharString(data, [], []);
+
+        program.Run(0, data.Length, 700);
+
+        Assert.Equal(new AccentedLetter(120, 60, 65, 194), program.Parts);
+    }
+
+    [Theory]
+    [InlineData("endchar")]
+    [InlineData("25 endchar")]
+    [InlineData("1 2 3 endchar")]
+    public void Type2_ends_without_another_glyph(string text)
+    {
+        var data = CharStringAssembler.Type2(text);
+        var program = new Type2CharString(data, [], []);
+
+        Assert.Empty(program.Run(0, data.Length, 700));
+
+        Assert.Null(program.Parts);
+    }
 }
