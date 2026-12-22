@@ -14,7 +14,7 @@ public sealed class PdfRedactionEdgeTests
 
     private static readonly PdfRectangle TextArea = new(5, 95, 150, 115);
 
-    private static PdfRedactionResult Redact(byte[] source) => PdfRedactor.Redact(PdfDocument.Open(source), [new PdfRedaction(1, TextArea)]);
+    private static PdfRedactionResult Redact(byte[] source) => PdfRedactor.Redact(PdfDocument.Open(source), [new PdfRedaction(1, TextArea)], RedactionPdf.Comparing);
 
     // Every decoded stream of the file, as Latin-1 text.
     private static string Streams(byte[] pdf)

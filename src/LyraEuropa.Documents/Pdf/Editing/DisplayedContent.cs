@@ -351,13 +351,9 @@ internal sealed class DisplayedContent(DisplayedObjects objects, PdfDictionary? 
         var space = Entry("CS", "ColorSpace");
         var data = objects.Data.Inline(source, space is PdfName ? Resource("ColorSpace", (PdfName)space) ?? space : space, operation.InlineData ?? []);
         var image = new PdfDictionary();
-        foreach (var (key, full) in new[] { ("W", "Width"), ("H", "Height"), ("BPC", "BitsPerComponent") })
-        {
-            image.Set(key, Entry(key, full) as PdfNumber);
-        }
-
-        image.Set("IM", Entry("IM", "ImageMask") as PdfBoolean).Set("I", Entry("I", "Interpolate") as PdfBoolean).Set("D", objects.Numbers(new PdfDictionary().Set("D", Entry("D", "Decode")), "D"));
-        image.Set("CS", space is PdfName named ? Space(named) : objects.Colors.Palette(space)).Set("F", data["Filter"]).Set("DP", data["DecodeParms"]);
+        image.Set("W", Entry("W", "Width") as PdfNumber).Set("H", Entry("H", "Height") as PdfNumber).Set("CS", space is PdfName named ? Space(named) : objects.Colors.Palette(space));
+        image.Set("BPC", Entry("BPC", "BitsPerComponent") as PdfNumber).Set("IM", Entry("IM", "ImageMask") as PdfBoolean).Set("I", Entry("I", "Interpolate") as PdfBoolean).Set("D", objects.Numbers(new PdfDictionary().Set("D", Entry("D", "Decode")), "D"));
+        image.Set("F", data["Filter"]).Set("DP", data["DecodeParms"]);
         ContentStreamWriter.Write(_output, new ContentOperation("BI", [image], data.Data), []);
     }
 

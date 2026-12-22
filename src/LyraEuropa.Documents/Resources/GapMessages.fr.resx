@@ -205,7 +205,7 @@
     <value>flux de contenu de page indécodables non dessinés</value>
   </data>
   <data name="RedactVectorsPaintedOver" xml:space="preserve">
-    <value>les traits, les formes et les dégradés sous une zone sont recouverts, non supprimés : ce qu'ils dessinent peut être découvert (page(s) {0})</value>
+    <value>les traits et les formes sous une zone, et les dégradés de la même page, sont au mieux recouverts, non supprimés : ce qu'ils dessinent peut être découvert (page(s) {0})</value>
   </data>
   <data name="RedactTilingPatternsRemoved" xml:space="preserve">
     <value>un fond répété qui montre du texte ou des images sous une zone a été supprimé de toute la page (page(s) {0})</value>

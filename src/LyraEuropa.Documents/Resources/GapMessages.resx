@@ -205,7 +205,7 @@
     <value>page content streams that cannot be decoded are not drawn</value>
   </data>
   <data name="RedactVectorsPaintedOver" xml:space="preserve">
-    <value>lines, shapes and gradients under an area are covered, not removed: what they draw can be uncovered (page(s) {0})</value>
+    <value>lines and shapes under an area, and gradients of the same page, are covered at most, not removed: what they draw can be uncovered (page(s) {0})</value>
   </data>
   <data name="RedactTilingPatternsRemoved" xml:space="preserve">
     <value>a repeated background that shows text or pictures under an area was removed from the whole page (page(s) {0})</value>
