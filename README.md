@@ -103,7 +103,7 @@ text. A comparison cannot recognise every way of writing a text again: read the 
 
 Not detected in that mode: the same words drawn as page text elsewhere when you redact by area (use `RedactText`), invisible
 or hidden page text included; words inside images or drawn as outlines; names in the file's syntax (resources, glyphs, tags,
-fonts); text inside fonts, colour profiles, functions, character maps and image data; text in another encoding (Base64,
+fonts); text inside fonts, colour profiles, functions, character maps, image data, and after the end of compressed data; text in another encoding (Base64,
 hexadecimal, shifted letters); initials and other hints a person would understand; the author of a removed note named as the
 author of other notes; and the least telling words of a removed line (one or two digits, common words, words of two or three
 small letters). Not removed: the letter shapes and character map of an embedded font.

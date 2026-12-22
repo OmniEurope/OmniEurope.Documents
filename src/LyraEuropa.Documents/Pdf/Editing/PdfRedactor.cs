@@ -75,7 +75,7 @@ public sealed record PdfRedactionResult(byte[] Pdf, int RemovedGlyphs, string Re
 /// capital, a number of three digits; a word without its accents; the last eight digits of a longer number; letters written
 /// from the end); embedded files and signatures. Not reported: the same words shown as text of a page outside the areas, visible or
 /// not; words inside images or drawn as outlines; names in the syntax of the file (resources, glyphs, tags, fonts); text inside
-/// fonts, colour profiles, functions, character maps and image data; text encoded otherwise than above (Base64, hexadecimal,
+/// fonts, colour profiles, functions, character maps, image data, and after the end of compressed data; text encoded otherwise than above (Base64, hexadecimal,
 /// encryption); the name of the author of a removed note as the author of other notes; and, of the short words of a removed line,
 /// those with neither a capital nor a digit, the very common ones and the numbers of one or two digits.</para>
 /// <para>Not removed and not reported: the room a removed text took stays as wide as it was; and an embedded font keeps the
