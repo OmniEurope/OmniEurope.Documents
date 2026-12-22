@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: EUPL-1.2
-using System.Diagnostics;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using LyraEuropa.Documents.Pdf;
@@ -327,12 +326,11 @@ public sealed class PdfRedactionReportTests
         var drawing = RawPdf.Stream(FormHead + OwnFont + MaskGroup + "/Filter /FlateDecode", Deflated(string.Concat(Enumerable.Repeat("199 199 1 1 re f\n", 4000)) + SecretText));
         var source = TwoPages(string.Concat(Enumerable.Repeat(operation, 4000)) + SecretText, Public,
             "<< /Font << /F1 7 0 R >> /XObject << /X1 8 0 R >> /ExtGState << /G1 << /SMask << /S /Luminosity /G 8 0 R >> >> >> >>", [drawing]);
-        var clock = Stopwatch.StartNew();
 
-        var result = Redact(source);
+        var (result, time) = ThreadCpuTime.Measure(() => Redact(source));
 
-        // It took more than half a minute when each one was rewritten; the bound leaves room for a busy machine.
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10), $"{clock.Elapsed.TotalSeconds:0.0} s");
+        // It took more than half a minute when each one was rewritten. The time is that of the processor: other tests do not count.
+        Assert.True(time < TimeSpan.FromSeconds(10), $"{time.TotalSeconds:0.0} s");
         AssertGone(source, result);
         Assert.Equal(2 * Secret.Length, result.RemovedGlyphs);
         Assert.True(result.Pdf.Length < 50_000, "The rewritten drawing is stored more than once.");
