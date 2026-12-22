@@ -380,7 +380,13 @@ public sealed class PdfRedactionStillShownTests
     private const string EmbeddedType1 = "<< /Type /Font /Subtype /Type1 /BaseFont /ABCDEF+Foo /Encoding /WinAnsiEncoding /FirstChar 97 /LastChar 97 /Widths [500] "
         + "/FontDescriptor << /Type /FontDescriptor /FontName /ABCDEF+Foo /Flags 32 /FontFile 9 0 R >> >>";
 
-    private static byte[] Program(string heading, string name, string trailer) => Raw("/Length1 60 /Length2 9 /Length3 90", $"%!PS-AdobeFont-1.0: {heading}\n{name}\ncurrentfile eexec\nencrypted{new string('0', 64)}\ncleartomark\n{trailer}");
+    // The encrypted part is a real one: its glyphs are named.
+    private static byte[] Program(string heading, string name, string trailer)
+    {
+        var (program, clear, encrypted) = FontPrograms.Type1();
+        var start = RawPdf.Ascii($"%!PS-AdobeFont-1.0: {heading}\n{name}\ncurrentfile eexec\n");
+        return RawPdf.Stream($"/Length1 {start.Length} /Length2 {encrypted} /Length3 90", [.. start, .. program[clear..], .. RawPdf.Ascii($"\n{new string('0', 64)}\ncleartomark\n{trailer}")]);
+    }
 
     [Theory]
     [MemberData(nameof(LongData))]

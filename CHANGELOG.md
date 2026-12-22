@@ -48,11 +48,16 @@ To be dated at publication.
     its digits set apart otherwise) was not reported. Numbers of one to three digits, years, and numbers of four digits beside others still are not: they
     are on most pages. The README lists the other numbers that are not reported.
   - Text stored after the end of a compact (CFF) font, between its parts or as the name of a glyph that no page draws stayed without a
-    word. It is cleared; the names of the glyphs that stay are compared with the removed text.
+    word. It is cleared.
+  - The name of a glyph that stays could spell the removed text without a word, as it is or letter by letter (`Z_u_r_k`,
+    `uni005A00750072006B`, `Zu_rk`). The names kept in compact (CFF), Type 1 and TrueType fonts and in encodings are now compared with
+    the removed text and reported; a Type 3 font loses such a name. A Type 1 font whose glyph names cannot be read is reported.
 
 ### Fixed
 
 - An accented letter that a compact (CFF) font makes of two others (`endchar` with four operands) is drawn: the page showed nothing in its place.
+- A glyph of a compact (CFF) or Type 1 font whose subroutines call one another without end no longer keeps the renderer busy for minutes: past a
+  million steps it draws nothing.
 
 ### Added
 

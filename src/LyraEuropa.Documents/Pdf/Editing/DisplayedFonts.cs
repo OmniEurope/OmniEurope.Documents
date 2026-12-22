@@ -31,6 +31,7 @@ internal sealed class DisplayedFonts(DisplayedObjects objects)
     private static readonly string[] Styles = ["Regular", "Bold", "Italic", "Oblique", "Roman", "Light", "Medium", "SemiBold", "Black", "Narrow", "Condensed", "New", "Neue", "UI", "Sans", "Serif", "Mono", "MT", "PS", "Std", "Pro", "MS", "W", "Schoolbook", "Linotype", "Nova", "Book", "CJK", "Text", "Display", "Symbols", "Math", "3", "2"];
 
     private readonly Dictionary<PdfDictionary, Used> _fonts = new(ReferenceEqualityComparer.Instance);
+    private readonly DisplayedGlyphNames _names = new(objects);
 
     /// <summary>A font, the codes shown with it and the objects it is written in.</summary>
     private sealed class Used(PdfDictionary source, PdfFontDecoder decoder, int number, int page)
@@ -226,9 +227,9 @@ internal sealed class DisplayedFonts(DisplayedObjects objects)
                 differences.Add(PdfNumber.Of(code));
             }
 
-            if (!isDrawn && !IsLetterName(name))
+            if (!isDrawn)
             {
-                objects.Context.Check(name, font.Page);
+                _names.Check(name);
             }
 
             differences.Add(PdfName.Of(isDrawn ? DrawnName(name, code) : name));
@@ -241,7 +242,8 @@ internal sealed class DisplayedFonts(DisplayedObjects objects)
 
     private static bool IsLetterName(string name) => !name.Contains('.', StringComparison.Ordinal) && GlyphNames.ToUnicode(name) is not null;
 
-    private static string DrawnName(string name, uint code) => IsLetterName(name) ? name : "g" + code.ToString(CultureInfo.InvariantCulture);
+    // Only the font itself looks for a drawing by its name: one that says removed text goes like those that say nothing.
+    private string DrawnName(string name, uint code) => IsLetterName(name) && !_names.Repeats(name) ? name : "g" + code.ToString(CultureInfo.InvariantCulture);
 
     private PdfDictionary Drawn(Used font)
     {
@@ -542,7 +544,7 @@ internal sealed class DisplayedFonts(DisplayedObjects objects)
         if (objects.Get(descriptor, "FontFile") is PdfStream type1)
         {
             // Viewers look at what the program is, not at the entry it stands under.
-            copy.Set("FontFile", objects.Once(type1, null, () => objects.Copied(objects.Data.Changed(type1, data => IsType1(data) ? DisplayedPrograms.Type1(data) : Program(data, type1)), type1, "Length1", "Length2", "Length3")));
+            copy.Set("FontFile", objects.Once(type1, null, () => objects.Copied(objects.Data.Changed(type1, data => IsType1(data) ? Type1(data) : Program(data, type1)), type1, "Length1", "Length2", "Length3")));
         }
 
         if (objects.Get(descriptor, "FontFile2") is PdfStream trueType)
@@ -579,7 +581,12 @@ internal sealed class DisplayedFonts(DisplayedObjects objects)
     // A compact font, or one made of tables; null for anything else.
     private byte[]? Program(byte[] data, PdfStream program)
     {
-        return data is [1, 0, ..] ? Compact(data) : DisplayedPrograms.Font(data, DrawnGlyphs.TrueType(Uses(program)), table =>
+        if (data is [1, 0, ..])
+        {
+            return Compact(data);
+        }
+
+        var written = DisplayedPrograms.Font(data, DrawnGlyphs.TrueType(Uses(program)), table =>
         {
             if (Compact(table) is { } clean)
             {
@@ -589,17 +596,17 @@ internal sealed class DisplayedFonts(DisplayedObjects objects)
             objects.Context.Gaps.Add(RedactGapCodes.RedactUnreadableContentKept, objects.Page);
             return null;
         });
+        _names.CheckTable(written);
+        return written;
 
-        byte[]? Compact(byte[] font) => DisplayedPrograms.Compact(font) is { } clean ? DrawnGlyphs.Compact(clean, Uses(program), CheckName) : null;
+        byte[]? Compact(byte[] font) => DisplayedPrograms.Compact(font) is { } clean ? DrawnGlyphs.Compact(clean, Uses(program), _names.Check) : null;
     }
 
-    // The name of a glyph that stays may say more than a letter: each part of it that is none is compared with the removed text.
-    private void CheckName(string name)
+    private byte[] Type1(byte[] font)
     {
-        foreach (var part in name.Split('.', '_').Where(p => p.Length > 1 && !IsLetterName(p)))
-        {
-            objects.Context.Check(part, objects.Page);
-        }
+        var clean = DisplayedPrograms.Type1(font);
+        _names.CheckType1(clean);
+        return clean;
     }
 
     private PdfStream Sized(PdfStream font)

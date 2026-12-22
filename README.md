@@ -125,12 +125,17 @@ Not reported, so read the pages before you send the document:
   opacity again;
 - bytes hidden in data that is drawn and has no room for a check: after the pixels of a fax (CCITT) image, inside the compressed data of a
   JPEG, JPEG 2000 or JBIG2 image, after the last point of a mesh shading;
-- names and bytes hidden in an embedded font: the glyph names of a TrueType font (`post`), the end of its other tables and the gaps of its
-  `glyf` table, and the readable part of a Type 1 font other than its name, notices and comments; the name of a font that is not embedded
-  stays because viewers look for it, and is compared with the removed text;
+- bytes hidden in an embedded font: the end of the tables of a TrueType font and the gaps of its `glyf` table, and what a Type 1 font holds
+  other than its name, notices, comments and glyph names; the name of a font that is not embedded stays because viewers look for it, and
+  is compared with the removed text;
 - bytes hidden in a compact (CFF) font: after the end of the program of a glyph, in a subroutine that no glyph calls, in the unused operators of its
   dictionaries or the values of its hints. What stands between its parts or after the last one is cleared, and so are its texts, except
-  the names of the glyphs it keeps: those are compared with the removed text and reported when they repeat it;
+  the names of the glyphs it keeps;
+- some names of glyphs. Those a font keeps (compact, Type 1 and TrueType fonts, and the list of an `Encoding`) are compared with the
+  removed text and reported when they repeat it, letters of a ligature put together (`Z_u_r_k`, `uni005A00750072006B`,
+  `u005A_u0075_u0072_u006B`, `Zu_rk.liga`); those of a Type 3 font that repeat it are replaced. Not recognised: the name of one letter or sign that is
+  also a word (`seven`, `minute`), the usual endings after a dot (`.case`, `.sc`), a word spelled by the names of several glyphs, and a ligature of
+  letters whose names the package does not know (`afii57664`, `Acyrillic`);
 - a date followed by an amount, read as one number against another date and amount: the last eight digits of `15/04/2026  11 400,91` up to
   the thousands (`04202611`) are not looked for in `16/04/2026  11 999,00`. The date and the amount are each looked for, and
   the eight digits written any other way are found.
@@ -141,7 +146,7 @@ A letter that draws others (an accented letter made of two) keeps them too. Othe
 the removed letters stays without a gap of its own: their shapes, their names in a compact font, their widths and vertical metrics (`W`, `W2`), the ranges of
 codes of its character map and its list of glyphs (`CIDToGIDMap`). The widths, the metrics, the ranges and the list are written again from the
 values read, so that no other byte passes; numbers chosen there to spell a text are only recognised in the list of glyphs, which is
-reported, as is a glyph name that repeats removed text. The letters of the text (`ToUnicode`) are still limited to those of the
+reported, as is the name of a glyph that repeats removed text, ligatures included. The letters of the text (`ToUnicode`) are still limited to those of the
 codes shown. This is so for:
 
 - a Type 1 font and a simple TrueType font;
@@ -150,6 +155,11 @@ codes shown. This is so for:
 - a compact font whose encoding, list of glyphs or glyph names do not lead to one shape for each code, or a font that shares its program with one of these;
 - a font where a glyph shown may draw others in a way that cannot be followed for certain: a calculation, a missing subroutine or part, a cut list of parts,
   or an accent made of two glyphs in a font whose glyphs have no names.
+
+Two limits of the renderer of the package, not of the redaction, when a redacted file is compared with its source:
+
+- a compact (CFF) font stored under `FontFile2` is not drawn with its own letters; the redaction does read it, and treats it like any other;
+- an accent that is itself made of a letter and an accent is drawn in full, where some viewers draw only a part of it; the redaction keeps every part.
 
 A Type 3 font without resources of its own draws with those of the page: when two places give the same name to two things, the first is
 kept for both and `RedactUnreadableContentLeftOut` says so.

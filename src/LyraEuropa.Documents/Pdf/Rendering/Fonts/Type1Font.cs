@@ -15,11 +15,15 @@ internal sealed class Type1Font
     private const ushort EexecKey = 55665;
     private const ushort CharStringKey = 4330;
     private const int MaxSubroutine = 0xFFFF;
+    private const string GlyphList = "/CharStrings";
     // A font program is untrusted input: the patterns match in linear time and give up after a fixed delay.
     private static readonly TimeSpan MatchTimeout = Internal.RegexLimits.MatchTimeout;
     private static readonly Regex MatrixPattern = Pattern(@"/FontMatrix\s*\[([^\]]*)\]");
     private static readonly Regex SubroutinePattern = Pattern(@"dup\s+(\d+)\s+(\d+)\s+(RD|-\|)\s");
     private static readonly Regex CharStringPattern = Pattern(@"/([^\s/\[\]{}()<>%]+)\s+(\d+)\s+(RD|-\|)\s");
+
+    // A font may give any name to the operator that reads a charstring.
+    private static readonly Regex NamePattern = Pattern(@"/([^\s/\[\]{}()<>%]+)\s+\d+\s+[^\s/\[\]{}()<>%]+\s");
 
     private Type1Font(Matrix matrix, Dictionary<int, string> encoding, List<byte[]> subrs, Dictionary<string, byte[]> charStrings)
     {
@@ -59,6 +63,24 @@ internal sealed class Type1Font
         var lenIV = LenIV(plain);
         var (subrs, charStrings) = ReadPrivate(plain, lenIV);
         return new Type1Font(matrix, encoding, subrs, charStrings);
+    }
+
+    /// <summary>The names a program gives its glyphs and those of its encoding, whether the glyphs can be drawn or not; none when it has no
+    /// list of glyphs or cannot be read. Its parts are found by what they hold: nothing outside says where they are.</summary>
+    public static IReadOnlyCollection<string> Names(byte[] program)
+    {
+        try
+        {
+            var (clear, encrypted) = Split(program, 0, 0);
+            var plain = System.Text.Encoding.Latin1.GetString(Decrypt(IsHex(encrypted) ? FromHex(encrypted) : encrypted, EexecKey, 4));
+            var start = plain.IndexOf(GlyphList, StringComparison.Ordinal);
+            var glyphs = start < 0 ? [] : NamePattern.Matches(plain, start + GlyphList.Length).Select(m => m.Groups[1].Value).ToList();
+            return glyphs.Count == 0 ? [] : [.. Type1Encoding.Pattern.Matches(System.Text.Encoding.Latin1.GetString(clear)).Select(m => m.Groups[2].Value).Union(glyphs, StringComparer.Ordinal)];
+        }
+        catch (Exception exception) when (exception is RegexMatchTimeoutException or ArgumentException or IndexOutOfRangeException)
+        {
+            return [];
+        }
     }
 
     // The clear part ends with "eexec"; segment lengths come from the stream (or a PFB header).
@@ -127,7 +149,7 @@ internal sealed class Type1Font
         var subrs = new List<byte[]>();
         var charStrings = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         var text = System.Text.Encoding.Latin1.GetString(plain);
-        var charStart = text.IndexOf("/CharStrings", StringComparison.Ordinal);
+        var charStart = text.IndexOf(GlyphList, StringComparison.Ordinal);
         var subrStart = text.IndexOf("/Subrs", StringComparison.Ordinal);
         if (subrStart >= 0)
         {
