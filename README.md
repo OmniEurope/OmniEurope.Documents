@@ -130,7 +130,8 @@ Not reported, so read the pages before you send the document:
   stays because viewers look for it, and is compared with the removed text.
 
 Not removed: the width of the gap a removed text leaves, which hints at its length. The letters that no page uses any more lose
-their shape in compact (CFF) and composite TrueType fonts; a Type 1 font and a simple TrueType font keep theirs.
+their shape in compact (CFF) and composite TrueType fonts; a Type 1 font, a simple TrueType font, and a composite TrueType font read through
+a predefined character map other than `Identity-H` and `Identity-V` keep theirs.
 
 With `KeepOnlyDisplayedContent = false`, notes, links and fields stay as they are and are only compared with the removed
 text. A comparison cannot recognise every way of writing a text again: read the document before sending it. Reported:

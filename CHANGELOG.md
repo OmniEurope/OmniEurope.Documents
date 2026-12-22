@@ -70,6 +70,8 @@ To be dated at publication.
 
 - `PdfRedactor.Redact` and `RedactText` no longer keep notes, links, form fields and document information unless
   `KeepOnlyDisplayedContent` is false.
+- Unless `KeepOnlyDisplayedContent` is false, the letters that no page uses any more lose their shape in compact (CFF) and composite
+  TrueType fonts, except in a TrueType font read through a predefined character map other than `Identity-H` and `Identity-V`.
 - `RedactVectorsPaintedOver` is reported only when a line or a shape meets an area, or when the page has a gradient; a line
   elsewhere on the page no longer counts.
 - Redaction drops an entry of the document information, or an XMP packet, that carries removed text: a removed line, or

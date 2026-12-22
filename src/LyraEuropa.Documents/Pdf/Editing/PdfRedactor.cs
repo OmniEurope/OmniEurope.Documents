@@ -91,7 +91,7 @@ public sealed record PdfRedactionResult(byte[] Pdf, int RemovedGlyphs, string Re
 /// those with neither a capital nor a digit, the very common ones and the numbers of one or two digits.</para>
 /// <para>Not removed and not reported: the room a removed text took stays as wide as it was; and an embedded font keeps the
 /// shapes of the letters it had, except, when only displayed content is kept, those of compact (CFF) and composite TrueType fonts
-/// that no page uses any more.</para>
+/// that no page uses any more (not those of a TrueType font read through a predefined character map other than Identity-H and Identity-V).</para>
 /// </remarks>
 public static class PdfRedactor
 {
