@@ -5,15 +5,19 @@ namespace LyraEuropa.Documents.Pdf.Editing;
 /// The numbers of removed lines, to tell whether a page still shows one of them. Where a number ends is not decided: digits
 /// with a space between them can be one number (142 500) or two cells of a table. A page shows a number when one of its groups
 /// of digits, or several that follow one another, make it. Between two groups stand one to three characters: spaces, points,
-/// commas, hyphens, apostrophes, slashes, brackets, plus signs.
+/// commas, hyphens, apostrophes, slashes, brackets, plus signs; a colon is none of them.
 /// <para>A number counts from five digits, its decimals included; cut by spaces, from eight, or from five when three digits
 /// follow each space. Of a number of more than eight digits the last eight are enough. One of four digits counts when it is
 /// the only number of its row in what was removed, only spaces set it apart from others on the page, and it is no year from
 /// 1900 to 2099.</para>
 /// <para>In what was removed, every group of five digits or more is a number, and so is what stands between two spaces, with and
-/// without its decimals. Left out there: the start of a telephone (02 555 in 02 555 12 34, 32 475 in +32 475 12 34 56) and the
-/// hundreds of an amount (500,00 in 1 500,00). Everywhere, three digits after a point, a comma or an apostrophe belong to the
-/// one to three digits before it: 1.250,00 does not show 250,00.</para>
+/// without its decimals. Two are left out there. The start of a telephone: less than eight digits cut by spaces, without
+/// decimals, that start with 0 or follow a plus sign and have another number after them (02 555 in 02 555 12 34, but also 012 345
+/// in 012 345 12 and 12 500 in +12 500 3; not 1 250,00 in +1 250,00 3 480,00). The hundreds of an amount: three digits and
+/// their decimals after a space and one to three digits (500,00 in 1 500,00, but also 848,53 in 2 848,53, a quantity and a
+/// price), unless a sign stands between them (2 -848,53) or the digits before cannot be thousands (0 848,53).</para>
+/// <para>Everywhere, three digits after a point, a comma or an apostrophe belong to the one to three digits before it: 1.250,00
+/// does not show 250,00.</para>
 /// </summary>
 internal sealed class RemovedNumbers
 {
@@ -44,7 +48,7 @@ internal sealed class RemovedNumbers
         (reading.Digits.Length == End && _ends.Contains(reading.Digits)) || (!reading.IsLong && _numbers.Contains(reading.Digits) && row.IsShown(reading))));
 
     /// <summary>Digits, and the sign before them: a space when there is one, nothing at the start of a row.</summary>
-    private readonly record struct Group(string Digits, char Separator, bool IsAfterPlus);
+    private readonly record struct Group(string Digits, char Separator, bool IsAfterPlus, bool IsAfterSpaceOnly);
 
     /// <summary>The groups from one to another taken as one number: its digits, or the last eight when it is longer.</summary>
     private readonly record struct Reading(int First, int Last, string Digits, bool IsLong);
@@ -78,7 +82,7 @@ internal sealed class RemovedNumbers
                 groups = [];
             }
 
-            groups.Add(new Group(text[start..at], separator, start > 0 && text[start - 1] == '+'));
+            groups.Add(new Group(text[start..at], separator, start > 0 && text[start - 1] == '+', end >= 0 && text.AsSpan(end, start - end).IsWhiteSpace()));
             end = at;
         }
 
@@ -205,12 +209,16 @@ internal sealed class RemovedNumbers
 
         private bool IsEndOfRow(int group) => group == groups.Count - 1;
 
-        // 02 555 in 02 555 12 34, 32 475 in +32 475 12 34 56.
+        // 02 555 in 02 555 12 34, 32 475 in +32 475 12 34 56. An amount has decimals: 1 250,00 in +1 250,00 3 480,00.
         private bool IsStartOfTelephone(Reading number) =>
-            number.Digits.Length < End && !IsWhole(number) && !IsEndOfRow(number.Last) && Spaces(number).Any() && (groups[number.First].Digits[0] == '0' || groups[number.First].IsAfterPlus);
+            number.Digits.Length < End && !HasDecimals(number) && IsBeforeAnother(number.Last) && Spaces(number).Any() && (groups[number.First].Digits[0] == '0' || groups[number.First].IsAfterPlus);
 
-        // The thousands before it are set apart by a space, like another number would be: 500,00 in 1 500,00.
+        private bool IsBeforeAnother(int group) => !IsEndOfRow(group) && groups[group + 1].Separator == ' ';
+
+        // The thousands before it are set apart by a space, like another number would be: 500,00 in 1 500,00. A sign before it
+        // tells another number: 500,00 in 1 -500,00.
         private bool IsHundreds(Reading number) =>
-            HasDecimals(number) && number.Last == number.First + 1 && CanBeThousands(number.First) && StartsApart(number.First - 1);
+            HasDecimals(number) && number.Last == number.First + 1 && CanBeThousands(number.First) && StartsApart(number.First - 1)
+            && groups[number.First].IsAfterSpaceOnly && (groups[number.First - 1].Digits[0] != '0' || CanBeThousands(number.First - 1));
     }
 }

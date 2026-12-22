@@ -88,12 +88,13 @@ What stays can then only be on the pages. Reported, page by page:
 - removed words that a page still shows: words of four letters or more with a capital, or with letters and digits, except very common
   ones, and lines of eight characters or more;
 - removed numbers that a page still shows, alone, in a sentence or beside other numbers (a table), whatever separates their digits (up to
-  three spaces, points, commas, hyphens, apostrophes, slashes, brackets or plus signs) and with or without their decimals: a number of five
+  three spaces, points, commas, hyphens, apostrophes, slashes, brackets or plus signs; a colon is not accepted between digits: `4829:3178`
+  is not `48293178`) and with or without their decimals: a number of five
   digits or more, decimals included; when spaces cut it, of eight digits or more (a telephone, an account), or of five when three
   digits follow each space (`142 500`). Its last eight digits are enough when it has more. A number of four digits counts when no other
   number stands right beside it in what was removed, when only spaces set it apart from others on the page, and when it is not a year from
-  1900 to 2099. Numbers side by side can be read in several ways, and the page is searched for all of them: `2` then `142 500` shows
-  `142 500`, but two cells can also make a removed number by chance;
+  1900 to 2099. Numbers side by side can be read in several ways, and the page is searched for all of them but those told below: `2` then
+  `142 500` shows `142 500`, but two cells can also make a removed number by chance;
 - text whose letters nobody can identify: their font does not say what they are, or the document does not give the font (some
   viewers draw it all the same; under an area, the redaction is refused);
 - damaged or doubtful data that a page draws and that is kept: an image whose colours, and so whose length, are unknown, a JPEG image without
@@ -104,9 +105,15 @@ Not reported, so read the pages before you send the document:
 - numbers of one to three digits, years, and numbers of four digits beside others: they are on most pages, and the gap would say
   nothing any more;
 - a date with its digits in another order, or with its year in two digits: `31/07/1985` is neither `1985-07-31` nor `31/07/85`;
-- a part of a number: `77421` in `774215`, `250,00` in `1.250,00`. In what was removed, `1 500,00` is not read as `500,00`, nor the start of
-  a telephone (`02 555 12 34`, `+32 475 12 34 56`) as a number, and a number that a sign joins to others is looked for by itself only when it
-  has five digits in one piece: `77421` of `2026/77421`, not `482.931` of `2026/482.931`;
+- a part of a number: `77421` in `774215`, `250,00` in `1.250,00`. In what was removed, `1 500,00` is not read as `500,00`, so a quantity of
+  one to three digits right before a price of three digits and decimals hides it: removed `2 848,53` does not find `848,53`. It is found when
+  a sign stands between them (`2 -848,53`) or when the quantity starts with 0 and so cannot be thousands (`0 848,53`). A number that a sign
+  joins to others is looked for by itself only when it has five digits in one piece: `77421` of `2026/77421`, not `482.931` of
+  `2026/482.931`;
+- the start of a telephone. In what was removed, a number of less than eight digits cut by spaces and without decimals, that starts with 0 or
+  follows a plus sign and has another number after it, is taken for one and is not looked for by itself: `02 555` of `02 555 12 34`, but also
+  `012 345` of `012 345 12` and `12 500` of `+12 500 3`. With decimals it is an amount and is looked for: `1 250,00` of
+  `+1 250,00 3 480,00`;
 - a number of less than eight digits cut by spaces, or drawn in several pieces, unless three digits follow each space or start each new piece;
 - digits other than 0 to 9 (Arabic ones, for example), unless they are part of a whole removed line of eight characters or more;
 - words of one to three letters, lower-case and very common words, a removed word inside a longer one, spelled otherwise, or drawn in

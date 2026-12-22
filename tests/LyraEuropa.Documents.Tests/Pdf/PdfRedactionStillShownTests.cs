@@ -102,6 +102,25 @@ public sealed class PdfRedactionStillShownTests
     [InlineData("Dossier 4829 317", "(ref 4829317)")]
     [InlineData("Salaire 84'250", "(brut 84250)")]
     [InlineData("Salaire 84250", @"(brut 84\222250)")]
+    [InlineData("14/03/2026 +1 250,00 3 480,00", "(Virement recu de 1 250,00 EUR)")]
+    [InlineData("+1 250,00) Tj 58 0 Td (3 480,00", "(recu 1 250,00)")]
+    [InlineData("+12 500,00 14/03/2026", "(12 500,00)")]
+    [InlineData("+12 500,00 14/03/2026", "(12 500)")]
+    [InlineData("14/03 +1 250,00 3 480,00) Tj 0 12 Td (15/03 +2 340,50 5 820,50", "(solde 2 340,50)")]
+    [InlineData("+1 250,00 3 480,00", "(+1 250,00 9 999,00)")]
+    [InlineData(@"+1\240250,00 3\240480,00", "(recu 1 250,00)")]
+    [InlineData("-1 250,00 3 480,00", "(paye 1 250,00)")]
+    [InlineData(@"14/03/2026 \(1 250,00\) 3 480,00", "(paye 1 250,00)")]
+    [InlineData(@"14/03/2026 +\2001 250,00 3 480,00", "(recu 1 250,00)")]
+    [InlineData(@"+1 250,00 \200 3 480,00 \200", "(recu 1 250,00)")]
+    [InlineData("0 125,50 3 480,00", "(0 125,50)")]
+    [InlineData("0 125,50 3 480,00", "(prix 125,50)")]
+    [InlineData("012 345,50 12", "(ref 012 345,50)")]
+    [InlineData("12 -848,53", "(paye 848,53)")]
+    [InlineData("12 - 848,53", "(paye 848,53)")]
+    [InlineData("12, 848,53", "(paye 848,53)")]
+    [InlineData("12 +848,53 3 480,00", "(recu 848,53)")]
+    [InlineData(@"12 \(848,53\)", "(paye 848,53)")]
     public void A_number_an_area_removed_that_a_page_still_shows_is_reported(string removed, string still)
     {
         var onAnother = TwoPages(Shown(removed), Public + $"BT /F1 12 Tf 10 100 Td {still} Tj ET", FontOnly, []);
@@ -144,6 +163,43 @@ public sealed class PdfRedactionStillShownTests
                 Assert.True(Finds(line, page), $"removed '{line}', page '{page}'");
             }
         }
+    }
+
+    // Statements and lists: an amount with its sign, or a number that starts with 0, and other cells on both sides.
+    [Fact]
+    public void A_signed_amount_or_a_number_that_starts_with_0_is_found_whatever_short_numbers_are_around_it()
+    {
+        string[] signs = ["+", "-", "\u2013", "+ ", "- ", "(", "+\u20AC", "\u20AC ", "EUR -"];
+        string[] spaces = [" ", "\u00A0", "\u202F"];
+        var random = new Random(20261223);
+        for (var i = 0; i < 20_000; i++)
+        {
+            var whole = random.Next(1, 10) + string.Concat(Enumerable.Range(0, random.Next(2, 9)).Select(_ => random.Next(10)));
+            var (space, cents) = (spaces[random.Next(spaces.Length)], "," + random.Next(100).ToString("00", System.Globalization.CultureInfo.InvariantCulture));
+            var amount = Thousands(whole, space) + cents;
+            var sign = signs[random.Next(signs.Length)];
+            var signed = sign + amount + (sign == "(" ? ")" : "");
+
+            // Cut by spaces and without decimals, it could be the start of a telephone.
+            var zero = "0" + whole + random.Next(10);
+            var number = random.Next(4) switch { 0 => zero, 1 => Thousands(zero, "."), 2 => Thousands(zero, "'"), _ => Thousands(zero, space) + cents };
+            (string Removed, string Still)[] cases =
+            [
+                (signed, amount), (signed, whole + cents), (signed, Thousands(whole, ".") + cents), (signed, signed),
+                ("0 " + amount, amount), (number, number), (number, zero),
+            ];
+            foreach (var (removed, still) in cases)
+            {
+                var (line, page) = (Cells(random) + " " + removed + " " + Cells(random), "page two\n" + Cells(random) + " " + still + " " + Cells(random) + "\nend");
+                Assert.True(Finds(line, page), $"removed '{line}', page '{page}'");
+            }
+        }
+    }
+
+    private static string Thousands(string digits, string sign)
+    {
+        var first = ((digits.Length - 1) % 3) + 1;
+        return string.Join(sign, digits[first..].Chunk(3).Select(c => new string(c)).Prepend(digits[..first]));
     }
 
     private static bool Finds(string removed, string page)
@@ -197,6 +253,12 @@ public sealed class PdfRedactionStillShownTests
     [InlineData("tel 02 555 12 34", "tel 02 555 99 88")]
     [InlineData("tel +32 475 12 34 56", "tel +32 475 99 88 77")]
     [InlineData("n 2026/482.931", "ref 482931")]
+    [InlineData("tel 02 555 12 34 le 14/03", "tel 02 555 99 88")]
+    [InlineData("n 012 345 12", "ref 012 345")]
+    [InlineData("n +12 500 3", "ref 12 500")]
+    [InlineData("n 2 848,53", "prix 848,53")]
+    [InlineData("n 1 012 848,53", "prix 848,53")]
+    [InlineData("n 4829:3178", "ref 48293178")]
     public void A_number_that_says_nothing_or_another_one_is_not_reported(string removed, string still)
     {
         var source = TwoPages(Shown(removed), Public + Shown(still, 100), FontOnly, []);

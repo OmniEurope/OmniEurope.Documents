@@ -66,9 +66,14 @@ public sealed record PdfRedactionResult(byte[] Pdf, int RemovedGlyphs, string Re
 /// whose font the document does not give; and whatever could not be read, searched or placed.</para>
 /// <para>When areas are redacted, also reported in both modes: removed words that a page still shows, when they have four letters
 /// or more, a capital or both letters and digits, and are not very common; removed lines of eight characters or more; and removed numbers,
-/// whatever separates their digits and with or without their decimals: of five digits or more, of eight or more when spaces
-/// cut them, by their last eight digits when they have more, or of four digits when they stand alone and are not a year from 1900 to 2099.
+/// whatever separates their digits (a colon aside) and with or without their decimals: of five digits or more, of eight or more when spaces
+/// cut them (of five when three digits follow each space), by their last eight digits when they have more, or of four digits when they
+/// stand alone and are not a year from 1900 to 2099.
 /// Not reported, because they are on most pages: numbers of one to three digits, years, and numbers of four digits beside others.
+/// Not reported either, of what was removed: a number of less than eight digits cut by spaces and without decimals, that starts with 0 or
+/// follows a plus sign and has another number after it, taken for the start of a telephone (02 555 of 02 555 12 34, but also 012 345 of
+/// 012 345 12 and 12 500 of +12 500 3); and a price of three digits and decimals after a space and one to three digits that do not start
+/// with 0, taken for the end of an amount (500,00 of 1 500,00, but also 848,53 of 2 848,53).
 /// Not reported either: a date with its digits in another order, and other words that a page still shows, those of three letters or less,
 /// in lower case, inside a longer word, spelled otherwise or drawn in several pieces
 /// (<see cref="RedactText(PdfDocument, string, bool, PdfRedactionOptions)"/> looks for a given text).</para>
