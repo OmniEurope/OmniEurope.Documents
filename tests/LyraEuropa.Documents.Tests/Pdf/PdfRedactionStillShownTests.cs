@@ -121,6 +121,14 @@ public sealed class PdfRedactionStillShownTests
     [InlineData("12, 848,53", "(paye 848,53)")]
     [InlineData("12 +848,53 3 480,00", "(recu 848,53)")]
     [InlineData(@"12 \(848,53\)", "(paye 848,53)")]
+    [InlineData("15/04/2026  +11 400,91", "(le 15/04/2026)")]
+    [InlineData("15/04/2026  +11 400,91", "(recu 11 400,91)")]
+    [InlineData("15/04/2026  +11 400,91", "(16/04/2026  11 400,91)")]
+    [InlineData("15/04/2026 11 400,91", "(ref 04202611)")]
+    [InlineData("15/04/2026 11 400,91", "(ref 04/2026 11)")]
+    [InlineData("ref 04202611", "(16/04/2026 11 999,00)")]
+    [InlineData("ref 04/2026 11", "(16/04/2026 11 999,00)")]
+    [InlineData("99/04/2026 11 400,91", "(98/04/2026 11 999,00)")]
     public void A_number_an_area_removed_that_a_page_still_shows_is_reported(string removed, string still)
     {
         var onAnother = TwoPages(Shown(removed), Public + $"BT /F1 12 Tf 10 100 Td {still} Tj ET", FontOnly, []);
@@ -259,6 +267,10 @@ public sealed class PdfRedactionStillShownTests
     [InlineData("n 2 848,53", "prix 848,53")]
     [InlineData("n 1 012 848,53", "prix 848,53")]
     [InlineData("n 4829:3178", "ref 48293178")]
+    [InlineData("15/04/2026  +11 400,91", "16/04/2026  11 999,00")]
+    [InlineData("15/04/2026 11 400,91", "16/04/2026 11 999,00")]
+    [InlineData("15.04.2026 11 400,91", "16-04-2026 11 999,00")]
+    [InlineData("2026-04-15 11 400,91", "2026-04-16 11 999,00")]
     public void A_number_that_says_nothing_or_another_one_is_not_reported(string removed, string still)
     {
         var source = TwoPages(Shown(removed), Public + Shown(still, 100), FontOnly, []);

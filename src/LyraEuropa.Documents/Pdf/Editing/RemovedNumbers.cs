@@ -16,6 +16,9 @@ namespace LyraEuropa.Documents.Pdf.Editing;
 /// in 012 345 12 and 12 500 in +12 500 3; not 1 250,00 in +1 250,00 3 480,00). The hundreds of an amount: three digits and
 /// their decimals after a space and one to three digits (500,00 in 1 500,00, but also 848,53 in 2 848,53, a quantity and a
 /// price), unless a sign stands between them (2 -848,53) or the digits before cannot be thousands (0 848,53).</para>
+/// <para>A date and the thousands of an amount after it (15/04/2026 11 400,91) make a number only against the same digits written
+/// otherwise: lines of a statement share the end of their dates and their thousands (04/2026 11), while a date or an amount shown again is
+/// found by itself.</para>
 /// <para>Everywhere, three digits after a point, a comma or an apostrophe belong to the one to three digits before it: 1.250,00
 /// does not show 250,00.</para>
 /// </summary>
@@ -31,6 +34,9 @@ internal sealed class RemovedNumbers
     private readonly HashSet<string> _numbers = new(StringComparer.Ordinal);
     private readonly HashSet<string> _ends = new(StringComparer.Ordinal);
 
+    // The same for those that run from a date into what follows it.
+    private readonly HashSet<string> _dated = new(StringComparer.Ordinal);
+
     /// <summary>Adds the numbers of a line.</summary>
     public void Add(string line)
     {
@@ -38,14 +44,15 @@ internal sealed class RemovedNumbers
         {
             foreach (var reading in row.Readings().Where(row.IsRemoved))
             {
-                (reading.IsLong ? _ends : _numbers).Add(reading.Digits);
+                (reading.Digits.Length == End && row.LeavesDate(reading) ? _dated : reading.IsLong ? _ends : _numbers).Add(reading.Digits);
             }
         }
     }
 
     /// <summary>Whether a text shows one of the numbers.</summary>
-    public bool AreIn(string text) => _numbers.Count + _ends.Count > 0 && Rows(text).Any(row => row.Readings().Any(reading =>
-        (reading.Digits.Length == End && _ends.Contains(reading.Digits)) || (!reading.IsLong && _numbers.Contains(reading.Digits) && row.IsShown(reading))));
+    public bool AreIn(string text) => _numbers.Count + _ends.Count + _dated.Count > 0 && Rows(text).Any(row => row.Readings().Any(reading =>
+        (reading.Digits.Length == End && (_ends.Contains(reading.Digits) || (_dated.Contains(reading.Digits) && !row.LeavesDate(reading))))
+        || (!reading.IsLong && _numbers.Contains(reading.Digits) && row.IsShown(reading))));
 
     /// <summary>Digits, and the sign before them: a space when there is one, nothing at the start of a row.</summary>
     private readonly record struct Group(string Digits, char Separator, bool IsAfterPlus, bool IsAfterSpaceOnly);
@@ -151,6 +158,30 @@ internal sealed class RemovedNumbers
             _ when number.First == number.Last => true,
             _ => StartsApart(number.First) && EndsApart(number) && IsNumber(number) && !IsStartOfTelephone(number) && !IsHundreds(number),
         };
+
+        /// <summary>Whether the number runs from a date into what a space sets apart after it.</summary>
+        public bool LeavesDate(Reading number)
+        {
+            for (var last = number.First; last < number.Last; last++)
+            {
+                if (groups[last + 1].Separator == ' ' && IsDate(last))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // Whether a group ends a date with its whole year: 15/04/2026, 15.4.2026, 2026-04-15.
+        private bool IsDate(int last) =>
+            last >= 2 && StartsApart(last - 2) && groups[last].Separator is '/' or '.' or '-' && groups[last - 1].Separator == groups[last].Separator
+            && (IsDate(groups[last - 2].Digits, groups[last - 1].Digits, groups[last].Digits) || IsDate(groups[last].Digits, groups[last - 1].Digits, groups[last - 2].Digits));
+
+        private static bool IsDate(string day, string month, string year) =>
+            year.Length == 4 && IsYear(year) && IsUpTo(day, 31) && IsUpTo(month, 31) && (IsUpTo(day, 12) || IsUpTo(month, 12));
+
+        private static bool IsUpTo(string digits, int most) => digits.Length <= 2 && int.Parse(digits, System.Globalization.CultureInfo.InvariantCulture) is var value && value > 0 && value <= most;
 
         private static bool IsYear(string digits) => string.CompareOrdinal(digits, "1900") >= 0 && string.CompareOrdinal(digits, "2099") <= 0;
 
