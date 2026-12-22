@@ -33,6 +33,7 @@ internal sealed class RemovedTextIndex
     private readonly TextNeedles _inside = new();
     private readonly TextNeedles _plain = new();
     private readonly TextNeedles _numbers = new();
+    private readonly RemovedNumbers _shownNumbers = new();
     private readonly HashSet<string> _plainWords = new(StringComparer.Ordinal);
     private readonly HashSet<string> _words = new(StringComparer.Ordinal);
     private readonly HashSet<string> _telling = new(StringComparer.Ordinal);
@@ -51,6 +52,9 @@ internal sealed class RemovedTextIndex
         public SpacedText Bare { get; } = SpacedText.Of(folded, char.IsLetterOrDigit);
 
         public IReadOnlyList<string> Words { get; } = RemovedTextIndex.Words(folded).ToList();
+
+        /// <summary>The text as it was given.</summary>
+        public string Folded => folded;
 
         /// <summary>The digits, whatever is between them.</summary>
         public string Digits { get; } = string.Concat(folded.Where(char.IsAsciiDigit));
@@ -86,6 +90,7 @@ internal sealed class RemovedTextIndex
         _lines.Add(compact, MinimumLength);
         _bare.Add(Lettered(folded), MinimumBare);
         AddNumbers(folded);
+        _shownNumbers.Add(folded);
         var words = Words(folded).ToList();
         foreach (var word in words)
         {
@@ -161,8 +166,12 @@ internal sealed class RemovedTextIndex
             : RemovedTextMatch.None;
     }
 
-    /// <summary>Whether a text shows one of the words that have a capital or a digit, or a line of eight characters or more.</summary>
-    public bool IsShownIn(Value value) => value.Words.Any(w => _telling.Contains(w.ToLowerInvariant())) || value.Compact.Has(_lines, MinimumAcrossWords, MinimumAcrossWords);
+    /// <summary>Whether a text shows one of the words of four letters or more that have a capital, or letters and digits, and
+    /// are not very common, one of the numbers (<see cref="RemovedNumbers"/> says which count), or a line of eight characters
+    /// or more, spaces aside. Lower-case words, words of three letters or less, words inside a longer one or drawn in several pieces, numbers of one to
+    /// three digits, years and numbers of four digits beside others are not looked for.</summary>
+    public bool IsShownIn(Value value) =>
+        value.Words.Any(w => _telling.Contains(w.ToLowerInvariant())) || value.Compact.Has(_lines, MinimumAcrossWords, MinimumAcrossWords) || _shownNumbers.AreIn(value.Folded);
 
     private static string Lettered(string text) => SpacedText.Of(text, char.IsLetterOrDigit).Text;
 

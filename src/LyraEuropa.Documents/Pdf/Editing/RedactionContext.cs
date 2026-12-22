@@ -92,6 +92,15 @@ internal sealed class RedactionContext(PdfObjectStore store, PdfColor fill, PdfO
         }
     }
 
+    /// <summary>Reports a page that still shows what an area removed.</summary>
+    public void CheckShown(string text, int page)
+    {
+        if (Removed.IsShownIn(text))
+        {
+            Gaps.Add(RedactGapCodes.RedactTextRemainsElsewhere, page);
+        }
+    }
+
     /// <summary>Reports a text that stays and carries removed text; one that only resembles it is reported apart,
     /// unless <paramref name="onlyCertain"/>. <paramref name="names"/> is true for the name of an author.</summary>
     public void Check(string text, int page, bool onlyCertain = false, bool names = false)

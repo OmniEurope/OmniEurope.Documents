@@ -9,9 +9,10 @@ namespace LyraEuropa.Documents.Pdf.Editing;
 /// <summary>
 /// Writes a content stream again with the operators that draw, each with the operands it takes, and collects the
 /// resources they use under neutral names. Marked content, comments, operands left over and operators nobody knows are
-/// not written; nor is what a layer hidden by default holds, the text after it keeping its place.
+/// not written; nor is what a layer hidden by default holds, or a text that is painted with nothing, the text after it
+/// keeping its place. A form starts with the text state in force where it is drawn (<paramref name="start"/>).
 /// </summary>
-internal sealed class DisplayedContent(DisplayedObjects objects, PdfDictionary? resources)
+internal sealed class DisplayedContent(DisplayedObjects objects, PdfDictionary? resources, DisplayedText? start = null)
 {
     // The operators whose operands are numbers, with their count.
     private static readonly Dictionary<string, int> Numeric = new(StringComparer.Ordinal)
@@ -26,20 +27,12 @@ internal sealed class DisplayedContent(DisplayedObjects objects, PdfDictionary? 
     private static readonly HashSet<string> Marks = new(StringComparer.Ordinal) { "BMC", "BDC", "EMC", "MP", "DP" };
 
     private readonly MemoryStream _output = new();
-    private readonly Dictionary<(string Category, string Name), string?> _names = [];
+    private readonly Dictionary<(string Category, string Name, DisplayedText? Start), string?> _names = [];
     private readonly Stack<bool> _marks = new();
-    private readonly Stack<State> _saved = new();
-    private State _state = new();
+    private readonly Stack<DisplayedText> _saved = new();
+    private DisplayedText _state = start is null ? new DisplayedText() : start with { };
     private int _hidden;
     private bool _isInText;
-
-    /// <summary>The text state, followed for the place of what comes after a hidden text.</summary>
-    private sealed record State : PdfTextParameters
-    {
-        public PdfDictionary? Font { get; set; }
-
-        public int Mode { get; set; }
-    }
 
     /// <summary>The text the content shows, a space after each string drawn.</summary>
     public StringBuilder Text { get; } = new();
@@ -170,7 +163,7 @@ internal sealed class DisplayedContent(DisplayedObjects objects, PdfDictionary? 
                 _state.HorizontalScale = value / 100;
                 break;
             case "Tr":
-                _state.Mode = (int)value;
+                _state.RenderMode = (int)value;
                 break;
             case "BT" or "ET":
                 _isInText = op == "BT";
@@ -224,6 +217,8 @@ internal sealed class DisplayedContent(DisplayedObjects objects, PdfDictionary? 
                 (_state.Font, _state.FontSize) = (objects.Resolve(font[0]) as PdfDictionary, PdfNumber.ValueOf(objects.Resolve(font[1])));
             }
 
+            _state.FillAlpha = objects.Get<PdfNumber>(state, "ca")?.Value ?? _state.FillAlpha;
+            _state.StrokeAlpha = objects.Get<PdfNumber>(state, "CA")?.Value ?? _state.StrokeAlpha;
             Emit(op, Name("ExtGState", name, () => objects.State(state, resources)));
         }
     }
@@ -290,7 +285,7 @@ internal sealed class DisplayedContent(DisplayedObjects objects, PdfDictionary? 
             (_state.WordSpacing, _state.CharSpacing) = (PdfNumber.ValueOf(operands[^3]), PdfNumber.ValueOf(operands[^2]));
         }
 
-        var isInvisible = _state.Mode == 3 && (_state.Font is null || objects.Resolve(_state.Font["Subtype"]) is not PdfName { Value: "Type3" });
+        var isInvisible = (_state.IsUnpainted || _state.IsFlat) && (_state.Font is null || objects.Resolve(_state.Font["Subtype"]) is not PdfName { Value: "Type3" });
         if (isInvisible && !IsHidden)
         {
             objects.Losses.Add(RedactGapCodes.RedactHiddenTextRemoved, objects.Page);
@@ -300,6 +295,12 @@ internal sealed class DisplayedContent(DisplayedObjects objects, PdfDictionary? 
         {
             Move(op, kept);
             return;
+        }
+
+        if (_state.Font is null && kept.Exists(i => i is PdfString { Bytes.Length: > 0 }))
+        {
+            // Some viewers draw it all the same.
+            objects.Context.Gaps.Add(RedactGapCodes.RedactTextUnreadable, objects.Page);
         }
 
         objects.Fonts.Shows(_state.Font, kept.OfType<PdfString>(), Text);
@@ -343,6 +344,10 @@ internal sealed class DisplayedContent(DisplayedObjects objects, PdfDictionary? 
         {
             Emit("TJ", new PdfArray(PdfNumber.Read(-moved * 1000 / scale)));
         }
+        else if (moved != 0)
+        {
+            objects.Losses.Add(RedactGapCodes.RedactGlyphsMayMove, objects.Page);
+        }
     }
 
     private double Advance(PdfString text) => _state.Font is not { } font ? 0 : objects.Context.Font(font).Decode(text.Bytes)
@@ -358,7 +363,8 @@ internal sealed class DisplayedContent(DisplayedObjects objects, PdfDictionary? 
         var kind = (objects.Get(drawing, "Subtype") as PdfName)?.Value;
         if (kind == "Form")
         {
-            Emit("Do", Name("XObject", name, () => objects.Form(drawing, resources)));
+            var text = objects.Starting(drawing, _state);
+            Emit("Do", Name("XObject", name, () => objects.Form(drawing, resources, text), text));
         }
         else if (kind == "Image")
         {
@@ -403,11 +409,11 @@ internal sealed class DisplayedContent(DisplayedObjects objects, PdfDictionary? 
     private PdfObject? Resource(string category, PdfName name) => objects.Get(objects.Get<PdfDictionary>(resources, category), name.Value);
 
     // The new name of a resource, null when there is nothing to draw with under the old one.
-    private PdfName? Name(string category, PdfName name, Func<PdfObject?> make)
+    private PdfName? Name(string category, PdfName name, Func<PdfObject?> make, DisplayedText? text = null)
     {
-        if (!_names.TryGetValue((category, name.Value), out var fresh))
+        if (!_names.TryGetValue((category, name.Value, text), out var fresh))
         {
-            _names[(category, name.Value)] = fresh = Resource(category, name) is not null && make() is { } value ? Add(category, value).Value : null;
+            _names[(category, name.Value, text)] = fresh = Resource(category, name) is not null && make() is { } value ? Add(category, value).Value : null;
         }
 
         return fresh is null ? null : PdfName.Of(fresh);

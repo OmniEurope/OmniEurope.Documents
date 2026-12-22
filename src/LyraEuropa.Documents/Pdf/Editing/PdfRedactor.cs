@@ -62,19 +62,25 @@ public sealed record PdfRedactionResult(byte[] Pdf, int RemovedGlyphs, string Re
 /// </summary>
 /// <remarks>
 /// <para>Reported in both modes: content that is also drawn outside the areas; lines and shapes under an area, and the
-/// gradients of a page that has one, which are painted over and not removed; letters whose font does not say what they are; and
-/// whatever could not be read, searched or placed.</para>
-/// <para>When only displayed content is kept, also reported: removed words that a page still shows, when they have four letters
-/// or more, a capital or a digit, and are not very common, and removed lines of eight characters or more. Not reported: other
-/// words that a page still shows, inside a longer word or spelled otherwise included
-/// (<see cref="RedactText(PdfDocument, string, bool, PdfRedactionOptions)"/> looks for a given text); words inside images or
-/// drawn as outlines; text a page draws outside its edges or behind something else; what follows the pixels of a fax (CCITT) image.</para>
+/// gradients of a page that has one, which are painted over and not removed; letters whose font does not say what they are, or
+/// whose font the document does not give; and whatever could not be read, searched or placed.</para>
+/// <para>When areas are redacted, also reported in both modes: removed words that a page still shows, when they have four letters
+/// or more, a capital or both letters and digits, and are not very common; removed lines of eight characters or more; and removed numbers,
+/// whatever separates their digits and with or without their decimals: of five digits or more, of eight or more when spaces
+/// cut them, by their last eight digits when they have more, or of four digits when they stand alone and are not a year from 1900 to 2099.
+/// Not reported, because they are on most pages: numbers of one to three digits, years, and numbers of four digits beside others.
+/// Not reported either: a date with its digits in another order, and other words that a page still shows, those of three letters or less,
+/// in lower case, inside a longer word, spelled otherwise or drawn in several pieces
+/// (<see cref="RedactText(PdfDocument, string, bool, PdfRedactionOptions)"/> looks for a given text).</para>
+/// <para>When only displayed content is kept, not reported: words inside images or drawn as outlines; text a page draws where or as
+/// nobody sees it (outside its edges or a clipping path, behind something else, in the colour of the paper, at a tiny size, as a
+/// clipping path only, with an empty glyph), except invisible, fully transparent or size 0 text, which is removed; bytes hidden after the pixels of a
+/// fax (CCITT) image or the points of a mesh, in the compressed data of an image, or in the glyph names, unused bytes and program text of a font.</para>
 /// <para>When everything is kept, also reported: removed text that notes, links, fields, scripts, hidden descriptions or
 /// comments repeat, whatever the case, percent, script and character escapes decoded; what only resembles it (a word inside a longer
 /// one, from five letters, or four with a capital or a digit; a word of two or three letters that is a line of its own or has a
 /// capital, a number of three digits; a word without its accents; the last eight digits of a longer number; letters written
-/// from the end); embedded files and signatures. Not reported: the same words shown as text of a page outside the areas, visible or
-/// not; words inside images or drawn as outlines; names in the syntax of the file (resources, glyphs, tags, fonts); text inside
+/// from the end); embedded files and signatures. Not reported: words inside images or drawn as outlines; names in the syntax of the file (resources, glyphs, tags, fonts); text inside
 /// fonts, colour profiles, functions, character maps, image data, and after the end of compressed data; text encoded otherwise than above (Base64, hexadecimal,
 /// encryption); the name of the author of a removed note as the author of other notes; and, of the short words of a removed line,
 /// those with neither a capital nor a digit, the very common ones and the numbers of one or two digits.</para>

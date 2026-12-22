@@ -374,7 +374,9 @@ public sealed class PdfRedactionLeakTests
 
         AssertGone(source, result);
         Assert.Equal(Secret, result.RemovedText);
-        Assert.Empty(result.Gaps);
+
+        // The sign in a font the form does not have stays, and nobody can say what it is.
+        Assert.Equal("RedactTextUnreadable", Assert.Single(result.GapDetails).Code);
     }
 
     [Fact]

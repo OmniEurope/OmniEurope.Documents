@@ -25,7 +25,7 @@ internal sealed class DisplayedDocument
     public DisplayedDocument(PdfDocument document, RedactionPlan plan, RedactionContext context, PdfObjectTable table)
     {
         (_document, _plan, _context, _layers) = (document, plan, context, new DisplayedLayers(document.Store));
-        _objects = new DisplayedObjects(context, table, _layers, new RedactionLosses(document.Store, context.Gaps));
+        _objects = new DisplayedObjects(context, table, _layers, new RedactionLosses(document.Store, context.Gaps)) { TextOf = plan.TextOf };
     }
 
     /// <summary>The pages, written under the page tree <paramref name="tree"/>.</summary>

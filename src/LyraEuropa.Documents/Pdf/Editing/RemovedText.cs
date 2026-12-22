@@ -75,8 +75,10 @@ internal sealed class RemovedText(RedactionTarget? target)
     /// <exception cref="System.Text.RegularExpressions.RegexMatchTimeoutException">The pattern took longer than its limit.</exception>
     public bool IsResembledIn(string page) => target?.Resembles(page) == true;
 
-    /// <summary>Whether the text shown at another place shows again what an area removed; what was asked for by its text is
-    /// looked for on the pages already (<see cref="IsTargetedIn"/>).</summary>
+    /// <summary>Whether the text shown at another place shows again what an area removed: one of its telling words, one of its
+    /// numbers, or a line of eight characters or more (<see cref="RemovedTextIndex.IsShownIn"/> and <see cref="RemovedNumbers"/> say
+    /// which count). Numbers of one to three digits, years and numbers of four digits beside others are left out: they are on
+    /// most pages. What was asked for by its text is looked for on the pages already (<see cref="IsTargetedIn"/>).</summary>
     public bool IsShownIn(string text)
     {
         EndPage();

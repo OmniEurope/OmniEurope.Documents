@@ -43,6 +43,9 @@ To be dated at publication.
   - Letters that a font does not identify (glyph names without a meaning, a `ToUnicode` map to spaces or private characters,
     or to a part of the letters only) were passed over in silence by `RedactText`. The encoding that a Type 1 or CFF font
     program carries is now read, and what stays unknown is reported.
+  - Text shown with a font that the document does not give stayed without a word: it is reported (`RedactTextUnreadable`).
+  - A number an area removed and that a page still shows (in a sentence, or with its digits set apart otherwise) was not
+    reported. Numbers of one to three digits, years, and numbers of four digits beside others still are not: they are on most pages.
 
 ### Added
 

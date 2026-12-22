@@ -32,7 +32,20 @@ internal sealed class RedactionUsage(PdfObjectStore store, IReadOnlyDictionary<P
     private readonly HashSet<(PdfStream, PdfDictionary?, PdfDictionary?, RedactionReading)> _visited = [];
     private readonly HashSet<PdfDictionary> _listed = new(ReferenceEqualityComparer.Instance);
 
-    private sealed record Work(PdfStream? Stream, byte[]? Content, PdfDictionary? Resources, PdfDictionary? Font, RedactionReading Reading);
+    /// <summary>The fonts, or the states of the text, a form is read under: a small file can draw one under thousands.</summary>
+    public const int MaxStarts = 64;
+
+    // The forms that show a text and those each form draws; then the same before a font is set: these use the font in
+    // force where they are drawn.
+    private readonly (HashSet<PdfStream> Forms, Dictionary<PdfStream, HashSet<PdfStream>> Drawn) _showing = (new(ReferenceEqualityComparer.Instance), new(ReferenceEqualityComparer.Instance));
+    private readonly (HashSet<PdfStream> Forms, Dictionary<PdfStream, HashSet<PdfStream>> Drawn) _borrowing = (new(ReferenceEqualityComparer.Instance), new(ReferenceEqualityComparer.Instance));
+    private readonly Dictionary<PdfStream, HashSet<PdfDictionary>> _starts = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<(PdfStream, PdfDictionary?, RedactionReading)> _selfContained = [];
+
+    private sealed record Work(PdfStream? Stream, byte[]? Content, PdfDictionary? Resources, PdfDictionary? Font, RedactionReading Reading)
+    {
+        public (PdfStream, PdfDictionary?, RedactionReading) Place => (Stream!, Resources, Reading);
+    }
 
     private readonly Dictionary<PdfObject, int> _pageOf = new(ReferenceEqualityComparer.Instance);
 
@@ -65,6 +78,35 @@ internal sealed class RedactionUsage(PdfObjectStore store, IReadOnlyDictionary<P
 
     /// <summary>The pages where text that was to be read is shown with a font that does not tell its characters.</summary>
     public SortedSet<int> Unread { get; } = [];
+
+    /// <summary>The pages where a text is shown without a font, or with one the resources do not give: nobody can say what it
+    /// is, and some viewers draw it with a font of their own.</summary>
+    public SortedSet<int> WithoutFont { get; } = [];
+
+    /// <summary>Whether a form shows text with the font in force where it is drawn, itself or through the forms it draws.</summary>
+    public bool Borrows(PdfStream form) => Leads(form, _borrowing);
+
+    /// <summary>Whether a form shows text, itself or through the forms it draws.</summary>
+    public bool Shows(PdfStream form) => Leads(form, _showing);
+
+    private static bool Leads(PdfStream form, (HashSet<PdfStream> Forms, Dictionary<PdfStream, HashSet<PdfStream>> Drawn) to)
+    {
+        var (seen, pending) = (new HashSet<PdfStream>(ReferenceEqualityComparer.Instance) { form }, new Stack<PdfStream>([form]));
+        while (pending.TryPop(out var next))
+        {
+            if (to.Forms.Contains(next))
+            {
+                return true;
+            }
+
+            foreach (var drawn in (to.Drawn.GetValueOrDefault(next) ?? []).Where(seen.Add))
+            {
+                pending.Push(drawn);
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>The first page that draws an object, 0 when none does.</summary>
     public int PageOf(PdfObject value) => _pageOf.GetValueOrDefault(value);
@@ -160,11 +202,22 @@ internal sealed class RedactionUsage(PdfObjectStore store, IReadOnlyDictionary<P
     {
         while (_pending.TryDequeue(out var work))
         {
+            // The same form under another font: it was read already, and sets its own.
+            if (work.Stream is not null && _selfContained.Contains(work.Place))
+            {
+                continue;
+            }
+
             List(work.Resources);
             var whole = true;
             if ((work.Content ?? store.ReadBytes(work.Stream!, out whole)) is { } content)
             {
-                new Reader(this, work).Read(content);
+                var reader = new Reader(this, work);
+                reader.Read(content);
+                if (work.Stream is not null && !reader.Borrows)
+                {
+                    _selfContained.Add(work.Place);
+                }
             }
             else
             {
@@ -240,7 +293,7 @@ internal sealed class RedactionUsage(PdfObjectStore store, IReadOnlyDictionary<P
     }
 
     // A form, a tiling pattern or an image. One without resources of its own uses those of what draws it, and a form
-    // starts with the font in force where it is drawn, which matters here for a Type 3 font.
+    // starts with the font in force where it is drawn.
     private void Draw(PdfStream stream, PdfDictionary? resources, PdfDictionary? font, RedactionReading reading)
     {
         Draws(stream);
@@ -250,12 +303,23 @@ internal sealed class RedactionUsage(PdfObjectStore store, IReadOnlyDictionary<P
             return;
         }
 
-        var own = Get(stream, "Resources") as PdfDictionary;
-        var inherited = IsType3(font) ? font : null;
-        if (_visited.Add((stream, own is null ? resources : null, inherited, reading)))
+        if (font is not null && !IsType3(font) && !Starts(stream, font))
         {
-            _pending.Enqueue(new Work(stream, null, own ?? resources, inherited, reading));
+            // What it shows is then said to be unreadable.
+            font = null;
         }
+
+        var own = Get(stream, "Resources") as PdfDictionary;
+        if (_visited.Add((stream, own is null ? resources : null, font, reading)))
+        {
+            _pending.Enqueue(new Work(stream, null, own ?? resources, font, reading));
+        }
+    }
+
+    private bool Starts(PdfStream form, PdfDictionary font)
+    {
+        var fonts = _starts.TryGetValue(form, out var known) ? known : _starts[form] = new(ReferenceEqualityComparer.Instance);
+        return fonts.Contains(font) || (fonts.Count < MaxStarts && fonts.Add(font));
     }
 
     private void DrawImage(PdfStream image)
@@ -320,9 +384,15 @@ internal sealed class RedactionUsage(PdfObjectStore store, IReadOnlyDictionary<P
     /// <summary>Reads one content stream: the font in force, what is drawn and, when asked, the text.</summary>
     private sealed class Reader(RedactionUsage usage, Work work)
     {
-        private readonly Stack<PdfDictionary?> _saved = new();
+        private readonly Stack<(PdfDictionary? Font, bool IsOwn)> _saved = new();
         private readonly StringBuilder _shown = new();
         private PdfDictionary? _font = work.Font;
+
+        // Whether the content set the font in force itself.
+        private bool _isOwn;
+
+        /// <summary>Whether what was read depends on the font the content starts with.</summary>
+        public bool Borrows { get; private set; }
 
         public void Read(byte[] content)
         {
@@ -355,16 +425,18 @@ internal sealed class RedactionUsage(PdfObjectStore store, IReadOnlyDictionary<P
             switch (op)
             {
                 case "q":
-                    _saved.Push(_font);
+                    _saved.Push((_font, _isOwn));
                     return true;
                 case "Q":
-                    _font = _saved.Count > 0 ? _saved.Pop() : _font;
+                    (_font, _isOwn) = _saved.Count > 0 ? _saved.Pop() : (_font, _isOwn);
                     return true;
                 case "Tf" when operands.Count >= 2:
                     _font = usage.Resource(work.Resources, "Font", operands[0]) is PdfDictionary font ? usage.UseFont(font) : null;
+                    _isOwn = true;
                     return true;
                 case "gs":
-                    _font = usage.UseState(usage.Resource(work.Resources, "ExtGState", last) as PdfDictionary, work.Resources) ?? _font;
+                    var set = usage.UseState(usage.Resource(work.Resources, "ExtGState", last) as PdfDictionary, work.Resources);
+                    (_font, _isOwn) = (set ?? _font, _isOwn || set is not null);
                     return true;
                 default:
                     return false;
@@ -375,6 +447,16 @@ internal sealed class RedactionUsage(PdfObjectStore store, IReadOnlyDictionary<P
         {
             if (op == "Do" && usage.Resource(work.Resources, "XObject", last) is PdfStream drawing)
             {
+                if (work.Stream is { } form && usage.Get(drawing, "Subtype") is not PdfName { Value: "Image" })
+                {
+                    Link(usage._showing.Drawn, form, drawing);
+                    if (!_isOwn)
+                    {
+                        Borrows = true;
+                        Link(usage._borrowing.Drawn, form, drawing);
+                    }
+                }
+
                 usage.Draw(drawing, work.Resources, _font, work.Reading);
             }
             else if (op is "scn" or "SCN" && usage.Resource(work.Resources, "Pattern", last) is { } pattern)
@@ -387,16 +469,40 @@ internal sealed class RedactionUsage(PdfObjectStore store, IReadOnlyDictionary<P
             }
         }
 
+        private static void Link(Dictionary<PdfStream, HashSet<PdfStream>> links, PdfStream form, PdfStream drawing) =>
+            (links.TryGetValue(form, out var drawn) ? drawn : links[form] = new(ReferenceEqualityComparer.Instance)).Add(drawing);
+
         private void Show(PdfObject? operand)
         {
             var reads = (work.Reading & (RedactionReading.Page | RedactionReading.Hidden)) != 0;
-            if (_font is not { } font || !(reads || usage.IsType3(font)))
+            var strings = (operand is PdfArray array ? array.Items : new[] { operand }.OfType<PdfObject>()).OfType<PdfString>();
+            if (work.Stream is { } form)
+            {
+                usage._showing.Forms.Add(form);
+                if (!_isOwn)
+                {
+                    Borrows = true;
+                    usage._borrowing.Forms.Add(form);
+                }
+            }
+
+            if (_font is not { } font)
+            {
+                if (strings.Any(s => s.Bytes.Length > 0))
+                {
+                    usage.WithoutFont.Add(usage.CurrentPage);
+                }
+
+                return;
+            }
+
+            if (!(reads || usage.IsType3(font)))
             {
                 return;
             }
 
             var decoder = usage.Decoder(font);
-            foreach (var glyph in (operand is PdfArray array ? array.Items : new[] { operand }.OfType<PdfObject>()).OfType<PdfString>().SelectMany(s => decoder.Decode(s.Bytes)))
+            foreach (var glyph in strings.SelectMany(s => decoder.Decode(s.Bytes)))
             {
                 if (reads)
                 {

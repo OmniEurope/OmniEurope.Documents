@@ -28,6 +28,9 @@ internal sealed class DisplayedData(RedactionContext context, RedactionLosses lo
     /// <summary>A stream with its data alone, no entry but those of its filters.</summary>
     public PdfStream Clean(PdfStream source) => Written(source, long.MaxValue);
 
+    /// <summary>The values a sampled function has, <paramref name="length"/> bytes once decoded; reported when that cannot be told.</summary>
+    public PdfStream Samples(PdfStream source, long length) => Written(source, Known(source, length));
+
     /// <summary>A stream whose decoded data <paramref name="change"/> rewrites; the data is kept when that gives null, and
     /// reported: nobody can say what it holds.</summary>
     public PdfStream Changed(PdfStream source, Func<byte[], byte[]?> change)
@@ -56,14 +59,14 @@ internal sealed class DisplayedData(RedactionContext context, RedactionLosses lo
     public PdfStream Profile(PdfStream source) => Changed(source, DisplayedPrograms.WithoutTexts);
 
     /// <summary>The data of an image in the given colour space (null when it says none).</summary>
-    public PdfStream Image(PdfStream image, PdfObject? space) => Written(image, Length(image, space));
+    public PdfStream Image(PdfStream image, PdfObject? space) => Written(image, Known(image, Length(image, space)));
 
     /// <summary>The data of an inline image, whose entries may have their short names.</summary>
     public PdfStream Inline(PdfDictionary image, PdfObject? space, byte[] data)
     {
         var stream = new PdfStream(data);
         stream.Set("Filter", image["F"] ?? image["Filter"]).Set("DecodeParms", image["DP"] ?? image["DecodeParms"]);
-        return Written(stream, Length(image, space));
+        return Written(stream, Known(stream, Length(image, space)));
     }
 
     /// <summary>Tells how many components a colour space has; set once the colours exist.</summary>
@@ -79,6 +82,17 @@ internal sealed class DisplayedData(RedactionContext context, RedactionLosses lo
         var mask = Store.Resolve(image["ImageMask"] ?? image["IM"]) is PdfBoolean { Value: true };
         var row = ((Value("Width", "W") * (mask ? 1 : Components(space) ?? 0) * (mask ? 1 : Value("BitsPerComponent", "BPC"))) + 7) / 8;
         return row > 0 && Value("Height", "H") > 0 ? row * Value("Height", "H") : long.MaxValue;
+    }
+
+    // Values without a length: what follows them cannot be told from them. A picture in a format of its own says where it ends.
+    private long Known(PdfStream source, long length)
+    {
+        if (length == long.MaxValue && !Filters(source).Names.Exists(DisplayedPictures.IsPicture))
+        {
+            context.Gaps.Add(RedactGapCodes.RedactUnreadableContentKept, Page);
+        }
+
+        return length;
     }
 
     private PdfStream Written(PdfStream source, long length)
@@ -225,11 +239,12 @@ internal sealed class DisplayedData(RedactionContext context, RedactionLosses lo
             {
                 context.Check(text, Page);
             }
+        }
 
-            if (Full(filter) != "CCITTFaxDecode")
-            {
-                context.Gaps.Add(RedactGapCodes.RedactUnreadableContentKept, Page);
-            }
+        // A fax has no mark at its end; a JPEG picture without its own may go on with anything.
+        if (Full(filter) == "DCTDecode" ? clean is not [.., 0xFF, 0xD9] : clean is null && Full(filter) != "CCITTFaxDecode")
+        {
+            context.Gaps.Add(RedactGapCodes.RedactUnreadableContentKept, Page);
         }
 
         return clean ?? data;

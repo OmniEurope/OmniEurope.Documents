@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Buffers.Binary;
+using System.Globalization;
 using System.Text;
 using LyraEuropa.Documents.Pdf.Text;
 
@@ -50,10 +51,24 @@ internal static class DisplayedPrograms
         return output.ToArray();
     }
 
-    /// <summary>The calculation of a function: from its first brace to the one that closes it, without comments.</summary>
-    public static byte[] Calculation(byte[] program)
+    // The words of a calculation.
+    private static readonly HashSet<string> Operators = new(StringComparer.Ordinal)
     {
-        var clean = WithoutComments(program);
+        "abs", "add", "and", "atan", "bitshift", "ceiling", "copy", "cos", "cvi", "cvr", "div", "dup", "eq", "exch", "exp", "false", "floor", "ge", "gt", "idiv", "if", "ifelse", "index", "le", "ln", "log", "lt", "mod", "mul",
+        "ne", "neg", "not", "or", "pop", "roll", "round", "sin", "sqrt", "sub", "true", "truncate", "xor",
+    };
+
+    /// <summary>The calculation of a function: from its first brace to the one that closes it, without comments; null when it
+    /// has a word that computes nothing.</summary>
+    public static byte[]? Calculation(byte[] program)
+    {
+        var clean = Braced(WithoutComments(program));
+        var words = Encoding.Latin1.GetString(clean).Split(['{', '}', ' ', '\t', '\r', '\n', '\f', '\0'], StringSplitOptions.RemoveEmptyEntries);
+        return Array.TrueForAll(words, w => Operators.Contains(w) || double.TryParse(w, NumberStyles.Float, CultureInfo.InvariantCulture, out _)) ? clean : null;
+    }
+
+    private static byte[] Braced(byte[] clean)
+    {
         var (start, depth) = (Array.IndexOf(clean, (byte)'{'), 0);
         for (var at = Math.Max(start, 0); start >= 0 && at < clean.Length; at++)
         {
@@ -200,7 +215,8 @@ internal static class DisplayedPrograms
         }
     }
 
-    /// <summary>A Type 1 font whose readable part has no comments and no texts: its notices are blank.</summary>
+    /// <summary>A Type 1 font whose readable part has no comments and no texts: its notices are blank, its name says nothing,
+    /// and nothing follows the end of the program.</summary>
     public static byte[] Type1(byte[] font)
     {
         var clean = (byte[])font.Clone();
@@ -220,6 +236,37 @@ internal static class DisplayedPrograms
             }
         }
 
+        BlankHeading(clean.AsSpan(0, Math.Min(EndOfComment(font, 0), limit)));
+        BlankName(clean, limit);
+        var mark = font.AsSpan().LastIndexOf("cleartomark"u8);
+        if (mark > limit)
+        {
+            clean.AsSpan(mark + "cleartomark".Length).Fill((byte)'\n');
+        }
+
         return clean;
+    }
+
+    // "%!PS-AdobeFont-1.0: Foo 001.002": what comes after the kind of the file.
+    private static void BlankHeading(Span<byte> line)
+    {
+        var kind = line.IndexOfAny(": "u8);
+        foreach (ref var c in line[(kind < 0 ? line.Length : kind + 1)..])
+        {
+            c = c == ' ' ? c : (byte)'X';
+        }
+    }
+
+    // "/FontName /Foo def": the document gives the name viewers use.
+    private static void BlankName(byte[] font, int limit)
+    {
+        var at = font.AsSpan(0, limit).IndexOf("/FontName"u8);
+        var name = at < 0 ? -1 : font.AsSpan(at + 9, limit - at - 9).IndexOfAnyExcept(" \t\r\n"u8);
+        if (name >= 0 && font[at + 9 + name] == '/')
+        {
+            var rest = font.AsSpan((at + 10 + name)..limit);
+            var length = rest.IndexOfAny(" \t\r\n/()<>[]{}%"u8);
+            rest[..(length < 0 ? rest.Length : length)].Fill((byte)'X');
+        }
     }
 }

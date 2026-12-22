@@ -109,6 +109,9 @@ internal sealed class RedactionPlan
     /// <summary>The areas of a page.</summary>
     public IReadOnlyList<PdfRectangle> Areas(PdfPage page) => _areas.GetValueOrDefault(page.Number) ?? [];
 
+    /// <summary>Whether a form shows text, and whether it does with the font in force where it is drawn.</summary>
+    public (bool Shows, bool Borrows) TextOf(PdfStream form) => _usage.Shows(form) ? (true, _usage.Borrows(form)) : default;
+
     /// <summary>The annotations of a page that stay.</summary>
     public IEnumerable<PdfDictionary> Shown(PdfPage page) => _annotations.Shown(page);
 
@@ -128,14 +131,14 @@ internal sealed class RedactionPlan
     private RedactionUsage Usage() => new(Store, _context.Traces.Copies, _context.Font);
 
     /// <summary>Tells the copier what leaves, and records the gaps of what stays; <paramref name="readsPages"/> looks
-    /// for the text asked for in the text of the pages too, <paramref name="keepsHidden"/> for what the content holds without showing it.</summary>
+    /// for the text asked for in the text of the pages too, <paramref name="keepsHidden"/> for what the pages still show of what an area removed and what the content holds without showing it.</summary>
     public void Prepare(PdfObjectCopier copier, bool readsPages, bool keepsHidden)
     {
         var usage = _usage;
         foreach (var (page, copy) in _pages)
         {
             usage.CurrentPage = page.Number;
-            usage.Page(copy.Content, copy.Complete, copy.Resources, readsPages ? RedactionReading.Page : RedactionReading.None);
+            usage.Page(copy.Content, copy.Complete, copy.Resources, readsPages || keepsHidden ? RedactionReading.Page : RedactionReading.None);
             foreach (var annotation in _annotations.Shown(page))
             {
                 usage.Annotation(annotation, copy.Resources);
@@ -186,7 +189,7 @@ internal sealed class RedactionPlan
             removed.UnionWith(_annotations.Touched.Contains(annotation) ? whole.AttachedFile(annotation) : []);
         }
 
-        foreach (var page in whole.Unread.Concat(whole.Unreadable))
+        foreach (var page in whole.Unread.Concat(whole.Unreadable).Concat(whole.WithoutFont))
         {
             _context.Gaps.Add(RedactGapCodes.RedactRemovedTextUnreadable, page);
         }
@@ -274,6 +277,7 @@ internal sealed class RedactionPlan
         foreach (var (page, text) in usage.PageText)
         {
             _context.CheckPage(text, page);
+            _context.CheckShown(text, page);
         }
 
         foreach (var (page, text) in usage.HiddenText.Concat(_context.UnseenText))
@@ -291,7 +295,8 @@ internal sealed class RedactionPlan
             _context.Gaps.Add(RedactGapCodes.RedactUnreadableContentKept, page);
         }
 
-        foreach (var page in usage.Unread)
+        // What is left out of a new file made of what the pages display is known when they are written.
+        foreach (var page in keepsHidden ? usage.Unread.Concat(usage.WithoutFont) : usage.Unread)
         {
             _context.Gaps.Add(RedactGapCodes.RedactTextUnreadable, page);
         }

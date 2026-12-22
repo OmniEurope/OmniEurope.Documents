@@ -16,7 +16,8 @@ namespace LyraEuropa.Documents.Pdf.Editing;
 internal sealed class DisplayedObjects
 {
     private readonly RedactionContext _context;
-    private readonly Dictionary<(PdfObject Source, PdfObject? Inherited), PdfReference> _written = [];
+    private readonly Dictionary<(PdfObject Source, PdfObject? Inherited, DisplayedText? Text), PdfReference> _written = [];
+    private readonly Dictionary<PdfStream, HashSet<DisplayedText>> _starts = [];
     private readonly Queue<Action> _pending = new();
     private readonly Dictionary<PdfObject, int> _pages = new(ReferenceEqualityComparer.Instance);
 
@@ -49,6 +50,9 @@ internal sealed class DisplayedObjects
         set => Data.Page = value;
     }
 
+    /// <summary>Tells whether a form shows text, and whether it does with the font in force where it is drawn.</summary>
+    public Func<PdfStream, (bool Shows, bool Borrows)> TextOf { get; init; } = _ => (true, true);
+
     /// <summary>The first page that draws a source object, 0 when none does.</summary>
     public int PageOf(PdfObject source) => _pages.GetValueOrDefault(source);
 
@@ -64,11 +68,11 @@ internal sealed class DisplayedObjects
 
     /// <summary>The object made of <paramref name="source"/>, made once for the same resources in force:
     /// <paramref name="make"/> runs later, so that long chains and drawings that name themselves are followed.</summary>
-    public PdfReference Once(PdfObject source, PdfObject? inherited, Func<PdfObject> make)
+    public PdfReference Once(PdfObject source, PdfObject? inherited, Func<PdfObject> make, DisplayedText? text = null)
     {
-        if (!_written.TryGetValue((source, inherited), out var reference))
+        if (!_written.TryGetValue((source, inherited, text), out var reference))
         {
-            _written[(source, inherited)] = reference = Table.Reserve();
+            _written[(source, inherited, text)] = reference = Table.Reserve();
             _pages.TryAdd(source, Page);
             var page = Page;
             _pending.Enqueue(() =>
@@ -82,13 +86,7 @@ internal sealed class DisplayedObjects
     }
 
     /// <summary>Reports a page that shows again words an area removed.</summary>
-    public void CheckShown(string text)
-    {
-        if (_context.Removed.IsShownIn(text))
-        {
-            _context.Gaps.Add(RedactGapCodes.RedactTextRemainsElsewhere, Page);
-        }
-    }
+    public void CheckShown(string text) => _context.CheckShown(text, Page);
 
     /// <summary>Makes all that was asked for, fonts last: only the letters used are described in them.</summary>
     public void Finish()
@@ -103,16 +101,44 @@ internal sealed class DisplayedObjects
         while (Fonts.WriteNext());
     }
 
-    /// <summary>A form drawn with <paramref name="resources"/> in force, which it uses when it has none.</summary>
-    public PdfReference Form(PdfStream form, PdfDictionary? resources)
+    /// <summary>The part of the text state in force that changes what a form drawn there is: null when it uses none.</summary>
+    public DisplayedText? Starting(PdfStream form, DisplayedText state)
+    {
+        if ((!state.Hides && state.Font is null) || TextOf(form) is not { Shows: true } text || (!state.Hides && !text.Borrows))
+        {
+            return null;
+        }
+
+        // A group is painted as a whole with the opacity of the inside of shapes; in it, everything starts opaque.
+        var isGroup = Get<PdfDictionary>(form, "Group") is not null;
+        var start = state with { Leading = 0, Rise = 0, StrokeAlpha = (isGroup ? state.FillAlpha : state.StrokeAlpha) == 0 ? 0 : 1, FillAlpha = state.FillAlpha == 0 ? 0 : 1 };
+        if (!text.Borrows)
+        {
+            (start.Font, start.FontSize) = (null, 1);
+        }
+
+        var known = _starts.TryGetValue(form, out var starts) ? starts : _starts[form] = [];
+        if (known.Contains(start) || (known.Count < RedactionUsage.MaxStarts && known.Add(start)))
+        {
+            return start;
+        }
+
+        // Too many: what decides whether the text is seen is kept, not where the text after it goes, nor a font.
+        Losses.Add(RedactGapCodes.RedactGlyphsMayMove, Page);
+        return new DisplayedText { RenderMode = start.RenderMode, FillAlpha = start.FillAlpha, StrokeAlpha = start.StrokeAlpha, HorizontalScale = start.HorizontalScale == 0 ? 0 : 1, FontSize = start.FontSize == 0 ? 0 : 1 };
+    }
+
+    /// <summary>A form drawn with <paramref name="resources"/> in force, which it uses when it has none, and with the text
+    /// state <paramref name="text"/> (<see cref="Starting"/>).</summary>
+    public PdfReference Form(PdfStream form, PdfDictionary? resources, DisplayedText? text = null)
     {
         var own = Get<PdfDictionary>(form, "Resources");
         return Once(form, own is null ? resources : null, () =>
         {
             Losses.Entries(form, "Subtype", "FormType", "BBox", "Matrix", "Resources", "Group");
-            var copy = Content(form, own ?? resources).SetName("Type", "XObject").SetName("Subtype", "Form").Set("BBox", Numbers(form, "BBox")).Set("Matrix", Numbers(form, "Matrix"));
+            var copy = Content(form, own ?? resources, text).SetName("Type", "XObject").SetName("Subtype", "Form").Set("BBox", Numbers(form, "BBox")).Set("Matrix", Numbers(form, "Matrix"));
             return copy.Set("Group", Group(form, own ?? resources));
-        });
+        }, text);
     }
 
     /// <summary>The transparency group of a form or a page.</summary>
@@ -127,7 +153,7 @@ internal sealed class DisplayedObjects
     }
 
     // A stream of drawing operators with the resources it uses.
-    public PdfStream Content(PdfStream source, PdfDictionary? resources)
+    public PdfStream Content(PdfStream source, PdfDictionary? resources, DisplayedText? text = null)
     {
         var data = _context.Store.ReadBytes(source, out var whole);
         if (!whole)
@@ -135,7 +161,7 @@ internal sealed class DisplayedObjects
             _context.Gaps.Add(RedactGapCodes.RedactUnreadableContentLeftOut, Page);
         }
 
-        var content = new DisplayedContent(this, resources);
+        var content = new DisplayedContent(this, resources, text);
         var stream = RedactionContext.Compressed(content.Write(data ?? []));
         stream.Set("Resources", content.Resources);
         return stream;

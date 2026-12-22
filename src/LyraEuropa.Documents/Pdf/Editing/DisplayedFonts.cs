@@ -39,6 +39,9 @@ internal sealed class DisplayedFonts(DisplayedObjects objects)
 
         public SortedDictionary<uint, int> Lengths { get; } = [];
 
+        /// <summary>The codes shown whose letter the font does not tell.</summary>
+        public HashSet<uint> Unread { get; } = [];
+
         public Dictionary<string, PdfReference> Parts { get; } = new(StringComparer.Ordinal);
 
         public bool IsDue { get; set; } = true;
@@ -58,7 +61,20 @@ internal sealed class DisplayedFonts(DisplayedObjects objects)
         var used = Of(font);
         foreach (var glyph in texts.SelectMany(t => used.Decoder.Decode(t.Bytes)))
         {
-            used.IsDue |= used.Lengths.TryAdd(glyph.Code, glyph.Length);
+            if (used.Lengths.TryAdd(glyph.Code, glyph.Length))
+            {
+                used.IsDue = true;
+                if (used.Decoder.IsUnread(glyph.Code))
+                {
+                    used.Unread.Add(glyph.Code);
+                }
+            }
+
+            if (used.Unread.Count > 0 && used.Unread.Contains(glyph.Code))
+            {
+                objects.Losses.Add(RedactGapCodes.RedactTextUnreadable, objects.Page);
+            }
+
             shown.Append(glyph.Text);
         }
     }

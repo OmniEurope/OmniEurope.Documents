@@ -128,10 +128,18 @@ internal sealed class DisplayedColors(DisplayedObjects objects)
 
         return value is not PdfDictionary function || depth >= MaxDepth ? null : objects.Once(function, null, () =>
         {
-            var copy = function is not PdfStream stream ? new PdfDictionary() : objects.Get(function, "FunctionType") is PdfNumber { Value: 4 } ? objects.Data.Calculation(stream) : objects.Data.Clean(stream);
+            var copy = function is not PdfStream stream ? new PdfDictionary() : objects.Get(function, "FunctionType") is PdfNumber { Value: 4 } ? objects.Data.Calculation(stream) : objects.Data.Samples(stream, SampleLength(stream));
             objects.Copied(copy, function, "FunctionType", "Domain", "Range", "Size", "BitsPerSample", "Order", "Encode", "Decode", "C0", "C1", "N", "Bounds");
             return copy.Set("Functions", Function(objects.Get<PdfArray>(function, "Functions"), depth + 1));
         });
+    }
+
+    // The bytes the samples of a function take, the largest number when that cannot be told.
+    private long SampleLength(PdfStream function)
+    {
+        var sizes = (objects.Get<PdfArray>(function, "Size")?.Items ?? []).Select(s => PdfNumber.ValueOf(objects.Resolve(s))).ToList();
+        var bits = sizes.Aggregate(PdfNumber.ValueOf(objects.Get(function, "BitsPerSample")) * ((objects.Get<PdfArray>(function, "Range")?.Count ?? 0) / 2), (product, size) => product * size);
+        return sizes.Count > 0 && bits is > 0 and < int.MaxValue ? (long)Math.Ceiling(bits / 8) : long.MaxValue;
     }
 
     /// <summary>A transfer function: a function, a list of four, or a name.</summary>

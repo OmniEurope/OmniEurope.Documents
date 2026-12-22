@@ -19,6 +19,9 @@ internal static class DisplayedPictures
         _ => null,
     };
 
+    /// <summary>Whether data under this filter is a picture in a format of its own, or a fax.</summary>
+    public static bool IsPicture(string filter) => filter is "DCTDecode" or "DCT" or "JPXDecode" or "JBIG2Decode" or "CCITTFaxDecode" or "CCF";
+
     /// <summary>A JPEG picture with the segments decoding needs.</summary>
     public static byte[]? Jpeg(byte[] data, Stream dropped)
     {
@@ -84,7 +87,10 @@ internal static class DisplayedPictures
     {
         if (marker is (>= 0xC0 and <= 0xCF) or (>= 0xDA and <= 0xDD))
         {
-            output.Write(segment);
+            var length = Math.Min(Needed(segment, marker), segment.Length);
+            output.Write([0xFF, marker, (byte)((length - 2) >> 8), (byte)(length - 2)]);
+            output.Write(segment[4..length]);
+            Drop(segment[length..], dropped);
             return;
         }
 
@@ -99,6 +105,39 @@ internal static class DisplayedPictures
             // The colour profile of the image is the one the document gives: that of the picture is no loss to name.
             dropped.Write(rest);
         }
+    }
+
+    // The length a segment has by what it holds, its marker included: tables, the sizes of the picture, a number.
+    private static int Needed(ReadOnlySpan<byte> segment, byte marker) => marker switch
+    {
+        0xC4 or 0xDB => Tables(segment, marker == 0xC4),
+        0xDC or 0xDD => 6,
+        0xDA when segment.Length > 4 => 8 + (2 * segment[4]),
+        0xC8 or 0xCC or 0xDA => segment.Length,
+        _ => segment.Length > 9 ? 10 + (3 * segment[9]) : segment.Length,
+    };
+
+    // The tables that follow one another in a segment: codes (sixteen counts, then as many values), or 64 numbers of one or two bytes.
+    private static int Tables(ReadOnlySpan<byte> segment, bool hasCodes)
+    {
+        var at = 4;
+        while (at < segment.Length && segment[at] >> 4 <= 1 && (segment[at] & 15) <= 3 && (!hasCodes || at + 17 <= segment.Length))
+        {
+            var size = 64 * (1 + (segment[at] >> 4));
+            if (hasCodes)
+            {
+                size = 16;
+                foreach (var count in segment.Slice(at + 1, 16))
+                {
+                    size += count;
+                }
+            }
+
+            at += 1 + size;
+        }
+
+        // Nothing that looks like a table: the segment stays as it is.
+        return at == 4 ? segment.Length : at;
     }
 
     // The twelve bytes that say how to read the colours, then the size of a thumbnail that is not there any more.

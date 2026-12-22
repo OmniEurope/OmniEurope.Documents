@@ -21,7 +21,28 @@ internal sealed class DisplayedLayers
         _offByDefault = store.Get(configuration, "BaseState") is PdfName { Value: "OFF" };
         _listedOff.UnionWith(Groups(store.Get(configuration, "OFF")));
         _listedOn.UnionWith(Groups(store.Get(configuration, "ON")));
+        foreach (var usage in Groups(store.Get(configuration, "AS")).Where(u => store.Get(u, "Event") is PdfName { Value: "View" } && Names(u["Category"]).Contains("View")))
+        {
+            Follow(Groups(usage["OCGs"]));
+        }
     }
+
+    // Layers whose state on a screen is what they say themselves, whatever the lists.
+    private void Follow(IEnumerable<PdfDictionary> layers)
+    {
+        foreach (var layer in layers)
+        {
+            var state = _store.Get(_store.Get<PdfDictionary>(_store.Get<PdfDictionary>(layer, "Usage"), "View"), "ViewState");
+            if (state is PdfName { Value: "ON" or "OFF" } name)
+            {
+                var (on, off) = name.Value == "ON" ? (_listedOn, _listedOff) : (_listedOff, _listedOn);
+                on.Add(layer);
+                off.Remove(layer);
+            }
+        }
+    }
+
+    private IEnumerable<string> Names(PdfObject? value) => (_store.Resolve(value) is PdfArray several ? several.Items.Select(_store.Resolve) : [_store.Resolve(value)]).OfType<PdfName>().Select(n => n.Value);
 
     /// <summary>Whether something was left out because its layer is hidden.</summary>
     public bool HasHidden { get; private set; }
