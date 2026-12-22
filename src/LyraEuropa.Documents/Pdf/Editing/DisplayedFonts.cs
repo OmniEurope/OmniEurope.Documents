@@ -47,8 +47,8 @@ internal sealed class DisplayedFonts(DisplayedObjects objects)
     /// <summary>The font to name in resources; it is written once its codes are known.</summary>
     public PdfReference Use(PdfDictionary font) => Part(Of(font), string.Empty, null);
 
-    /// <summary>Notes the codes shown with a font.</summary>
-    public void Shows(PdfDictionary? font, IEnumerable<PdfString> texts)
+    /// <summary>Notes the codes shown with a font, and adds what they say to <paramref name="shown"/>.</summary>
+    public void Shows(PdfDictionary? font, IEnumerable<PdfString> texts, StringBuilder shown)
     {
         if (font is null)
         {
@@ -59,6 +59,7 @@ internal sealed class DisplayedFonts(DisplayedObjects objects)
         foreach (var glyph in texts.SelectMany(t => used.Decoder.Decode(t.Bytes)))
         {
             used.IsDue |= used.Lengths.TryAdd(glyph.Code, glyph.Length);
+            shown.Append(glyph.Text);
         }
     }
 

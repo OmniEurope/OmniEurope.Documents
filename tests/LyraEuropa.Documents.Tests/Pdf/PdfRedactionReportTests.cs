@@ -85,7 +85,7 @@ public sealed class PdfRedactionReportTests
         var (text, source, code) = Repeats[name];
 
         var byArea = Redact(source());
-        var byText = PdfRedactor.RedactText(PdfDocument.Open(source()), text);
+        var byText = PdfRedactor.RedactText(PdfDocument.Open(source()), text, options: RedactionPdf.Comparing);
 
         Assert.True(byArea.RemovedGlyphs == text.Length && byText.RemovedGlyphs == text.Length, "The text of the area is not removed.");
         Assert.Contains(byArea.GapDetails, g => g.Code == code && g.Arguments.Contains("2"));
@@ -136,7 +136,7 @@ public sealed class PdfRedactionReportTests
     {
         var source = Elsewhere("2026", "/M (D:20261222010203+01'00') /CreationDate (D:2026)");
 
-        Assert.DoesNotContain(PdfRedactor.RedactText(PdfDocument.Open(source), "2026").GapDetails, g => g.Code is TextRemains or Similar);
+        Assert.DoesNotContain(PdfRedactor.RedactText(PdfDocument.Open(source), "2026", options: RedactionPdf.Comparing).GapDetails, g => g.Code is TextRemains or Similar);
     }
 
     // The deflate data ends before its last block does, or is corrupt: the first letters read are not the whole.
@@ -192,7 +192,7 @@ public sealed class PdfRedactionReportTests
 
         var byArea = Redact(source, new PdfRedaction(1, new PdfRectangle(10, 109, 30, 185)));
         var beside = Redact(source, new PdfRedaction(1, new PdfRectangle(40, 100, 190, 199)));
-        var byText = PdfRedactor.RedactText(PdfDocument.Open(source), Secret);
+        var byText = PdfRedactor.RedactText(PdfDocument.Open(source), Secret, options: RedactionPdf.Comparing);
 
         Assert.Equal(("TOPSEC", "RETX"), (byArea.RemovedText, PdfDocument.Open(byArea.Pdf).GetPage(1).Text.Replace("\n", string.Empty, StringComparison.Ordinal)));
         Assert.Equal(0, beside.RemovedGlyphs);
@@ -245,8 +245,8 @@ public sealed class PdfRedactionReportTests
             ["<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /BaseEncoding /WinAnsiEncoding /Differences [2 /fi] >> /ToUnicode 9 0 R >>",
              Raw("", "1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfrange <20> <FF> <0020> endbfrange 1 beginbfchar <02> <FB01> endbfchar")]);
 
-        var byText = PdfRedactor.RedactText(PdfDocument.Open(source), sought, ignoreCase: true);
-        var byPattern = PdfRedactor.RedactText(PdfDocument.Open(source), new Regex(sought, RegexOptions.IgnoreCase, TimeSpan.FromSeconds(5)));
+        var byText = PdfRedactor.RedactText(PdfDocument.Open(source), sought, ignoreCase: true, options: RedactionPdf.Comparing);
+        var byPattern = PdfRedactor.RedactText(PdfDocument.Open(source), new Regex(sought, RegexOptions.IgnoreCase, TimeSpan.FromSeconds(5)), options: RedactionPdf.Comparing);
 
         foreach (var result in new[] { byText, byPattern })
         {
@@ -262,7 +262,7 @@ public sealed class PdfRedactionReportTests
     {
         var source = TwoPages(Public, $"BT /F1 12 Tf 10 80 Td {shown} Tj ET", FontOnly, []);
 
-        var result = PdfRedactor.RedactText(PdfDocument.Open(source), new Regex(pattern, RegexOptions.None, TimeSpan.FromSeconds(5)));
+        var result = PdfRedactor.RedactText(PdfDocument.Open(source), new Regex(pattern, RegexOptions.None, TimeSpan.FromSeconds(5)), options: RedactionPdf.Comparing);
 
         Assert.Equal(0, result.RemovedGlyphs);
         Assert.Contains(result.GapDetails, g => g.Code == TextRemains && g.Arguments.SequenceEqual(["2"]));
@@ -273,7 +273,7 @@ public sealed class PdfRedactionReportTests
     {
         var letters = string.Concat(Secret.Select((c, i) => (c, i)).Reverse().Select(l => $"BT /F1 12 Tf {10 + (l.i * 12) + (l.i % 2 * 5)} 80 Td ({l.c}) Tj ET\n"));
 
-        var result = PdfRedactor.RedactText(PdfDocument.Open(TwoPages(letters, Public, FontOnly, [])), Secret);
+        var result = PdfRedactor.RedactText(PdfDocument.Open(TwoPages(letters, Public, FontOnly, [])), Secret, options: RedactionPdf.Comparing);
 
         Assert.Contains(result.GapDetails, g => g.Code == TextRemains && g.Arguments.SequenceEqual(["1"]));
     }
@@ -291,7 +291,7 @@ public sealed class PdfRedactionReportTests
     {
         var source = TwoPages(Public, Public, FontOnly, [Annotation("Text", Outside, $"/Contents ({new string('a', 60)}!)")], page2: "/Annots [8 0 R]");
 
-        var result = PdfRedactor.RedactText(PdfDocument.Open(source), new Regex("(a+)+$", RegexOptions.None, TimeSpan.FromMilliseconds(50)));
+        var result = PdfRedactor.RedactText(PdfDocument.Open(source), new Regex("(a+)+$", RegexOptions.None, TimeSpan.FromMilliseconds(50)), options: RedactionPdf.Comparing);
 
         Assert.Contains(result.GapDetails, g => g.Code == Unchecked && g.Arguments.SequenceEqual(["2"]));
     }
@@ -348,7 +348,7 @@ public sealed class PdfRedactionReportTests
         var source = TwoPages("/X1 Do", Public, WithForm, [.. forms, SecretForm()]);
 
         var result = Redact(source);
-        var byText = PdfRedactor.RedactText(PdfDocument.Open(source), Secret);
+        var byText = PdfRedactor.RedactText(PdfDocument.Open(source), Secret, options: RedactionPdf.Comparing);
 
         Assert.Contains(result.GapDetails, g => g.Code == "RedactFormsNestedTooDeep");
         Assert.Contains(result.GapDetails, g => g.Code == RemovedUnread);
@@ -362,7 +362,7 @@ public sealed class PdfRedactionReportTests
         var source = Elsewhere(Secret, "/Contents (TOPSECRET)");
         var document = PdfDocument.Open(source);
 
-        var gap = Assert.Single(PdfRedactor.Redact(document, [new PdfRedaction(1, Area)]).GapDetails);
+        var gap = Assert.Single(PdfRedactor.Redact(document, [new PdfRedaction(1, Area)], RedactionPdf.Comparing).GapDetails);
 
         Assert.Equal(["2"], gap.Arguments);
         Assert.EndsWith("(page(s) 2)", gap.Message, StringComparison.Ordinal);

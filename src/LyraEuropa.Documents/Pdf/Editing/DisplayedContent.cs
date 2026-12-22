@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Globalization;
+using System.Text;
 using LyraEuropa.Documents.Pdf.Objects;
 using LyraEuropa.Documents.Pdf.Text;
 
@@ -40,6 +41,9 @@ internal sealed class DisplayedContent(DisplayedObjects objects, PdfDictionary? 
         public int Mode { get; set; }
     }
 
+    /// <summary>The text the content shows, a space after each string drawn.</summary>
+    public StringBuilder Text { get; } = new();
+
     /// <summary>The resources the content uses, under the names it now gives them.</summary>
     public PdfDictionary Resources { get; } = new();
 
@@ -63,6 +67,8 @@ internal sealed class DisplayedContent(DisplayedObjects objects, PdfDictionary? 
         {
             Emit("Q");
         }
+
+        objects.CheckShown(Text.ToString());
 
         return _output.ToArray();
     }
@@ -268,7 +274,8 @@ internal sealed class DisplayedContent(DisplayedObjects objects, PdfDictionary? 
             return;
         }
 
-        objects.Fonts.Shows(_state.Font, kept.OfType<PdfString>());
+        objects.Fonts.Shows(_state.Font, kept.OfType<PdfString>(), Text);
+        Text.Append(' ');
         if (op == "TJ")
         {
             Emit(op, new PdfArray(kept));

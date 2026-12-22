@@ -75,6 +75,14 @@ internal sealed class RemovedText(RedactionTarget? target)
     /// <exception cref="System.Text.RegularExpressions.RegexMatchTimeoutException">The pattern took longer than its limit.</exception>
     public bool IsResembledIn(string page) => target?.Resembles(page) == true;
 
+    /// <summary>Whether the text shown at another place shows again what an area removed; what was asked for by its text is
+    /// looked for on the pages already (<see cref="IsTargetedIn"/>).</summary>
+    public bool IsShownIn(string text)
+    {
+        EndPage();
+        return target is null && !_drawn.IsEmpty && _drawn.IsShownIn(new RemovedTextIndex.Value(RedactionTextForms.Fold(text)));
+    }
+
     /// <summary>Adds a text that was not drawn glyph by glyph: a note, a field value.</summary>
     public void Add(string text)
     {

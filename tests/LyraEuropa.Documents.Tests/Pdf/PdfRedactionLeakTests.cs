@@ -341,8 +341,8 @@ public sealed class PdfRedactionLeakTests
         var source = TwoPages(Public, Public, FontOnly, [Annotation("Text", Outside, "/Contents (TOPSECRET)"), "<< /Title (TOPSECRET) >>"], page2: "/Annots [8 0 R]")
             .Replacing("/Root 1 0 R", "/Root 1 0 R /Info 9 0 R");
 
-        var byText = PdfRedactor.RedactText(PdfDocument.Open(source), Secret);
-        var byPattern = PdfRedactor.RedactText(PdfDocument.Open(source), new System.Text.RegularExpressions.Regex("TOP[A-Z]+", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1)));
+        var byText = PdfRedactor.RedactText(PdfDocument.Open(source), Secret, options: RedactionPdf.Comparing);
+        var byPattern = PdfRedactor.RedactText(PdfDocument.Open(source), new System.Text.RegularExpressions.Regex("TOP[A-Z]+", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1)), options: RedactionPdf.Comparing);
 
         foreach (var result in new[] { byText, byPattern })
         {
@@ -357,7 +357,7 @@ public sealed class PdfRedactionLeakTests
     {
         var source = TwoPages("BT /F1 12 Tf 10 100 Td (Jean) Tj 0 -20 Td (Dupont) Tj ET", Public, FontOnly, []);
 
-        var result = PdfRedactor.RedactText(PdfDocument.Open(source), "Jean Dupont");
+        var result = PdfRedactor.RedactText(PdfDocument.Open(source), "Jean Dupont", options: RedactionPdf.Comparing);
 
         Assert.Equal(0, result.RemovedGlyphs);
         Assert.Contains(result.GapDetails, g => g.Code == TextRemains);
@@ -370,7 +370,7 @@ public sealed class PdfRedactionLeakTests
         var source = TwoPages(Public + "/X1 Do", Public, WithForm,
             [Raw("/Type /XObject /Subtype /Form /BBox [100 100 200 200] " + OwnFont, "/None 12 Tf (?) Tj 0 0 200 40 re f " + SecretText)]);
 
-        var result = PdfRedactor.RedactText(PdfDocument.Open(source), Secret);
+        var result = PdfRedactor.RedactText(PdfDocument.Open(source), Secret, options: RedactionPdf.Comparing);
 
         AssertGone(source, result);
         Assert.Equal(Secret, result.RemovedText);
@@ -435,7 +435,7 @@ public sealed class PdfRedactionLeakTests
     {
         var source = TwoPages(Public + "/X1 Do", Public, WithForm, [SecretForm("/Metadata 9 0 R"), Raw("/Type /Metadata /Subtype /XML", "<x>METASECRET</x>")]);
 
-        var result = PdfRedactor.Redact(PdfDocument.Open(source), [], new PdfRedactionOptions { RemoveMetadata = true });
+        var result = PdfRedactor.Redact(PdfDocument.Open(source), [], RedactionPdf.Comparing with { RemoveMetadata = true });
 
         Assert.Equal([], PdfLeakScan.Find(result.Pdf, "METASECRET"));
         Assert.NotEmpty(PdfLeakScan.Find(result.Pdf, Secret));

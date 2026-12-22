@@ -35,6 +35,7 @@ internal sealed class RemovedTextIndex
     private readonly TextNeedles _numbers = new();
     private readonly HashSet<string> _plainWords = new(StringComparer.Ordinal);
     private readonly HashSet<string> _words = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _telling = new(StringComparer.Ordinal);
     private readonly HashSet<string> _short = new(StringComparer.Ordinal);
     private readonly HashSet<string> _whole = new(StringComparer.Ordinal);
 
@@ -92,6 +93,10 @@ internal sealed class RemovedTextIndex
             if (lower.Length >= MinimumLength)
             {
                 _words.Add(lower);
+                if (IsTelling(word) && !Common.Contains(lower))
+                {
+                    _telling.Add(lower);
+                }
             }
             else if (lower.Length > 1 && !Common.Contains(lower) && (words.Count == 1 || IsTelling(word)))
             {
@@ -155,6 +160,9 @@ internal sealed class RemovedTextIndex
             ? RemovedTextMatch.Similar
             : RemovedTextMatch.None;
     }
+
+    /// <summary>Whether a text shows one of the words that have a capital or a digit, or a line of eight characters or more.</summary>
+    public bool IsShownIn(Value value) => value.Words.Any(w => _telling.Contains(w.ToLowerInvariant())) || value.Compact.Has(_lines, MinimumAcrossWords, MinimumAcrossWords);
 
     private static string Lettered(string text) => SpacedText.Of(text, char.IsLetterOrDigit).Text;
 
@@ -235,8 +243,8 @@ internal sealed class SpacedText
 
     /// <summary>Whether a needle is in the text: in one piece, from the start of a word to the end of one, or, when it
     /// has at least <paramref name="anywhere"/> characters, wherever it starts and ends.</summary>
-    public bool Has(TextNeedles needles, int anywhere) =>
-        needles.In(Text, (start, length) => length >= anywhere || (_starts[start] && _starts[start + length]) || !_starts.AsSpan(start + 1, length - 1).Contains(true));
+    public bool Has(TextNeedles needles, int anywhere, int minimum = 0) =>
+        needles.In(Text, (start, length) => length >= minimum && (length >= anywhere || (_starts[start] && _starts[start + length]) || !_starts.AsSpan(start + 1, length - 1).Contains(true)));
 }
 
 /// <summary>Strings looked for all at once in a text, by their first characters.</summary>

@@ -81,6 +81,15 @@ internal sealed class DisplayedObjects
         return reference;
     }
 
+    /// <summary>Reports a page that shows again words an area removed.</summary>
+    public void CheckShown(string text)
+    {
+        if (_context.Removed.IsShownIn(text))
+        {
+            _context.Gaps.Add(RedactGapCodes.RedactTextRemainsElsewhere, Page);
+        }
+    }
+
     /// <summary>Makes all that was asked for, fonts last: only the letters used are described in them.</summary>
     public void Finish()
     {

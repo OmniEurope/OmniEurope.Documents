@@ -62,8 +62,22 @@ internal static class RedactionPdf
         ]);
     }
 
-    internal static PdfRedactionResult Redact(byte[] source, params PdfRedaction[] areas) =>
-        PdfRedactor.Redact(PdfDocument.Open(source), areas.Length == 0 ? [new PdfRedaction(1, Area)] : areas);
+    // Everything beside the pages is kept, and compared with the removed text.
+    internal static readonly PdfRedactionOptions Comparing = new() { KeepOnlyDisplayedContent = false };
+
+    /// <summary>Redacts by comparing; the same document written with what its pages display holds the secret nowhere
+    /// either, unless the pages still show it and the gaps say so.</summary>
+    internal static PdfRedactionResult Redact(byte[] source, params PdfRedaction[] areas)
+    {
+        areas = areas.Length == 0 ? [new PdfRedaction(1, Area)] : areas;
+        var displayed = PdfRedactor.Redact(PdfDocument.Open(source), areas);
+        if (PdfLeakScan.Find(displayed.Pdf, Secret).Count > 0)
+        {
+            Assert.Contains(displayed.GapDetails, g => g.Code is StillDrawn or TextRemains or "RedactSimilarTextKept");
+        }
+
+        return PdfRedactor.Redact(PdfDocument.Open(source), areas, Comparing);
+    }
 
     internal static void AssertGone(byte[] source, PdfRedactionResult result)
     {
