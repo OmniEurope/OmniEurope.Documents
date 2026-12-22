@@ -32,7 +32,8 @@ public sealed record PdfRedactionOptions
     /// <para>False to keep all this and only compare it with the removed text: what repeats or resembles that text is
     /// listed in the gaps, to be checked by a person. A comparison cannot recognise every way of writing a text again:
     /// choose it only for a document whose notes, links and fields must stay, and read it before sending it.</para>
-    /// <para>It applies when there is something to redact: an area, or a text asked for.</para></summary>
+    /// <para>It applies when there is something to redact: an area, or a text asked for. Without any, the document is
+    /// copied with its notes and its information.</para></summary>
     public bool KeepOnlyDisplayedContent { get; init; } = true;
 }
 
@@ -53,22 +54,33 @@ public sealed record PdfRedactionResult(byte[] Pdf, int RemovedGlyphs, string Re
 /// that cannot be rewritten are removed whole; forms an area meets are rewritten; annotations whose rectangle meets
 /// an area are removed, with their pop-up windows and the replies to them; marked content around what lies under an
 /// area loses its replacement texts. The areas are then painted. Text written from top to bottom is placed as such.
-/// The new file is written like <see cref="PdfEditor"/> writes one (document-level structures such as the outline,
-/// the structure tree and forms are not carried over), and nothing in it leads to what was removed: a drawing that
-/// a page only names, without drawing it, leaves too. What stays is listed in the gaps, with the numbers of the pages:
-/// content that is also drawn outside the areas; removed text that notes, links, fields, scripts, hidden descriptions or
-/// comments repeat there, percent, script and character escapes decoded, and what only resembles it (a short word, a
-/// word inside a longer one, a word without its accents); embedded files and signatures; vector graphics and shadings
-/// under an area, which are painted over and not removed; and whatever could not be read, searched or placed.
+/// By default the new file holds only what the pages display (<see cref="PdfRedactionOptions.KeepOnlyDisplayedContent"/>);
+/// otherwise it is written like <see cref="PdfEditor"/> writes one (document-level structures such as the outline,
+/// the structure tree and forms are not carried over), and what it keeps is compared with the removed text. Either way
+/// nothing in it leads to what was removed: a drawing that a page only names, without drawing it, leaves too.
+/// What left with the rest, what stays and what could not be checked are listed in the gaps, with the numbers of the pages.
 /// </summary>
 /// <remarks>
-/// <para>Not reported: the same words shown as text of a page outside the areas (<see cref="RedactText(PdfDocument, string, bool, PdfRedactionOptions)"/>
-/// looks for them); words inside images or drawn as outlines; names in the syntax of the file (resources, glyphs, tags, fonts);
-/// text encoded otherwise than above (Base64, hexadecimal, encryption); the name of the author of a removed note as the
-/// author of other notes; and, of the short words of a removed line, those with neither a capital nor a digit, the very
-/// common ones and the numbers of one or two digits.</para>
-/// <para>Two hints are not removed and not reported either: an embedded font keeps the shapes of the letters it had, and
-/// the room a removed text took stays as wide as it was.</para>
+/// <para>Reported in both modes: content that is also drawn outside the areas; lines and shapes under an area, and the
+/// gradients of a page that has one, which are painted over and not removed; letters whose font does not say what they are; and
+/// whatever could not be read, searched or placed.</para>
+/// <para>When only displayed content is kept, also reported: removed words that a page still shows, when they have four letters
+/// or more, a capital or a digit, and are not very common, and removed lines of eight characters or more. Not reported: other
+/// words that a page still shows, inside a longer word or spelled otherwise included
+/// (<see cref="RedactText(PdfDocument, string, bool, PdfRedactionOptions)"/> looks for a given text); words inside images or
+/// drawn as outlines; text a page draws outside its edges or behind something else.</para>
+/// <para>When everything is kept, also reported: removed text that notes, links, fields, scripts, hidden descriptions or
+/// comments repeat, whatever the case, percent, script and character escapes decoded; what only resembles it (a word inside a longer
+/// one, from five letters, or four with a capital or a digit; a word of two or three letters that is a line of its own or has a
+/// capital, a number of three digits; a word without its accents; the last eight digits of a longer number; letters written
+/// from the end); embedded files and signatures. Not reported: the same words shown as text of a page outside the areas, visible or
+/// not; words inside images or drawn as outlines; names in the syntax of the file (resources, glyphs, tags, fonts); text inside
+/// fonts, colour profiles, functions, character maps and image data; text encoded otherwise than above (Base64, hexadecimal,
+/// encryption); the name of the author of a removed note as the author of other notes; and, of the short words of a removed line,
+/// those with neither a capital nor a digit, the very common ones and the numbers of one or two digits.</para>
+/// <para>Not removed and not reported: the room a removed text took stays as wide as it was; and an embedded font keeps the
+/// shapes of the letters it had, except, when only displayed content is kept, those of compact (CFF) and composite TrueType fonts
+/// that no page uses any more.</para>
 /// </remarks>
 public static class PdfRedactor
 {
@@ -157,7 +169,8 @@ public static class PdfRedactor
     /// <summary>The areas of every occurrence of <paramref name="text"/> on the pages, compared ordinally (or ignoring
     /// case), in page order. Each line of the page layout is searched as its words joined by single spaces, so an
     /// occurrence may span words of one line but not two lines; it gives one area over its letters. Ligatures, decomposed
-    /// accents and the different spaces are compared as the characters they stand for.</summary>
+    /// accents and the different spaces are compared as the characters they stand for. Redact the areas with the same
+    /// <paramref name="document"/>: a page too large to be read whole is then listed in the gaps.</summary>
     /// <exception cref="ArgumentException"><paramref name="text"/> is empty.</exception>
     public static IReadOnlyList<PdfRedaction> FindText(PdfDocument document, string text, bool ignoreCase = false)
     {
@@ -179,8 +192,9 @@ public static class PdfRedactor
     /// its glyphs are removed from the content, not only covered. With no occurrence, the document is still rewritten.
     /// Where the text is not drawn on a page line it is not redacted: it is dropped from the information and metadata of the
     /// document, and listed in the gaps when it runs over two lines of a paragraph, has its letters drawn far apart, or
-    /// stands in a note, a link, a field, a script or a hidden description. With <paramref name="ignoreCase"/> false, a text
-    /// that differs by its case is another text.</summary>
+    /// stands in a note, a link, a field, a script or a hidden description that the new file keeps. A text that differs by its accents, or
+    /// by its case with <paramref name="ignoreCase"/> false, is not redacted either and is listed as resembling. Letters
+    /// whose font does not say what they are are listed too.</summary>
     /// <exception cref="ArgumentException"><paramref name="text"/> is empty.</exception>
     /// <exception cref="PdfRedactionException">See <see cref="Redact(PdfDocument, IEnumerable{PdfRedaction}, PdfRedactionOptions)"/>.</exception>
     public static PdfRedactionResult RedactText(PdfDocument document, string text, bool ignoreCase = false, PdfRedactionOptions? options = null)

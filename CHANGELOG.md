@@ -2,7 +2,9 @@
 
 Notable changes to this project are documented here, following the Keep a Changelog format.
 
-## [Unreleased]
+## [1.1.0] - unreleased
+
+To be dated at publication.
 
 ### Security
 
@@ -34,8 +36,20 @@ Notable changes to this project are documented here, following the Keep a Change
   - The new file now stores nothing that only leads to removed content, nor a drawing, pattern, graphics state or glyph
     that no page draws.
 
+  - Comparing what a document keeps with the removed text cannot recognise every way of writing it again. By default the new
+    file is now made only of what the pages display (see Added).
+  - Removed letters spaced wider than their size, drawn letter by letter, from the end, in a column or twice for a bold
+    effect were not put together again, and the notes that repeat them were not reported.
+  - Letters that a font does not identify (glyph names without a meaning, a `ToUnicode` map to spaces or private characters,
+    or to a part of the letters only) were passed over in silence by `RedactText`. The encoding that a Type 1 or CFF font
+    program carries is now read, and what stays unknown is reported.
+
 ### Added
 
+- `PdfRedactionOptions.KeepOnlyDisplayedContent`, true by default: a redaction writes only what the pages display. Document
+  information, bookmarks, links, notes, form fields, signatures, accessibility tags, attached files, scripts, page labels,
+  layers, invisible text and image descriptions are left out, each with a gap whose code ends in `Removed`. Set it to false to keep
+  what 1.0.0 kept.
 - Redaction gaps for what cannot leave: `RedactContentStillDrawnElsewhere` (the same content is also drawn outside the
   areas), `RedactTextRemainsElsewhere` (notes, links, fields, scripts or other text still say it),
   `RedactEmbeddedFilesKept` (attached files and media are kept unread), `RedactUnreadableContentKept` (content outside
@@ -50,6 +64,10 @@ Notable changes to this project are documented here, following the Keep a Change
 
 ### Changed
 
+- `PdfRedactor.Redact` and `RedactText` no longer keep notes, links, form fields and document information unless
+  `KeepOnlyDisplayedContent` is false.
+- `RedactVectorsPaintedOver` is reported only when a line or a shape meets an area, or when the page has a gradient; a line
+  elsewhere on the page no longer counts.
 - Redaction drops an entry of the document information, or an XMP packet, that carries removed text: a removed line, or
   one of its words of four letters or digits or more. `RedactText` also looks for the text asked for, on the pages and
   outside them. `PdfRedactionOptions.RemoveMetadata` now reaches the metadata of images, forms and fonts too.
