@@ -8,7 +8,8 @@ namespace LyraEuropa.Documents.Pdf.Editing;
 
 /// <summary>
 /// Rebuilds the fonts the pages use, for the codes they show and no other: widths, encodings and character maps say
-/// nothing of the letters that left, and most font programs lose the shapes of those letters. What describes a font leaves; the name of an embedded font stays only when it is the name of a common family.
+/// nothing of the letters that left, and most font programs lose the shapes of those letters,
+/// unless which glyphs the codes draw is a guess (<see cref="DrawnGlyphs"/>). What describes a font leaves; the name of an embedded font stays only when it is the name of a common family.
 /// </summary>
 internal sealed class DisplayedFonts(DisplayedObjects objects)
 {
@@ -37,7 +38,13 @@ internal sealed class DisplayedFonts(DisplayedObjects objects)
 
         public int Page { get; } = page;
 
-        public SortedDictionary<uint, int> Lengths { get; } = [];
+        /// <summary>The codes shown, with how many bytes each takes.</summary>
+        public SortedSet<(uint Code, int Length)> Codes { get; } = [];
+
+        /// <summary>The codes the font's own map gives a letter, found in the strings when where they split is a guess.</summary>
+        public SortedSet<(uint Code, int Length)> Spelled { get; } = [];
+
+        public bool Shows(uint code) => Codes.Contains((code, 1));
 
         /// <summary>The codes shown whose letter the font does not tell.</summary>
         public HashSet<uint> Unread { get; } = [];
@@ -58,10 +65,15 @@ internal sealed class DisplayedFonts(DisplayedObjects objects)
             return;
         }
 
-        var used = Of(font);
-        foreach (var glyph in texts.SelectMany(t => used.Decoder.Decode(t.Bytes)))
+        var (used, strings) = (Of(font), texts.Select(t => t.Bytes).ToList());
+        if (!used.Decoder.IsSplit)
         {
-            if (used.Lengths.TryAdd(glyph.Code, glyph.Length))
+            Spell(used, strings);
+        }
+
+        foreach (var glyph in strings.SelectMany(used.Decoder.Decode))
+        {
+            if (used.Codes.Add((glyph.Code, glyph.Length)))
             {
                 used.IsDue = true;
                 if (used.Decoder.IsUnread(glyph.Code))
@@ -76,6 +88,26 @@ internal sealed class DisplayedFonts(DisplayedObjects objects)
             }
 
             shown.Append(glyph.Text);
+        }
+    }
+
+    // Every group of bytes the map of letters has a code for.
+    private static void Spell(Used font, List<byte[]> strings)
+    {
+        foreach (var bytes in strings)
+        {
+            for (var start = 0; start < bytes.Length; start++)
+            {
+                var code = 0u;
+                for (var length = 1; length <= 4 && start + length <= bytes.Length; length++)
+                {
+                    code = (code << 8) | bytes[start + length - 1];
+                    if (font.Decoder.MappedLength(code) == length && font.Spelled.Add((code, length)))
+                    {
+                        font.IsDue = true;
+                    }
+                }
+            }
         }
     }
 
@@ -136,10 +168,11 @@ internal sealed class DisplayedFonts(DisplayedObjects objects)
         }
 
         var start = (int)PdfNumber.ValueOf(objects.Get(font.Source, "FirstChar"));
-        var codes = font.Lengths.Keys.Select(c => (int)c).Where(c => c >= start && c - start < widths.Count).ToList();
+        var codes = font.Codes.Select(c => (int)c.Code).Where(c => c >= start && c - start < widths.Count).ToList();
         var (first, last) = codes.Count == 0 ? (start, start) : (codes[0], codes[^1]);
         copy.SetNumber("FirstChar", first).SetNumber("LastChar", last);
-        copy.Set("Widths", new PdfArray(Enumerable.Range(first, last - first + 1).Select(c => font.Lengths.ContainsKey((uint)c) && c - start < widths.Count && objects.Resolve(widths[c - start]) is PdfNumber width ? width : PdfNumber.Of(0))));
+        var missing = objects.Get(objects.Get<PdfDictionary>(font.Source, "FontDescriptor"), "MissingWidth") as PdfNumber ?? PdfNumber.Of(0);
+        copy.Set("Widths", new PdfArray(Enumerable.Range(first, last - first + 1).Select(c => !font.Shows((uint)c) || c - start >= widths.Count ? PdfNumber.Of(0) : objects.Resolve(widths[c - start]) as PdfNumber ?? missing)));
     }
 
     // The names of the letters shown; a font whose letters are drawings names them as it likes, so they are numbered.
@@ -153,7 +186,7 @@ internal sealed class DisplayedFonts(DisplayedObjects objects)
 
         var differences = new List<PdfObject>();
         long next = -1;
-        foreach (var code in font.Lengths.Keys.Where(c => font.Decoder.GlyphName(c) is not null))
+        foreach (var code in font.Codes.Select(c => c.Code).Where(c => font.Decoder.GlyphName(c) is not null))
         {
             var name = font.Decoder.GlyphName(code)!;
             if (code != next)
@@ -182,7 +215,7 @@ internal sealed class DisplayedFonts(DisplayedObjects objects)
     {
         var resources = objects.Get<PdfDictionary>(font.Source, "Resources");
         var (procedures, written) = (objects.Get<PdfDictionary>(font.Source, "CharProcs"), new PdfDictionary());
-        foreach (var code in font.Lengths.Keys)
+        foreach (var (code, _) in font.Codes)
         {
             if (font.Decoder.GlyphName(code) is { } name && objects.Get(procedures, name) is PdfStream procedure)
             {
@@ -200,11 +233,12 @@ internal sealed class DisplayedFonts(DisplayedObjects objects)
         var descendant = objects.Get<PdfArray>(font.Source, "DescendantFonts") is { Count: > 0 } several ? objects.Resolve(several[0]) as PdfDictionary : null;
         var kind = objects.Get(descendant, "Subtype") is PdfName { Value: "CIDFontType0" } type ? type : PdfName.Of("CIDFontType2");
         var name = Name(font, descendant ?? font.Source);
-        var cids = font.Lengths.Keys.Select(font.Decoder.Cid).Distinct().Order().ToList();
         var written = new PdfDictionary().SetName("Type", "Font").Set("Subtype", kind).SetName("BaseFont", name).Set("CIDSystemInfo", Collection(objects.Get<PdfDictionary>(descendant, "CIDSystemInfo")));
         if (descendant is not null)
         {
-            objects.Copied(written, descendant, "DW", "DW2").Set("W", CidWidths(descendant, cids)).Set("W2", VerticalWidths(descendant, cids));
+            // Without the identifiers of the letters shown, all that is said of the others stays.
+            var cids = Use(font, descendant).Cids();
+            objects.Copied(written, descendant, "DW", "DW2").Set("W", Metrics(descendant, "W", 1, cids)).Set("W2", Metrics(descendant, "W2", 3, cids));
             written.Set("CIDToGIDMap", objects.Get(descendant, "CIDToGIDMap") switch
             {
                 PdfStream map => Part(font, "CIDToGIDMap", objects.Data.Changed(map, data => Glyphs(data, cids))),
@@ -219,8 +253,13 @@ internal sealed class DisplayedFonts(DisplayedObjects objects)
     }
 
     // The glyph of each identifier shown, no other.
-    private static byte[] Glyphs(byte[] map, List<int> cids)
+    private static byte[] Glyphs(byte[] map, List<int>? cids)
     {
+        if (cids is null)
+        {
+            return map[..Math.Min(map.Length, 2 * 0x10000)];
+        }
+
         var clean = new byte[Math.Min(map.Length, cids.Count == 0 ? 0 : (2 * cids[^1]) + 2)];
         foreach (var cid in cids.Where(c => c >= 0 && (2 * c) + 1 < clean.Length))
         {
@@ -236,16 +275,12 @@ internal sealed class DisplayedFonts(DisplayedObjects objects)
         return new PdfDictionary().Set("Registry", Known("Registry", "Adobe")).Set("Ordering", Known("Ordering", "Identity")).Set("Supplement", objects.Get(source, "Supplement") as PdfNumber ?? PdfNumber.Of(0));
     }
 
-    private PdfArray? CidWidths(PdfDictionary descendant, List<int> cids) => Metrics(descendant, "W", 1, cids);
-
-    private PdfArray? VerticalWidths(PdfDictionary descendant, List<int> cids) => Metrics(descendant, "W2", 3, cids);
-
     // "c [w ...]" and "first last w" become one list for each identifier shown.
-    private PdfArray? Metrics(PdfDictionary descendant, string key, int size, List<int> cids)
+    private PdfObject? Metrics(PdfDictionary descendant, string key, int size, List<int>? cids)
     {
-        if (objects.Get<PdfArray>(descendant, key) is not { } source)
+        if (objects.Get<PdfArray>(descendant, key) is not { } source || cids is null)
         {
-            return null;
+            return objects.Numbers(descendant, key) as PdfArray;
         }
 
         var (items, shown, found) = (source.Items.Select(objects.Resolve).ToList(), cids.ToHashSet(), new SortedDictionary<int, PdfObject>());
@@ -254,7 +289,7 @@ internal sealed class DisplayedFonts(DisplayedObjects objects)
             var first = (int)PdfNumber.ValueOf(items[i]);
             if (items[i + 1] is PdfArray list)
             {
-                var values = list.Items.Select(objects.Resolve).OfType<PdfNumber>().ToList();
+                var values = list.Items.Select(objects.Resolve).ToList();
                 for (var k = 0; ((k + 1) * size) - 1 < values.Count; k++)
                 {
                     Add(first + k, values.GetRange(k * size, size));
@@ -269,7 +304,7 @@ internal sealed class DisplayedFonts(DisplayedObjects objects)
             {
                 foreach (var cid in cids.Where(c => c >= first && c <= last))
                 {
-                    Add(cid, items.GetRange(i + 2, size).OfType<PdfNumber>());
+                    Add(cid, items.GetRange(i + 2, size));
                 }
             }
 
@@ -278,11 +313,12 @@ internal sealed class DisplayedFonts(DisplayedObjects objects)
 
         return new PdfArray(found.SelectMany(f => new[] { PdfNumber.Of(f.Key), f.Value }));
 
-        void Add(int cid, IEnumerable<PdfNumber> values)
+        // What is no number gives no width, and counts for zero in a vertical metric.
+        void Add(int cid, List<PdfObject?> values)
         {
-            if (shown.Contains(cid))
+            if (shown.Contains(cid) && (size > 1 || values[0] is PdfNumber))
             {
-                found[cid] = new PdfArray(values);
+                found[cid] = new PdfArray(values.Select(v => v as PdfNumber ?? PdfNumber.Of(0)));
             }
         }
     }
@@ -291,19 +327,33 @@ internal sealed class DisplayedFonts(DisplayedObjects objects)
     private PdfObject? Codes(Used font)
     {
         var encoding = objects.Get(font.Source, "Encoding");
-        if (encoding is not PdfStream stream || font.Decoder.Codes is not { HasCodeSpaces: true } map)
+        if (encoding is not PdfStream || font.Decoder.Codes is not { } map)
         {
-            return encoding is PdfName name && IsKnownMap(name.Value) ? name : PdfName.Of("Identity-H");
+            return encoding is PdfName name && IsKnownMap(name.Value) ? name : PdfName.Of(font.Decoder.IsVertical ? "Identity-V" : "Identity-H");
         }
 
         var text = new StringBuilder(Prologue("Codes", 1));
+        var parent = map.Base is { } known && IsKnownMap(known) ? known : null;
+        text.Append(parent is null ? string.Empty : $"/{parent} usecmap\n");
         text.Append(CultureInfo.InvariantCulture, $"/WMode {(font.Decoder.IsVertical ? 1 : 0)} def\n");
         Spaces(text, map.CodeSpaces);
-        Lines(text, "cidchar", font.Lengths.Select(c => $"<{Hex(c.Key, c.Value)}> {font.Decoder.Cid(c.Key).ToString(CultureInfo.InvariantCulture)}"));
+        if (font.Decoder.IsSplit)
+        {
+            Lines(text, "cidchar", font.Codes.Select(c => (c.Code, c.Length, Cid: map.MappedCid(c.Code, c.Length))).Where(c => c.Cid is not null).Select(c => $"<{Hex(c.Code, c.Length)}> {c.Cid!.Value.ToString(CultureInfo.InvariantCulture)}"));
+        }
+        else
+        {
+            // The codes shown are a guess: the map stays whole.
+            Lines(text, "cidrange", map.Ranges.Select(Range));
+            Lines(text, "notdefrange", map.UndefinedRanges.Select(Range));
+        }
+
         var written = RedactionContext.Compressed(System.Text.Encoding.ASCII.GetBytes(text.Append(Epilogue).ToString()));
-        written.SetName("Type", "CMap").SetName("CMapName", "Codes").Set("CIDSystemInfo", Collection(null)).SetNumber("WMode", font.Decoder.IsVertical ? 1 : 0);
+        written.SetName("Type", "CMap").SetName("CMapName", "Codes").Set("CIDSystemInfo", Collection(null)).SetNumber("WMode", font.Decoder.IsVertical ? 1 : 0).Set("UseCMap", parent is null ? null : PdfName.Of(parent));
         return Part(font, "Encoding", written);
     }
+
+    private static string Range(CidRange range) => $"<{Hex(range.Low, range.Length)}> <{Hex(range.High, range.Length)}> {range.Cid.ToString(CultureInfo.InvariantCulture)}";
 
     // The maps of the format: Identity-H, UniGB-UCS2-H, 90ms-RKSJ-V...
     private static bool IsKnownMap(string name)
@@ -315,12 +365,12 @@ internal sealed class DisplayedFonts(DisplayedObjects objects)
     private static readonly HashSet<string> MapNames = new(StringComparer.Ordinal)
     {
         "Identity", "GB", "GBpc", "GBK", "GBKp", "GBK2K", "UniGB", "UniCNS", "UniJIS", "UniJIS2004", "UniKS", "UCS2", "UTF16", "UTF8", "UTF32", "HW", "EUC", "B5pc", "HKscs", "B5", "ETen", "ETenms", "CNS", "83pv", "90ms", "90msp", "90pv",
-        "RKSJ", "Add", "Ext", "KSC", "KSCms", "KSCpc", "Johab",
+        "RKSJ", "Add", "Ext", "KSC", "KSCms", "KSCpc", "UHC", "Johab",
     };
 
     private PdfReference? ToUnicode(Used font)
     {
-        var letters = font.Lengths.Select(c => (Code: c.Key, Length: c.Value, Text: font.Decoder.Mapped(c.Key))).Where(l => l.Text is not null).ToList();
+        var letters = font.Codes.Union(font.Spelled).Select(c => (c.Code, c.Length, Text: font.Decoder.Mapped(c.Code))).Where(l => l.Text is not null).ToList();
         if (letters.Count == 0)
         {
             return null;
@@ -367,75 +417,34 @@ internal sealed class DisplayedFonts(DisplayedObjects objects)
 
         if (objects.Get(descriptor, "FontFile2") is PdfStream trueType)
         {
-            copy.Set("FontFile2", objects.Once(trueType, null, () => Sized(objects.Data.Changed(trueType, data => DisplayedPrograms.Font(data, Numbers(trueType), DisplayedPrograms.Compact)))));
+            copy.Set("FontFile2", objects.Once(trueType, null, () => Sized(objects.Data.Changed(trueType, data => DisplayedPrograms.Font(data, DrawnGlyphs.TrueType(Uses(trueType)), DisplayedPrograms.Compact)))));
         }
 
         if (objects.Get(descriptor, "FontFile3") is PdfStream compact)
         {
             var kind = objects.Get(compact, "Subtype") is PdfName { Value: "Type1C" or "CIDFontType0C" or "OpenType" } known ? known : null;
-            copy.Set("FontFile3", objects.Once(compact, null, () => objects.Data.Changed(compact, data => data is [(byte)'O', (byte)'T', ..] or [0, 1, 0, 0, ..] ? DisplayedPrograms.Font(data, Numbers(compact), font => Compact(font, compact)) : Compact(data, compact)).Set("Subtype", kind)));
+            copy.Set("FontFile3", objects.Once(compact, null, () => objects.Data.Changed(compact, data => data is [(byte)'O', (byte)'T', ..] or [0, 1, 0, 0, ..] ? DisplayedPrograms.Font(data, DrawnGlyphs.TrueType(Uses(compact)), font => Compact(font, compact)) : Compact(data, compact)).Set("Subtype", kind)));
         }
 
         return Part(font, "FontDescriptor", copy);
     }
 
     // Several fonts of the document may share one program: all their codes count.
-    private List<(Used Font, PdfDictionary Owner)> Sharing(PdfStream program)
+    private List<ProgramUse> Uses(PdfStream program) => _fonts.Values.Select(font => (Font: font, Owner: Owner(font))).Where(f => objects.Get<PdfDictionary>(f.Owner, "FontDescriptor") is { } descriptor
+        && (ReferenceEquals(objects.Get(descriptor, "FontFile2"), program) || ReferenceEquals(objects.Get(descriptor, "FontFile3"), program))).Select(f => Use(f.Font, f.Owner)).ToList();
+
+    private PdfDictionary Owner(Used font) => font.Decoder.IsComposite && objects.Get<PdfArray>(font.Source, "DescendantFonts") is { Count: > 0 } several && objects.Resolve(several[0]) is PdfDictionary descendant ? descendant : font.Source;
+
+    private ProgramUse Use(Used font, PdfDictionary owner)
     {
-        PdfDictionary Owner(Used font) => font.Decoder.IsComposite && objects.Get<PdfArray>(font.Source, "DescendantFonts") is { Count: > 0 } several && objects.Resolve(several[0]) is PdfDictionary descendant ? descendant : font.Source;
-        return _fonts.Values.Select(f => (Font: f, Owner: Owner(f))).Where(f => objects.Get<PdfDictionary>(f.Owner, "FontDescriptor") is { } descriptor
-            && (ReferenceEquals(objects.Get(descriptor, "FontFile2"), program) || ReferenceEquals(objects.Get(descriptor, "FontFile3"), program))).ToList();
+        var encoding = objects.Get(font.Source, "Encoding");
+        var (isExpert, isWhole) = (((encoding is PdfDictionary dictionary ? objects.Get(dictionary, "BaseEncoding") : encoding) as PdfName)?.Value == "MacExpertEncoding", true);
+        var map = objects.Get(owner, "CIDToGIDMap");
+        var glyphs = map is PdfStream stream ? objects.Context.Store.ReadBytes(stream, out isWhole) : null;
+        return new ProgramUse(font.Decoder, font.Codes, (objects.Get(owner, "Subtype") as PdfName)?.Value, isExpert, map is not null, glyphs, isWhole);
     }
 
-    // The numbers of the glyphs drawn, when the document gives them: a simple font finds its glyphs by the tables of the program.
-    private HashSet<int>? Numbers(PdfStream program)
-    {
-        var fonts = Sharing(program);
-        if (fonts.Count == 0 || fonts.Exists(f => !f.Font.Decoder.IsComposite || f.Font.Decoder.Codes is null || (objects.Get(f.Font.Source, "Encoding") is PdfName name && !name.Value.StartsWith("Identity", StringComparison.Ordinal))))
-        {
-            return null;
-        }
-
-        var used = new HashSet<int>();
-        foreach (var (font, owner) in fonts)
-        {
-            var map = objects.Get(owner, "CIDToGIDMap") is PdfStream stream ? objects.Context.Store.ReadBytes(stream, out _) ?? [] : null;
-            used.UnionWith(font.Lengths.Keys.Select(font.Decoder.Cid).Select(cid => map is null ? cid : (2 * cid) + 1 < map.Length ? (map[2 * cid] << 8) | map[(2 * cid) + 1] : 0));
-        }
-
-        return used;
-    }
-
-    // A compact font names its glyphs, or numbers them. An accented letter may be drawn with two others: those and the signs stay.
-    private byte[]? Compact(byte[] font, PdfStream program)
-    {
-        if (DisplayedPrograms.Compact(font) is not { } clean)
-        {
-            return null;
-        }
-
-        var (names, texts, numbers) = (new HashSet<string>(StringComparer.Ordinal), new HashSet<string>(StringComparer.Ordinal), new HashSet<int>());
-        foreach (var (shared, _) in Sharing(program))
-        {
-            foreach (var code in shared.Lengths.Keys)
-            {
-                numbers.Add(shared.Decoder.IsComposite ? shared.Decoder.Cid(code) : -1);
-                names.Add(shared.Decoder.DrawnName(code) ?? string.Empty);
-                texts.UnionWith((shared.Decoder.Encoded(code) ?? string.Empty) is { Length: > 0 } text ? [text, RedactionTextForms.WithoutAccents(text), .. text.Select(c => c.ToString())] : []);
-            }
-        }
-
-        var (isNumbered, isNamed) = (!numbers.Contains(-1), !names.Contains(string.Empty));
-        try
-        {
-            return EmbeddedEncoding.Kept(clean, (glyph, name, cid) => cid >= 0 ? numbers.Contains(cid) : isNumbered ? numbers.Contains(glyph)
-                : names.Contains(name) || (GlyphNames.ToUnicode(name) is var text && (text is null ? !isNamed : texts.Contains(text) || !text.All(char.IsLetterOrDigit))));
-        }
-        catch (Exception exception) when (exception is IndexOutOfRangeException or ArgumentException)
-        {
-            return clean;
-        }
-    }
+    private byte[]? Compact(byte[] font, PdfStream program) => DisplayedPrograms.Compact(font) is { } clean ? DrawnGlyphs.Compact(clean, Uses(program)) : null;
 
     private PdfStream Sized(PdfStream font)
     {

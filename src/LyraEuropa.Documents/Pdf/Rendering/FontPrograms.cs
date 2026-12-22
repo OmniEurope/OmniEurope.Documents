@@ -102,7 +102,7 @@ internal sealed class CompactRenderFont : RenderFont
     {
         if (Decoder.IsComposite || _font.IsCid)
         {
-            var cid = Decoder.Cid(glyph.Code);
+            var cid = Decoder.Cid(glyph.Code, glyph.Length);
             var gid = _cidToGid is not null && cid < _cidToGid.Length ? _cidToGid[cid] : _font.IsCid && _byName.TryGetValue(cid.ToString(System.Globalization.CultureInfo.InvariantCulture), out var byCid) ? byCid : cid;
             return _font.Outline(gid);
         }

@@ -126,16 +126,16 @@ internal sealed record Type3Glyph(PdfStream Procedure, Matrix FontMatrix, PdfDic
 /// </summary>
 internal abstract class RenderFont(PdfFontDecoder decoder)
 {
-    private readonly Dictionary<uint, GlyphShape?> _cache = [];
+    private readonly Dictionary<(uint Code, int Length), GlyphShape?> _cache = [];
 
     public PdfFontDecoder Decoder { get; } = decoder;
 
     public GlyphShape? Shape(DecodedGlyph glyph)
     {
-        if (!_cache.TryGetValue(glyph.Code, out var shape))
+        if (!_cache.TryGetValue((glyph.Code, glyph.Length), out var shape))
         {
             shape = Outline(glyph);
-            _cache[glyph.Code] = shape;
+            _cache[(glyph.Code, glyph.Length)] = shape;
         }
 
         return shape;
@@ -168,7 +168,7 @@ internal sealed class TrueTypeRenderFont(PdfFontDecoder decoder, TrueTypeFont fo
     {
         if (Decoder.IsComposite)
         {
-            var cid = Decoder.Cid(glyph.Code);
+            var cid = Decoder.Cid(glyph.Code, glyph.Length);
             return cidToGid is null ? cid : cid < cidToGid.Length ? cidToGid[cid] : 0;
         }
 

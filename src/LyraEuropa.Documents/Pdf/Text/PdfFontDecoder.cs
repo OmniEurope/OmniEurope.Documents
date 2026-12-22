@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: EUPL-1.2
-using System.Text;
 using LyraEuropa.Documents.Fonts;
 using LyraEuropa.Documents.Pdf.Objects;
 using LyraEuropa.Documents.Pdf.Reading;
@@ -52,6 +51,7 @@ internal sealed class PdfFontDecoder
     private readonly Dictionary<int, string> _names = [];
     private readonly Dictionary<int, string> _builtIn = [];
     private readonly bool _isEmbedded;
+    private readonly bool _isKnownMap;
     private readonly Lazy<int> _spaces;
     private readonly Lazy<(double X0, double Y0, double X1, double Y1)?>? _glyphBounds;
 
@@ -67,7 +67,7 @@ internal sealed class PdfFontDecoder
         {
             var encoding = store.Get(font, "Encoding");
             _ucs2Encoding = IsUnicode(encoding);
-            _encoding = Map(store, encoding) ?? PdfCMap.Identity;
+            (_encoding, _isKnownMap) = CodeMap(store, encoding);
             var descendant = store.Get<PdfArray>(font, "DescendantFonts") is { Count: > 0 } array ? store.Resolve(array[0]) as PdfDictionary : null;
             _defaultWidth = store.Number(descendant, "DW", 1000);
             ReadCidWidths(store, store.Get<PdfArray>(descendant, "W"));
@@ -90,6 +90,7 @@ internal sealed class PdfFontDecoder
             ReadSimpleWidths(store, font);
             _defaultWidth = store.Number(Descriptor, "MissingWidth", 0);
             IsType3 = subtype == "Type3";
+            NameDrawings(store, store.Get(font, "Encoding"), store.Get<PdfDictionary>(font, "CharProcs"));
             _scale = IsType3 ? Type3Scale(store, font) : _scale;
             _glyphBounds = new Lazy<(double, double, double, double)?>(() => Type3Bounds(store, font, IsType3));
 
@@ -107,12 +108,61 @@ internal sealed class PdfFontDecoder
         Descent = Math.Clamp(store.Number(Descriptor, "Descent", -250) / 1000, -0.8, 0);
     }
 
+    private const int LongestChain = 8;
+
     private static readonly string[] ProgramKeys = ["FontFile", "FontFile2", "FontFile3"];
 
     private bool Places(PdfObjectStore store, PdfObject? encoding, PdfDictionary? descendant) =>
-        encoding is PdfName name ? IsIdentity(name) || (_ucs2Encoding && !HasMetrics(store, descendant)) : _encoding is { HasCodeSpaces: true };
+        encoding is PdfName name ? IsIdentity(name) || (_ucs2Encoding && !HasMetrics(store, descendant)) : _encoding is { HasCodeSpaces: true, Base: null };
 
-    private static PdfCMap? Map(PdfObjectStore store, PdfObject? value) => value is PdfStream stream ? Safe(() => PdfCMap.Parse(store.DecodeBytes(stream))) : null;
+    // The map from codes to glyphs, and whether it is that of the file: any other is taken for the identity.
+    private static (PdfCMap Map, bool IsKnown) CodeMap(PdfObjectStore store, PdfObject? encoding) =>
+        Map(store, encoding) is { } map ? (map, true) : (PdfCMap.Identity, encoding is PdfName { Value: "Identity-H" or "Identity-V" });
+
+    // A map may complete another one, given by its name or in the file.
+    private static PdfCMap? Map(PdfObjectStore store, PdfObject? value, int depth = 0)
+    {
+        if (value is not PdfStream stream || Safe(() => PdfCMap.Parse(store.DecodeBytes(stream))) is not { } map)
+        {
+            return null;
+        }
+
+        switch (store.Get(stream, "UseCMap"))
+        {
+            case PdfStream parent when depth < LongestChain && Map(store, parent, depth + 1) is { } read:
+                map.Extend(read);
+                break;
+            case PdfName name:
+                map.Extend(name.Value);
+                break;
+            case PdfStream:
+                map.Extend(string.Empty);
+                break;
+        }
+
+        return map;
+    }
+
+    // A drawing without a code of its own is that of the letter it is named after in the base encoding.
+    private void NameDrawings(PdfObjectStore store, PdfObject? encoding, PdfDictionary? procedures)
+    {
+        if (!IsType3 || (encoding is PdfDictionary dictionary ? store.Get(dictionary, "BaseEncoding") : encoding) is not PdfName)
+        {
+            return;
+        }
+
+        foreach (var (name, _) in procedures?.Entries ?? [])
+        {
+            var text = GlyphNames.ToUnicode(name);
+            for (var code = 0; code < 256 && text is not null; code++)
+            {
+                if (_simpleTable![code] == text)
+                {
+                    _names.TryAdd(code, name);
+                }
+            }
+        }
+    }
 
     private static bool IsUnicode(PdfObject? encoding) =>
         encoding is PdfName name && (name.Value.Contains("UCS2", StringComparison.Ordinal) || name.Value.Contains("UTF16", StringComparison.Ordinal));
@@ -220,11 +270,21 @@ internal sealed class PdfFontDecoder
     /// <summary>What the font's own character map says a code stands for, null when it says nothing.</summary>
     public string? Mapped(uint code) => _toUnicode?.ToUnicode(code);
 
+    /// <summary>How many bytes the font's own character map writes a code with, 0 when it says nothing of it.</summary>
+    public int MappedLength(uint code) => _toUnicode?.TextCodeLength(code) ?? 0;
+
     /// <summary>The map from codes to glyphs of a composite font.</summary>
     public PdfCMap? Codes => _encoding;
 
     /// <summary>The character identifier of a code of a composite font (the code itself for a simple font).</summary>
-    public int Cid(uint code) => IsComposite && _encoding is not null ? _encoding.ToCid(code) : (int)code;
+    public int Cid(uint code, int length) => IsComposite && _encoding is not null ? _encoding.ToCid(code, length) : (int)code;
+
+    /// <summary>The character identifier of a code of a composite font when the file tells it for certain; null when the
+    /// map is one of the format whose content is not known here, or leaves a doubt: <see cref="Cid"/> is then a guess.</summary>
+    public int? KnownCid(uint code, int length) => _isKnownMap ? _encoding?.KnownCid(code, length) : null;
+
+    /// <summary>False when where strings split into codes is a guess.</summary>
+    public bool IsSplit => !IsComposite || (_isKnownMap && _encoding is { HasCodeSpaces: true, Base: null });
 
     public IEnumerable<DecodedGlyph> Decode(byte[] bytes)
     {
@@ -240,7 +300,7 @@ internal sealed class PdfFontDecoder
 
         foreach (var (code, length) in _encoding!.Codes(bytes))
         {
-            var cid = _encoding.ToCid(code);
+            var cid = _encoding.ToCid(code, length);
             var width = Width(cid, code);
             yield return new DecodedGlyph(Text(code, length), width, length == 1 && code == 32, code, length)
             {

@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: EUPL-1.2
-using LyraEuropa.Documents.Internal;
 using LyraEuropa.Documents.Pdf.Objects;
 using LyraEuropa.Documents.Pdf.Text;
 using LyraEuropa.Documents.Pdf.Writing;
@@ -91,7 +90,9 @@ public sealed record PdfRedactionResult(byte[] Pdf, int RemovedGlyphs, string Re
 /// those with neither a capital nor a digit, the very common ones and the numbers of one or two digits.</para>
 /// <para>Not removed and not reported: the room a removed text took stays as wide as it was; and an embedded font keeps the
 /// shapes of the letters it had, except, when only displayed content is kept, those of compact (CFF) and composite TrueType fonts
-/// that no page uses any more (not those of a TrueType font read through a predefined character map other than Identity-H and Identity-V).</para>
+/// that no page uses any more. Even then a font keeps every shape when the file does not tell for certain which one each letter still
+/// shown has: a simple TrueType font, a font read through a predefined character map other than Identity-H and Identity-V or through a map that
+/// leaves a doubt, a compact font whose names or encoding do not lead to one shape for each code.</para>
 /// </remarks>
 public static class PdfRedactor
 {

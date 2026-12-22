@@ -130,8 +130,13 @@ Not reported, so read the pages before you send the document:
   stays because viewers look for it, and is compared with the removed text.
 
 Not removed: the width of the gap a removed text leaves, which hints at its length. The letters that no page uses any more lose
-their shape in compact (CFF) and composite TrueType fonts; a Type 1 font, a simple TrueType font, and a composite TrueType font read through
-a predefined character map other than `Identity-H` and `Identity-V` keep theirs.
+their shape in compact (CFF) and composite TrueType fonts, but only when the file tells for certain which shape each letter still shown has.
+Otherwise the font keeps every shape, and the shapes of removed letters stay in it without a gap of their own. This is so for:
+
+- a Type 1 font and a simple TrueType font;
+- a font read through a predefined character map other than `Identity-H` and `Identity-V` (`UniJIS-UTF16-H`, `90ms-RKSJ-H`...), or through a map
+  of its own that completes one of those, gives a code two meanings or none, or cannot be read; its widths stay too;
+- a compact font whose encoding, list of glyphs or glyph names do not lead to one shape for each code, or a font that shares its program with one of these.
 
 With `KeepOnlyDisplayedContent = false`, notes, links and fields stay as they are and are only compared with the removed
 text. A comparison cannot recognise every way of writing a text again: read the document before sending it. Reported:
