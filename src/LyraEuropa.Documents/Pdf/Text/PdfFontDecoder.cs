@@ -6,9 +6,28 @@ using LyraEuropa.Documents.Pdf.Reading;
 
 namespace LyraEuropa.Documents.Pdf.Text;
 
+/// <summary>In a font written from top to bottom, how far a glyph moves down the line (negative) and where its own origin
+/// lies from the point of the line it hangs from, per unit of font size.</summary>
+internal sealed record VerticalMetrics(double Down, double OriginX, double OriginY);
+
 /// <summary>One code of a shown string: its text, its advance in text space (per unit of font size) and
 /// whether it is the single-byte space that word spacing applies to.</summary>
-internal readonly record struct DecodedGlyph(string Text, double Advance, bool IsWordSpace, uint Code, int Length = 1);
+internal readonly record struct DecodedGlyph(string Text, double Advance, bool IsWordSpace, uint Code, int Length = 1)
+{
+    /// <summary>How the glyph hangs from the line in a font written from top to bottom; null in any other font.</summary>
+    public VerticalMetrics? Vertical { get; init; }
+
+    /// <summary>The matrix that draws the glyph (its space has a unit of one font size), and the move to the next one
+    /// (ISO 32000-1 §9.4.4), along the line whatever the writing mode.</summary>
+    public (Matrix Trm, double Advance) Place(double fontSize, double charSpacing, double wordSpacing, double horizontalScale, double rise, Matrix tm, Matrix ctm)
+    {
+        var spacing = charSpacing + (IsWordSpace ? wordSpacing : 0);
+        var trm = new Matrix(fontSize * horizontalScale, 0, 0, fontSize, 0, rise).Multiply(tm).Multiply(ctm);
+        return Vertical is { } v
+            ? (new Matrix(1, 0, 0, 1, -v.OriginX, -v.OriginY).Multiply(trm), (v.Down * fontSize) + spacing)
+            : (trm, ((Advance * fontSize) + spacing) * horizontalScale);
+    }
+}
 
 /// <summary>
 /// Turns the bytes of a text-showing operator into glyphs for one font resource: code splitting (one byte
@@ -26,6 +45,10 @@ internal sealed class PdfFontDecoder
     private readonly double _scale = 0.001;
     private readonly TrueTypeFont? _standardMetrics;
     private readonly bool _ucs2Encoding;
+    private readonly bool _isSymbol;
+    private readonly bool _isGuessed;
+    private readonly (double Origin, double Down) _defaultVertical;
+    private readonly Dictionary<int, VerticalMetrics> _verticals = [];
     private readonly Dictionary<int, string> _names = [];
     private readonly Lazy<(double X0, double Y0, double X1, double Y1)?>? _glyphBounds;
 
@@ -35,15 +58,23 @@ internal sealed class PdfFontDecoder
         var subtype = store.Get(font, "Subtype") is PdfName s ? s.Value : "Type1";
         BaseFont = store.Get(font, "BaseFont") is PdfName b ? b.Value : subtype;
         IsComposite = subtype == "Type0";
-        _toUnicode = store.Get(font, "ToUnicode") is PdfStream toUnicode ? Safe(() => PdfCMap.Parse(store.DecodeBytes(toUnicode))) : null;
+        _toUnicode = Map(store, store.Get(font, "ToUnicode"));
         if (IsComposite)
         {
             var encoding = store.Get(font, "Encoding");
-            _ucs2Encoding = encoding is PdfName name && (name.Value.Contains("UCS2", StringComparison.Ordinal) || name.Value.Contains("UTF16", StringComparison.Ordinal));
-            _encoding = encoding is PdfStream stream ? Safe(() => PdfCMap.Parse(store.DecodeBytes(stream))) ?? PdfCMap.Identity : PdfCMap.Identity;
+            _ucs2Encoding = IsUnicode(encoding);
+            _encoding = Map(store, encoding) ?? PdfCMap.Identity;
             var descendant = store.Get<PdfArray>(font, "DescendantFonts") is { Count: > 0 } array ? store.Resolve(array[0]) as PdfDictionary : null;
             _defaultWidth = store.Number(descendant, "DW", 1000);
             ReadCidWidths(store, store.Get<PdfArray>(descendant, "W"));
+            IsVertical = RunsDown(store, encoding, _encoding);
+            IsPlaced = encoding is PdfName name ? IsIdentity(name) || (_ucs2Encoding && !HasMetrics(store, descendant)) : _encoding.HasCodeSpaces;
+            if (IsVertical)
+            {
+                _defaultVertical = DefaultVertical(store, descendant);
+                ReadVerticals(store, store.Get<PdfArray>(descendant, "W2"));
+            }
+
             Descriptor = store.Get<PdfDictionary>(descendant, "FontDescriptor");
         }
         else
@@ -52,23 +83,46 @@ internal sealed class PdfFontDecoder
             _simpleTable = SimpleEncoding(store, font, subtype, _names);
             ReadSimpleWidths(store, font);
             _defaultWidth = store.Number(Descriptor, "MissingWidth", 0);
-            if (subtype == "Type3" && store.Get<PdfArray>(font, "FontMatrix") is { Count: >= 1 } matrix && store.Resolve(matrix[0]) is PdfNumber a)
-            {
-                _scale = a.Value;
-            }
-
             IsType3 = subtype == "Type3";
+            _scale = IsType3 ? Type3Scale(store, font) : _scale;
             _glyphBounds = new Lazy<(double, double, double, double)?>(() => Type3Bounds(store, font, IsType3));
 
             if (store.Get(font, "Widths") is null)
             {
                 _standardMetrics = StandardFace(BaseFont);
             }
+
+            _isSymbol = SymbolFonts.Any(name => BaseFont.Contains(name, StringComparison.OrdinalIgnoreCase));
+            _isGuessed = !_isSymbol && !IsType3 && HasCodesOfItsOwn(store, font, Descriptor);
         }
 
         Ascent = Math.Clamp(store.Number(Descriptor, "Ascent", 750) / 1000, 0.3, 1.5);
         Descent = Math.Clamp(store.Number(Descriptor, "Descent", -250) / 1000, -0.8, 0);
     }
+
+    private static PdfCMap? Map(PdfObjectStore store, PdfObject? value) => value is PdfStream stream ? Safe(() => PdfCMap.Parse(store.DecodeBytes(stream))) : null;
+
+    private static bool IsUnicode(PdfObject? encoding) =>
+        encoding is PdfName name && (name.Value.Contains("UCS2", StringComparison.Ordinal) || name.Value.Contains("UTF16", StringComparison.Ordinal));
+
+    private static bool IsIdentity(PdfName encoding) => encoding.Value.StartsWith("Identity", StringComparison.Ordinal);
+
+    private static double Type3Scale(PdfObjectStore store, PdfDictionary font) =>
+        store.Get<PdfArray>(font, "FontMatrix") is { Count: >= 1 } matrix && store.Resolve(matrix[0]) is PdfNumber scale ? scale.Value : 0.001;
+
+    private static bool RunsDown(PdfObjectStore store, PdfObject? encoding, PdfCMap map) => encoding is PdfName { Value: var name }
+        ? name.EndsWith("-V", StringComparison.Ordinal) || name == "V"
+        : map.IsVertical || store.Number(encoding as PdfStream, "WMode") == 1;
+
+    private static bool HasMetrics(PdfObjectStore store, PdfDictionary? descendant) => store.Get(descendant, "W") is not null || store.Get(descendant, "W2") is not null;
+
+    private static (double Origin, double Down) DefaultVertical(PdfObjectStore store, PdfDictionary? descendant) => store.Get<PdfArray>(descendant, "DW2") is { Count: >= 2 } dw2
+        ? (PdfNumber.ValueOf(store.Resolve(dw2[0])) / 1000, PdfNumber.ValueOf(store.Resolve(dw2[1])) / 1000)
+        : (0.88, -1);
+
+    // An embedded font flagged as symbolic without an encoding: its codes are those of its own table.
+    private static bool HasCodesOfItsOwn(PdfObjectStore store, PdfDictionary font, PdfDictionary? descriptor) =>
+        store.Get(font, "Encoding") is null && ((int)store.Number(descriptor, "Flags") & 4) != 0 && store.Get(descriptor, "FontFile2") is PdfStream;
 
     /// <summary>The font dictionary the decoder was made from.</summary>
     public PdfDictionary Dictionary { get; }
@@ -128,6 +182,13 @@ internal sealed class PdfFontDecoder
 
     public bool IsComposite { get; }
 
+    /// <summary>True for a font written from top to bottom.</summary>
+    public bool IsVertical { get; }
+
+    /// <summary>False when the map from codes to glyphs is not in the file nor known here: where strings split, and so
+    /// where each glyph is drawn, is a guess.</summary>
+    public bool IsPlaced { get; } = true;
+
     public PdfDictionary? Descriptor { get; }
 
     /// <summary>Ascent and descent per unit of font size (from the descriptor, defaults 0.75 and -0.25).</summary>
@@ -156,8 +217,66 @@ internal sealed class PdfFontDecoder
         foreach (var (code, length) in _encoding!.Codes(bytes))
         {
             var cid = _encoding.ToCid(code);
-            yield return new DecodedGlyph(Text(code, length), Width(cid, code), length == 1 && code == 32, code, length);
+            var width = Width(cid, code);
+            yield return new DecodedGlyph(Text(code, length), width, length == 1 && code == 32, code, length)
+            {
+                Vertical = !IsVertical ? null : _verticals.TryGetValue(cid, out var own) ? own : new VerticalMetrics(_defaultVertical.Down, width / 2, _defaultVertical.Origin),
+            };
         }
+    }
+
+    private static readonly string[] SymbolFonts = ["Symbol", "Dingbats", "Wingdings", "Webdings"];
+
+    /// <summary>True when the font does not tell what character the code stands for: its text is a guess.</summary>
+    // Bullets and pictograms are no letters: the private characters of symbol fonts (U+F000 to U+F0FF) count as read,
+    // like a glyph whose name is a word (parenleftbig), while a numbered one (g12) says nothing.
+    public bool IsUnread(uint code)
+    {
+        if (_toUnicode?.ToUnicode(code) is { } mapped)
+        {
+            return mapped.Length == 0 || mapped.Any(c => c is '\0' or '\uFFFD' or (>= '\uE000' and < '\uF000') or (>= '\uF100' and <= '\uF8FF'));
+        }
+
+        if (IsComposite)
+        {
+            return !_ucs2Encoding;
+        }
+
+        return _names.TryGetValue((int)code, out var name)
+            ? !_isSymbol && name != ".notdef" && name.Any(char.IsAsciiDigit) && GlyphNames.ToUnicode(name) is null
+            : _isGuessed;
+    }
+
+    // c [w1y vx vy ...] or cfirst clast w1y vx vy, for each CID (65536 at most).
+    private void ReadVerticals(PdfObjectStore store, PdfArray? w2)
+    {
+        var items = (w2?.Items ?? []).Select(store.Resolve).ToList();
+        for (var i = 0; i + 1 < items.Count;)
+        {
+            var first = PdfNumber.ValueOf(items[i]);
+            if (items[i + 1] is PdfArray list)
+            {
+                var values = list.Items.Select(store.Resolve).ToList();
+                for (var k = 0; (k * 3) + 2 < values.Count && k < 65536; k++)
+                {
+                    _verticals[(int)first + k] = Metrics(values.GetRange(k * 3, 3));
+                }
+
+                i += 2;
+            }
+            else
+            {
+                var last = Math.Min(PdfNumber.ValueOf(items[i + 1]), first + 65535);
+                for (var cid = (int)first; i + 4 < items.Count && cid <= last; cid++)
+                {
+                    _verticals[cid] = Metrics(items.GetRange(i + 2, 3));
+                }
+
+                i += 5;
+            }
+        }
+
+        static VerticalMetrics Metrics(List<PdfObject?> v) => new(PdfNumber.ValueOf(v[0]) / 1000, PdfNumber.ValueOf(v[1]) / 1000, PdfNumber.ValueOf(v[2]) / 1000);
     }
 
     private string Text(uint code, int length)

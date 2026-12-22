@@ -26,8 +26,6 @@ internal static class PdfFilters
     // is read, so it passes the data through.
     private static readonly Dictionary<string, Func<byte[], PdfDictionary?, long, byte[]>> StreamFilters = new(StringComparer.Ordinal)
     {
-        ["FlateDecode"] = (data, parms, max) => Predict(Inflate(data, max), parms),
-        ["Fl"] = (data, parms, max) => Predict(Inflate(data, max), parms),
         ["LZWDecode"] = (data, parms, max) => Predict(Lzw(data, EarlyChange(parms), max), parms),
         ["LZW"] = (data, parms, max) => Predict(Lzw(data, EarlyChange(parms), max), parms),
         ["ASCIIHexDecode"] = (data, _, max) => AsciiHex(data, max),
@@ -40,8 +38,14 @@ internal static class PdfFilters
     };
 
     /// <summary>Applies the non-image filters in order; returns the bytes and the first image filter met (null when none).</summary>
-    public static (byte[] Data, string? ImageFilter, PdfDictionary? ImageParameters) Decode(byte[] data, IReadOnlyList<string> filters, IReadOnlyList<PdfDictionary?> parameters, long maxDecodedSize = MaxDecodedSize)
+    public static (byte[] Data, string? ImageFilter, PdfDictionary? ImageParameters) Decode(byte[] data, IReadOnlyList<string> filters, IReadOnlyList<PdfDictionary?> parameters, long maxDecodedSize = MaxDecodedSize) =>
+        Decode(data, filters, parameters, out _, maxDecodedSize);
+
+    /// <summary>As <see cref="Decode(byte[], IReadOnlyList{string}, IReadOnlyList{PdfDictionary?}, long)"/>;
+    /// <paramref name="damaged"/> tells that Flate data was corrupt and only what precedes the damage was read.</summary>
+    public static (byte[] Data, string? ImageFilter, PdfDictionary? ImageParameters) Decode(byte[] data, IReadOnlyList<string> filters, IReadOnlyList<PdfDictionary?> parameters, out bool damaged, long maxDecodedSize = MaxDecodedSize)
     {
+        damaged = false;
         for (var i = 0; i < filters.Count; i++)
         {
             var name = filters[i];
@@ -51,9 +55,18 @@ internal static class PdfFilters
                 return (data, name, parms);
             }
 
-            data = StreamFilters.TryGetValue(name, out var filter)
-                ? filter(data, parms, maxDecodedSize)
-                : throw new NotSupportedException($"PDF filter '{name}' is not supported.");
+            if (name is "FlateDecode" or "Fl")
+            {
+                data = Predict(Inflate(data, maxDecodedSize, out var corrupt), parms);
+                damaged |= corrupt;
+            }
+            else
+            {
+                data = StreamFilters.TryGetValue(name, out var filter)
+                    ? filter(data, parms, maxDecodedSize)
+                    : throw new NotSupportedException($"PDF filter '{name}' is not supported.");
+            }
+
             if (data.Length > maxDecodedSize)
             {
                 throw TooLarge();
@@ -75,7 +88,9 @@ internal static class PdfFilters
         }
     }
 
-    public static byte[] Inflate(byte[] data, long max = MaxDecodedSize)
+    public static byte[] Inflate(byte[] data, long max = MaxDecodedSize) => Inflate(data, max, out _);
+
+    private static byte[] Inflate(byte[] data, long max, out bool damaged)
     {
         var skip = 0;
         if (data.Length >= 2 && (data[0] & 0x0F) == 8 && ((data[0] << 8) | data[1]) % 31 == 0)
@@ -84,23 +99,42 @@ internal static class PdfFilters
         }
 
         // Raw deflate after the header: a bad or missing Adler-32 checksum does not lose the data.
-        var output = Inflate(data, skip, long.MaxValue, max, out var damaged);
+        var output = Inflate(data, skip, long.MaxValue, max, out damaged, out var cut);
         if (!damaged)
         {
+            damaged = cut;
             return output;
         }
 
         // Corrupt data: keep what was decoded, as viewers do. A failing read loses what it had decoded, so the
         // data is read again: in large reads up to where the first pass failed, then one byte at a time (only the
         // byte decoded by the failing read is lost); nothing decoded at all is an error.
-        var kept = Inflate(data, skip, output.Length, max, out _);
+        var kept = Inflate(data, skip, output.Length, max, out _, out _);
         return kept.Length > 0 ? kept : throw new InvalidDataException("Damaged FlateDecode data.");
     }
 
-    // Inflates in reads of 64 KiB up to <paramref name="whole"/> bytes, then one byte at a time.
-    private static byte[] Inflate(byte[] data, int skip, long whole, long max, out bool damaged)
+    // Compressed data that tells when more of it was asked for than there is: it stops before its last block ends,
+    // which DeflateStream passes over in silence.
+    private sealed class CompressedData(byte[] data, int start) : MemoryStream(data, start, data.Length - start)
     {
-        using var input = new DeflateStream(new MemoryStream(data, skip, data.Length - skip), CompressionMode.Decompress);
+        public bool RanOut { get; private set; }
+
+        public override int Read(byte[] buffer, int offset, int count) => Noted(base.Read(buffer, offset, count));
+
+        public override int Read(Span<byte> buffer) => Noted(base.Read(buffer));
+
+        private int Noted(int read)
+        {
+            RanOut |= read == 0;
+            return read;
+        }
+    }
+
+    // Inflates in reads of 64 KiB up to <paramref name="whole"/> bytes, then one byte at a time.
+    private static byte[] Inflate(byte[] data, int skip, long whole, long max, out bool damaged, out bool cut)
+    {
+        var source = new CompressedData(data, skip);
+        using var input = new DeflateStream(source, CompressionMode.Decompress);
         using var output = new MemoryStream();
         var buffer = new byte[65536];
         damaged = false;
@@ -118,6 +152,7 @@ internal static class PdfFilters
             damaged = true;
         }
 
+        cut = source.RanOut && data.Length > skip;
         return output.ToArray();
     }
 

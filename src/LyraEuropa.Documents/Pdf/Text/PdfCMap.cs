@@ -18,6 +18,12 @@ internal sealed class PdfCMap
 
     public static PdfCMap Identity { get; } = CreateIdentity();
 
+    /// <summary>True when the CMap says its text is written from top to bottom (WMode 1).</summary>
+    public bool IsVertical { get; private set; }
+
+    /// <summary>False for a map that does not say how a string splits into codes.</summary>
+    public bool HasCodeSpaces => _codeSpaces.Count > 0;
+
     public static PdfCMap Parse(byte[] data)
     {
         var cmap = new PdfCMap();
@@ -140,8 +146,22 @@ internal sealed class PdfCMap
             case "begincidrange":
                 ReadPairs(lexer, "endcidrange", (low, high, cid) => _cidRanges.Add((Code(low), Code(high), cid)), 3);
                 break;
+            default:
+                ApplySetting(keyword, operands);
+                break;
+        }
+    }
+
+    private void ApplySetting(string keyword, List<PdfToken> operands)
+    {
+        switch (keyword)
+        {
             case "usecmap" when operands.Count > 0 && operands[^1].Value is PdfName { Value: var name } && name.StartsWith("Identity", StringComparison.Ordinal):
                 _codeSpaces.Add((2, 0, 0xFFFF));
+                IsVertical |= name.EndsWith("-V", StringComparison.Ordinal);
+                break;
+            case "def" when operands.Count >= 2 && operands[^2].Value is PdfName { Value: "WMode" } && operands[^1].Value is PdfNumber mode:
+                IsVertical = mode.IntValue == 1;
                 break;
         }
     }

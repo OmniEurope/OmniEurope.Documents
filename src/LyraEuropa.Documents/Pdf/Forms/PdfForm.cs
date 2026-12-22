@@ -123,7 +123,7 @@ public static class PdfForm
     {
         try
         {
-            return AnnotationAppearance.Normal(store, widget) is { } form ? SimpleTextOrder.Build(TextExtractor.Extract(store, form)) : string.Empty;
+            return AnnotationAppearance.Normal(store, widget) is { } form ? SimpleTextOrder.Build(TextExtractor.Extract(store, form).Letters) : string.Empty;
         }
         catch (Exception exception) when (exception is InvalidDataException or NotSupportedException)
         {
