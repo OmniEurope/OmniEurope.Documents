@@ -47,6 +47,10 @@ internal sealed class RedactionAnnotations
     /// <summary>The annotations an area meets.</summary>
     public HashSet<PdfDictionary> Touched { get; }
 
+    /// <summary>The annotations taken off a page, with its number.</summary>
+    public IEnumerable<(PdfDictionary Annotation, int Page)> Gone =>
+        _pages.SelectMany(p => p.Value.Where(a => a.Annotation is not null && !Stays(a.Annotation, a.Touched)).Select(a => (a.Annotation!, p.Key.Number)));
+
     /// <summary>The annotations and fields that leave the document.</summary>
     public HashSet<PdfObject> Purged { get; } = new(ReferenceEqualityComparer.Instance);
 
@@ -120,14 +124,53 @@ internal sealed class RedactionAnnotations
         }
     }
 
+    // Everything a removed annotation or field said: its text, plain or rich, its value and its captions. The subject,
+    // the author and the target of a link say less: another note can have the same without repeating anything.
     private void Note(PdfDictionary annotation)
     {
-        var values = new[] { "Contents", "V", "DV" }.Select(key => _store.Get(annotation, key));
-        foreach (var text in values.SelectMany(v => v is PdfArray several ? several.Items.Select(_store.Resolve) : [v]).OfType<PdfString>())
+        var captions = _store.Get<PdfDictionary>(annotation, "MK");
+        foreach (var text in Texts(annotation, "Contents", "V", "DV").Concat(Texts(captions, "CA", "RC", "AC")).Concat(Texts(annotation, "RC", "RV").Select(RedactionTextForms.Plain)))
         {
-            _removed.Add(text.ToText());
+            _removed.Add(text);
+        }
+
+        foreach (var subject in Texts(annotation, "Subj").Where(s => !DefaultSubjects.Contains(s.Trim())))
+        {
+            _removed.AddHint(subject);
+        }
+
+        foreach (var link in Texts(_store.Get<PdfDictionary>(annotation, "A"), "URI"))
+        {
+            _removed.AddLink(link);
+        }
+
+        // The T of a form field is its name.
+        if (_store.Get(annotation, "Subtype") is PdfName { Value: not "Widget" })
+        {
+            foreach (var author in Texts(annotation, "T"))
+            {
+                _removed.AddAuthor(author);
+            }
         }
     }
+
+    // The subjects writers give to a note by themselves, after the tool it was made with.
+    private static readonly HashSet<string> DefaultSubjects = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Highlight", "Sticky Note", "Note", "Comment", "Comment on Text", "Text Box", "Typewritten Text", "Typewriter", "Callout", "Underline", "Strikethrough", "Cross-Out",
+        "Inserted Text", "Replacement Text", "Pencil", "Line", "Arrow", "Rectangle", "Oval", "Ellipse", "Polygon", "Cloud", "Stamp", "Link", "File Attachment",
+        "Surligner", "Texte surligné", "Commentaire", "Commentaire sur le texte", "Zone de texte", "Texte de la machine à écrire", "Souligner", "Texte souligné", "Biffer", "Texte barré",
+        "Texte inséré", "Texte de remplacement", "Crayon", "Ligne", "Flèche", "Rectangle", "Ovale", "Polygone", "Nuage", "Tampon", "Lien", "Pièce jointe",
+    };
+
+    // The texts of some entries: strings, lists of strings, or streams.
+    private IEnumerable<string> Texts(PdfDictionary? dictionary, params string[] keys) =>
+        keys.Select(key => _store.Get(dictionary, key)).SelectMany(v => v is PdfArray several ? several.Items.Select(_store.Resolve) : [v]).Select(v => v switch
+        {
+            PdfString text => text.ToText(),
+            PdfStream stream when _store.ReadBytes(stream, out _) is { } data => RedactionTextForms.Of(data).Last(),
+            _ => string.Empty,
+        }).Where(text => text.Length > 0);
 
     // A removed pop-up showed the text of its note.
     private void NoteOwner(PdfDictionary annotation)

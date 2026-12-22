@@ -12,6 +12,7 @@ internal sealed class RedactionResources(PdfObjectStore store, PdfDictionary? so
 {
     private readonly Dictionary<string, PdfObject> _drawings = new(StringComparer.Ordinal);
     private readonly Dictionary<string, PdfObject> _states = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Name, PdfObject Value), string> _names = [];
     private readonly HashSet<string> _replacedDrawings = new(StringComparer.Ordinal);
     private readonly HashSet<string> _removedPatterns = new(StringComparer.Ordinal);
 
@@ -31,6 +32,11 @@ internal sealed class RedactionResources(PdfObjectStore store, PdfDictionary? so
     // A name no resource of the category has: a file redacted before already has names of this form.
     private string Add(string name, PdfObject value, string category, Dictionary<string, PdfObject> added)
     {
+        if (_names.TryGetValue((name, value), out var known))
+        {
+            return known;
+        }
+
         var existing = store.Get<PdfDictionary>(source, category);
         for (var number = added.Count + 1; ; number++)
         {
@@ -38,6 +44,7 @@ internal sealed class RedactionResources(PdfObjectStore store, PdfDictionary? so
             if (!added.ContainsKey(fresh) && existing?.ContainsKey(fresh) != true)
             {
                 added[fresh] = value;
+                _names[(name, value)] = fresh;
                 return fresh;
             }
         }

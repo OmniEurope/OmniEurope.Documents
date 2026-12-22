@@ -19,7 +19,7 @@ internal sealed class RedactionContext(PdfObjectStore store, PdfColor fill, PdfO
     public PdfColor Fill { get; } = fill;
 
     /// <summary>The areas of the page being rewritten.</summary>
-    public IReadOnlyList<PdfRectangle> Areas { get; set; } = [];
+    public IReadOnlyList<PdfRectangle> Areas { get; private set; } = [];
 
     /// <summary>The changes made to the content of the page being rewritten: where the operation lay, and what replaces it.</summary>
     public List<(long Start, long End, string Replacement)> Edits { get; } = [];
@@ -45,9 +45,109 @@ internal sealed class RedactionContext(PdfObjectStore store, PdfColor fill, PdfO
 
     public int BlankedImages { get; set; }
 
-    public GapSet Gaps { get; } = new();
+    public RedactionGaps Gaps { get; } = new();
 
-    public bool Touches(PdfRectangle box) => Areas.Any(a => Touches(a, box));
+    /// <summary>The number of the page being rewritten.</summary>
+    public int Page { get; private set; }
+
+    /// <summary>What the forms drawn on the page being rewritten became, by form and conditions.</summary>
+    public Dictionary<RedactedForm, (bool Changed, PdfObject? Copy, bool Paints)> Forms { get; } = [];
+
+    /// <summary>The content of the forms drawn on the page being rewritten.</summary>
+    public Dictionary<PdfStream, List<ContentOperation>?> FormContents { get; } = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>The operations the forms of the page can still make the rewriting go through: forms that draw forms,
+    /// each at its own place, multiply without end in a small file.</summary>
+    public long FormBudget { get; set; }
+
+    private const long OperationsPerPage = 5_000_000;
+
+    /// <summary>What the page being rewritten shows of its user space.</summary>
+    public PdfRectangle Visible { get; private set; } = new(0, 0, 0, 0);
+
+    /// <summary>The text drawn beside what the pages with areas show, where nobody sees it.</summary>
+    public List<(int Page, string Text)> UnseenText { get; } = [];
+
+    /// <summary>Starts a page.</summary>
+    public void Start(int page, PdfRectangle visible, IReadOnlyList<PdfRectangle> areas)
+    {
+        Visible = visible;
+        (Page, Areas, FormBudget) = (page, areas, OperationsPerPage);
+        Edits.Clear();
+        Forms.Clear();
+        FormContents.Clear();
+    }
+
+    /// <summary>Reports a page whose text still holds the text the redaction was asked to remove.</summary>
+    public void CheckPage(string text, int page)
+    {
+        if (Bounded(() => Removed.IsTargetedIn(text), page))
+        {
+            Gaps.Add(RedactGapCodes.RedactTextRemainsElsewhere, page);
+        }
+    }
+
+    /// <summary>Reports a text that stays and carries removed text; one that only resembles it is reported apart,
+    /// unless <paramref name="onlyCertain"/>. <paramref name="names"/> is true for the name of an author.</summary>
+    public void Check(string text, int page, bool onlyCertain = false, bool names = false)
+    {
+        var match = Find(text, page, names);
+        if (match == RemovedTextMatch.Certain)
+        {
+            Gaps.Add(RedactGapCodes.RedactTextRemainsElsewhere, page);
+        }
+        else if (match == RemovedTextMatch.Similar && !onlyCertain)
+        {
+            Gaps.Add(RedactGapCodes.RedactSimilarTextKept, page);
+        }
+    }
+
+    /// <summary>Reports what a content stream holds without showing it.</summary>
+    public void Check(RedactionHeldText held, int page)
+    {
+        foreach (var text in held.Texts.SelectMany(RedactionTextForms.Of))
+        {
+            Check(text, page);
+        }
+
+        foreach (var palette in held.Palettes)
+        {
+            Check(palette.ToText(), page, onlyCertain: true);
+        }
+    }
+
+    /// <summary>How a text repeats removed text; a pattern that takes too long on it is a text not checked.</summary>
+    public RemovedTextMatch Find(string text, int page, bool names = false) => Bounded(() => Removed.Find(text, names), page);
+
+    private T? Bounded<T>(Func<T> read, int page)
+    {
+        try
+        {
+            return read();
+        }
+        catch (System.Text.RegularExpressions.RegexMatchTimeoutException)
+        {
+            Gaps.Add(RedactGapCodes.RedactUncheckedContent, page);
+            return default;
+        }
+    }
+
+    /// <summary>Records a gap on the page being rewritten.</summary>
+    public void Report(GapCode code) => Gaps.Add(code, Page);
+
+    // Called for every glyph of a page: it allocates nothing.
+    public bool Touches(PdfRectangle box)
+    {
+        for (var i = 0; i < Areas.Count; i++)
+        {
+            if (Touches(Areas[i], box))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     public static bool Touches(PdfRectangle area, PdfRectangle box) => box.Left < area.Right && box.Right > area.Left && box.Bottom < area.Top && box.Top > area.Bottom;
 
@@ -70,29 +170,36 @@ internal sealed class RedactionContext(PdfObjectStore store, PdfColor fill, PdfO
     {
         if (RedactionUsage.GlyphProcedure(Store, font, code) is { } procedure && !Traces.IsWhole(procedure) && DrawsContent(procedure))
         {
-            Traces.RemovedWhole(procedure, Store.Get<PdfDictionary>(font.Dictionary, "Resources"));
+            Traces.RemovedWhole(procedure, Page, Store.Get<PdfDictionary>(font.Dictionary, "Resources"));
         }
     }
 
     private bool DrawsContent(PdfStream procedure)
     {
-        try
-        {
-            return ContentStreamReader.Read(Store.DecodeBytes(procedure)).Any(o => o.Operator is "Tj" or "TJ" or "'" or "\"" or "Do");
-        }
-        catch (Exception exception) when (exception is InvalidDataException or NotSupportedException)
-        {
-            return true;
-        }
+        return Store.ReadBytes(procedure, out var whole) is not { } content || !whole
+            || ContentStreamReader.Read(content).Any(o => o.Operator is "Tj" or "TJ" or "'" or "\"" or "Do");
     }
 
     public static PdfRectangle Bounds(Matrix matrix, double width = 1, double height = 1, double x = 0, double y = 0)
     {
-        var corners = new[] { matrix.Transform(x, y), matrix.Transform(x + width, y), matrix.Transform(x, y + height), matrix.Transform(x + width, y + height) };
-        return new PdfRectangle(corners.Min(c => c.X), corners.Min(c => c.Y), corners.Max(c => c.X), corners.Max(c => c.Y));
+        var (ax, ay) = matrix.Transform(x, y);
+        var (bx, by) = matrix.Transform(x + width, y);
+        var (cx, cy) = matrix.Transform(x, y + height);
+        var (dx, dy) = matrix.Transform(x + width, y + height);
+        return new PdfRectangle(Math.Min(Math.Min(ax, bx), Math.Min(cx, dx)), Math.Min(Math.Min(ay, by), Math.Min(cy, dy)), Math.Max(Math.Max(ax, bx), Math.Max(cx, dx)), Math.Max(Math.Max(ay, by), Math.Max(cy, dy)));
     }
 
     public static PdfStream Compressed(byte[] data) => (PdfStream)new PdfStream(PngCodec.Deflate(data, CompressionLevel.Optimal)).SetName("Filter", "FlateDecode");
+}
+
+/// <summary>A form, or the group of a soft mask, as one place of a page draws it: what makes two drawings of it the
+/// same, <paramref name="State"/> being the state its content starts with.</summary>
+internal sealed record RedactedForm(PdfStream Form, PdfDictionary? Resources, RedactionState State, bool Clipped, int Depth)
+{
+    public bool Equals(RedactedForm? other) =>
+        other is not null && ReferenceEquals(Form, other.Form) && ReferenceEquals(Resources, other.Resources) && Clipped == other.Clipped && Depth == other.Depth && State == other.State;
+
+    public override int GetHashCode() => HashCode.Combine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(Form), State.Ctm, Clipped, Depth);
 }
 
 /// <summary>
@@ -108,13 +215,14 @@ internal sealed class RedactionTraces(PdfObjectCopier copier)
     private readonly Dictionary<PdfObject, Dictionary<string, PdfObject?>> _known = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<PdfObject, HashSet<object>> _outcomes = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<PdfObject, int> _identities = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<PdfStream, PdfDictionary?> _whole = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<PdfStream, (int Page, PdfDictionary? Resources)> _whole = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>The source objects that held something that was removed.</summary>
     public IReadOnlyCollection<PdfObject> Sources => _outcomes.Keys;
 
-    /// <summary>The drawings removed whole, with the resources in force for one that has none: what they draw is removed too.</summary>
-    public IReadOnlyDictionary<PdfStream, PdfDictionary?> Whole => _whole;
+    /// <summary>The drawings removed whole, each with a page it was on and the resources in force there for one that
+    /// has none: what they draw is removed too.</summary>
+    public IReadOnlyDictionary<PdfStream, (int Page, PdfDictionary? Resources)> Whole => _whole;
 
     /// <summary>The streams that placeholders stand for in the output.</summary>
     public IReadOnlyDictionary<PdfObject, PdfStream> Copies => _copies;
@@ -128,9 +236,9 @@ internal sealed class RedactionTraces(PdfObjectCopier copier)
     public void RemovedPart(PdfObject source, string outcome) => Outcomes(source).Add(outcome);
 
     /// <summary>A drawing removed whole.</summary>
-    public void RemovedWhole(PdfStream drawing, PdfDictionary? resources)
+    public void RemovedWhole(PdfStream drawing, int page, PdfDictionary? resources)
     {
-        _whole.TryAdd(drawing, resources);
+        _whole.TryAdd(drawing, (page, resources));
         Outcomes(drawing).Add(Nothing);
     }
 
@@ -202,17 +310,17 @@ internal sealed class RedactionTraces(PdfObjectCopier copier)
         return "#" + identity.ToString(CultureInfo.InvariantCulture);
     }
 
-    /// <summary>Whether something removed from a source object is still in the output: the object itself is
-    /// (<paramref name="kept"/>), or it became two different things, each keeping what the other lost.</summary>
-    public bool Remains(PdfObject source, Func<PdfObject, bool> kept)
+    /// <summary>What is still in the output (<paramref name="kept"/>) and holds something removed from a source object:
+    /// the object itself, or the copies it became when they are different things, each keeping what the other lost.</summary>
+    public IEnumerable<PdfObject> Remaining(PdfObject source, Func<PdfObject, bool> kept)
     {
         if (kept(source))
         {
-            return true;
+            return [source];
         }
 
         var outcomes = _outcomes.TryGetValue(source, out var all) ? all.Where(o => o is not PdfObject copy || kept(copy)).ToList() : [];
-        return outcomes.Count > 1 && outcomes.Any(o => o != Nothing);
+        return outcomes.Count > 1 && outcomes.Exists(o => o != Nothing) ? outcomes.Select(o => o as PdfObject ?? source) : [];
     }
 
     private HashSet<object> Outcomes(PdfObject source)

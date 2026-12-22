@@ -78,6 +78,10 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
         copy.Set("Rotate", rotation == 0 ? null : PdfNumber.Of(rotation));
     }
 
+    /// <summary>The indirect objects copied so far: each source object, or what replaced it, with its new number.</summary>
+    public IEnumerable<(PdfObject Source, int Number)> Copied =>
+        _copied.Select(c => (c.Key.Item1.Resolve(new PdfReference(c.Key.Item2, 0)) ?? PdfNull.Instance, c.Value.Number)).Concat(_replaced.Select(r => (_replacements[r.Key], r.Value.Number)));
+
     /// <summary>Reserves the target references of the pages to copy, so links between them survive.</summary>
     public void Reserve(PdfPage page)
     {
@@ -148,7 +152,7 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
             return _copied[(store, reference.Number)] = Replaced(store, resolved, replacement, pages);
         }
 
-        if (pages is not null && resolved is PdfDictionary { } dictionary && dictionary["Type"] is PdfName { Value: "Page" or "Pages" } && !pages.Contains(reference.Number))
+        if (pages is not null && resolved is PdfDictionary { } dictionary && dictionary["Type"] is PdfName { Value: "Page" or "Pages" or "Template" } && !pages.Contains(reference.Number))
         {
             return PdfNull.Instance;
         }

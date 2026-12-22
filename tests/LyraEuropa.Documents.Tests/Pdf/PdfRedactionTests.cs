@@ -55,9 +55,9 @@ public sealed class PdfRedactionTests
         var result = Redact(Source());
 
         var gap = Assert.Single(result.GapDetails, g => g.Code == "RedactVectorsPaintedOver");
-        Assert.Equal("vector graphics and shadings under an area are painted over, not removed", gap.Message);
+        Assert.Equal("lines, shapes and gradients under an area are covered, not removed: what they draw can be uncovered (page(s) 1)", gap.Message);
         Assert.Equal(result.Gaps, result.GapDetails.Select(g => g.Message));
-        Assert.Equal("les graphismes vectoriels et les dégradés sous une zone sont recouverts, non supprimés", gap.Describe(System.Globalization.CultureInfo.GetCultureInfo("fr-FR")));
+        Assert.Equal("les traits, les formes et les dégradés sous une zone sont recouverts, non supprimés : ce qu'ils dessinent peut être découvert (page(s) 1)", gap.Describe(System.Globalization.CultureInfo.GetCultureInfo("fr-FR")));
     }
 
     // Every string and every decoded stream of the file, as Latin-1 text.
@@ -187,7 +187,7 @@ public sealed class PdfRedactionTests
         Assert.Contains("kept note", everything, StringComparison.Ordinal);
         Assert.DoesNotContain("ANNOTSECRET", everything, StringComparison.Ordinal);
         Assert.DoesNotContain("spoken", everything, StringComparison.Ordinal);
-        Assert.Contains("vector graphics and shadings under an area are painted over, not removed", result.Gaps);
+        Assert.Contains("lines, shapes and gradients under an area are covered, not removed: what they draw can be uncovered (page(s) 1)", result.Gaps);
     }
 
     [Fact]
@@ -364,7 +364,7 @@ public sealed class PdfRedactionTests
         Assert.Throws<PdfRedactionException>(() => PdfRedactor.Redact(PdfDocument.Open(source), [new PdfRedaction(1, SecretArea)]));
     }
 
-    private const string PatternGap = "tiling patterns showing text or images under an area removed whole";
+    private const string PatternGap = "a repeated background that shows text or pictures under an area was removed from the whole page (page(s) 1)";
 
     private const string TilingHead = "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 100 20] /XStep 100 /YStep 20";
 

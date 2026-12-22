@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Globalization;
-using System.IO.Compression;
 using System.Text;
 using LyraEuropa.Documents.Imaging;
 using LyraEuropa.Documents.Pdf;
@@ -8,6 +7,7 @@ using LyraEuropa.Documents.Pdf.Editing;
 using LyraEuropa.Documents.Pdf.Objects;
 using LyraEuropa.Documents.Pdf.Rendering;
 using LyraEuropa.Documents.Pdf.Text;
+using static LyraEuropa.Documents.Tests.Pdf.RedactionPdf;
 
 namespace LyraEuropa.Documents.Tests.Pdf;
 
@@ -15,69 +15,6 @@ namespace LyraEuropa.Documents.Tests.Pdf;
 /// because it is drawn outside the areas must be reported. The tests read the objects of the file, not only its text.</summary>
 public sealed class PdfRedactionLeakTests
 {
-    private const string Secret = "TOPSECRET";
-    private const string Helvetica = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
-    private const string StillDrawn = "RedactContentStillDrawnElsewhere";
-    private const string TextRemains = "RedactTextRemainsElsewhere";
-    private const string MetadataRemoved = "RedactMetadataRemoved";
-    private const string EmbeddedKept = "RedactEmbeddedFilesKept";
-
-    // The secret is drawn between y = 10 and y = 40 in every document of these tests.
-    private static readonly PdfRectangle Area = new(0, 0, 200, 45);
-    private static readonly PdfRectangle TopHalf = new(0, 25, 200, 45);
-
-    private const string FormHead = "/Type /XObject /Subtype /Form /BBox [0 0 200 200] ";
-    private const string TilingHead = "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 100 40] /XStep 100 /YStep 40 ";
-    private const string OwnFont = "/Resources << /Font << /F1 7 0 R >> >>";
-    private const string FontOnly = "<< /Font << /F1 7 0 R >> >>";
-    private const string WithForm = "<< /Font << /F1 7 0 R >> /XObject << /X1 8 0 R >> >>";
-    private const string SecretText = "BT /F1 12 Tf 10 20 Td (TOPSECRET) Tj ET";
-    private const string Public = "BT /F1 12 Tf 10 150 Td (Public) Tj ET\n";
-    private const string DrawImage = "q 90 0 0 30 10 10 cm /X1 Do Q";
-    private const string FillPattern = "/Pattern cs /P1 scn 0 0 100 40 re f";
-    private const string GlyphOfText = "1000 0 0 0 1000 1000 d1 BT /F1 200 Tf (TOPSECRET) Tj ET";
-    private const string MaskGroup = "/Group << /S /Transparency /CS /DeviceGray >>";
-
-    private static byte[] SecretForm(string extra = "") => Raw(FormHead + OwnFont + extra, SecretText);
-
-    // 9 x 2 grey pixels: the first row spells the secret, the second does not.
-    private static byte[] SecretImage(string extra = "") =>
-        Raw("/Type /XObject /Subtype /Image /Width 9 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 " + extra, "TOPSECRETpublicrow");
-
-    private static byte[] Raw(string dictionary, string data) => RawPdf.Stream(dictionary, RawPdf.Ascii(data));
-
-    private static string Annotation(string subtype, string rect, string entries) => $"<< /Type /Annot /Subtype /{subtype} /Rect [{rect}] {entries} >>";
-
-    private const string InArea = "10 10 90 30";
-    private const string Outside = "100 100 120 120";
-
-    // Two pages with contents 5 and 6; object 7 is Helvetica, the extra objects start at 8.
-    private static byte[] TwoPages(string first, string second, string resources, object[] extra, bool inherited = false, string page1 = "", string page2 = "", string catalog = "")
-    {
-        var (onTree, onPage) = inherited ? ("/Resources " + resources, "") : ("", "/Resources " + resources);
-        return RawPdf.Objects(
-        [
-            "<< /Type /Catalog /Pages 2 0 R " + catalog + " >>",
-            "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 " + onTree + " >>",
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 5 0 R " + onPage + page1 + " >>",
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 6 0 R " + onPage + page2 + " >>",
-            Raw("", first),
-            Raw("", second),
-            Helvetica,
-            .. extra,
-        ]);
-    }
-
-    private static PdfRedactionResult Redact(byte[] source, params PdfRedaction[] areas) =>
-        PdfRedactor.Redact(PdfDocument.Open(source), areas.Length == 0 ? [new PdfRedaction(1, Area)] : areas);
-
-    private static void AssertGone(byte[] source, PdfRedactionResult result)
-    {
-        Assert.NotEmpty(PdfLeakScan.Find(source, Secret));
-        Assert.Equal([], PdfLeakScan.Find(result.Pdf, Secret));
-        Assert.DoesNotContain(result.GapDetails, g => g.Code is StillDrawn or TextRemains);
-    }
-
     private static byte[] Pixels(byte[] pdf, int page) =>
         PdfRenderer.Render(PdfDocument.Open(pdf).GetPage(page), new PdfRenderOptions { Dpi = 72 }, TestContext.Current.CancellationToken).Image.ConvertTo(ImageColorType.Rgba).Pixels;
 
@@ -208,21 +145,6 @@ public sealed class PdfRedactionLeakTests
         ["earlier revision"] = () => WithRevision(TwoPages(SecretText, SecretText, FontOnly, []), 6, Raw("", "BT /F1 12 Tf 10 100 Td (Revised) Tj ET")),
         ["compressed content"] = () => TwoPages("", Public, FontOnly, [RawPdf.Stream("/Filter /FlateDecode", Deflated(SecretText))]).Replacing("/Contents 5 0 R", "/Contents 8 0 R"),
     };
-
-    private static string Type3(string glyph, string resources = "/Font << /F1 7 0 R >>") =>
-        "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1000 1000] /FontMatrix [0.001 0 0 0.001 0 0] /CharProcs << /a " + glyph + " >> "
-        + "/Encoding << /Type /Encoding /Differences [97 /a] >> /FirstChar 97 /LastChar 97 /Widths [1000] /Resources << " + resources + " >> >>";
-
-    private static byte[] Deflated(string content)
-    {
-        using var output = new MemoryStream();
-        using (var zlib = new ZLibStream(output, CompressionLevel.Optimal))
-        {
-            zlib.Write(RawPdf.Ascii(content));
-        }
-
-        return output.ToArray();
-    }
 
     // The file followed by a new version of one object: the first version stays in the bytes.
     private static byte[] WithRevision(byte[] source, int number, byte[] value)

@@ -18,13 +18,14 @@ public sealed record PdfRedactionOptions
 
     /// <summary>Also drop the document information (only the producer is written: the library's name, the source's
     /// producer being metadata too) and the XMP metadata of the pages and of what they draw. Otherwise they are kept,
-    /// except an entry or a packet that carries removed text (listed in the gaps), and the producer follows the rule of
+    /// except an entry or a packet that repeats removed text or cannot be read (listed in the gaps), and the producer follows the rule of
     /// <see cref="PdfInformation"/>.</summary>
     public bool RemoveMetadata { get; init; }
 }
 
-/// <summary>What a redaction removed: glyphs (with their text, for an audit), images dropped or redrawn, annotations,
-/// and what it could only cover.</summary>
+/// <summary>What a redaction removed: glyphs (with their text, for an audit), images dropped or redrawn, annotations;
+/// and what it could only cover, had to keep or could not check. What a page draws many times the same way at the same
+/// place is counted once.</summary>
 public sealed record PdfRedactionResult(byte[] Pdf, int RemovedGlyphs, string RemovedText, int RemovedImages, int BlankedImages, int RemovedAnnotations, IReadOnlyList<string> Gaps)
 {
     /// <summary>The <see cref="Gaps"/> in their order, each with its code, to describe them in another language
@@ -38,15 +39,24 @@ public sealed record PdfRedactionResult(byte[] Pdf, int RemovedGlyphs, string Re
 /// one it meets is redrawn with the pixels under the area in the fill colour; inline images an area meets and forms
 /// that cannot be rewritten are removed whole; forms an area meets are rewritten; annotations whose rectangle meets
 /// an area are removed, with their pop-up windows and the replies to them; marked content around what lies under an
-/// area loses its replacement texts. The areas are then painted.
+/// area loses its replacement texts. The areas are then painted. Text written from top to bottom is placed as such.
 /// The new file is written like <see cref="PdfEditor"/> writes one (document-level structures such as the outline,
 /// the structure tree and forms are not carried over), and nothing in it leads to what was removed: a drawing that
-/// a page only names, without drawing it, leaves too. What stays is listed in the gaps: content that is also drawn
-/// outside the areas, removed text that notes, links or fields repeat there, embedded files, and vector graphics
-/// and shadings under an area, which are painted over and not removed.
+/// a page only names, without drawing it, leaves too. What stays is listed in the gaps, with the numbers of the pages:
+/// content that is also drawn outside the areas; removed text that notes, links, fields, scripts, hidden descriptions or
+/// comments repeat there, percent, script and character escapes decoded, and what only resembles it (a short word, a
+/// word inside a longer one, a word without its accents); embedded files and signatures; vector graphics and shadings
+/// under an area, which are painted over and not removed; and whatever could not be read, searched or placed.
 /// </summary>
-/// <remarks>Two hints are not removed and not reported: an embedded font keeps the shapes of the letters it had, and
-/// the room a removed text took stays as wide as it was.</remarks>
+/// <remarks>
+/// <para>Not reported: the same words shown as text of a page outside the areas (<see cref="RedactText(PdfDocument, string, bool, PdfRedactionOptions)"/>
+/// looks for them); words inside images or drawn as outlines; names in the syntax of the file (resources, glyphs, tags, fonts);
+/// text encoded otherwise than above (Base64, hexadecimal, encryption); the name of the author of a removed note as the
+/// author of other notes; and, of the short words of a removed line, those with neither a capital nor a digit, the very
+/// common ones and the numbers of one or two digits.</para>
+/// <para>Two hints are not removed and not reported either: an embedded font keeps the shapes of the letters it had, and
+/// the room a removed text took stays as wide as it was.</para>
+/// </remarks>
 public static class PdfRedactor
 {
     /// <summary>Redacts the areas; the document itself is left unchanged.</summary>
@@ -59,13 +69,18 @@ public static class PdfRedactor
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(redactions);
-        return Redact(document, redactions, options, null);
+        return Redact(document, new RedactionFindings(redactions.ToList(), [], []), options, null);
     }
 
-    private static PdfRedactionResult Redact(PdfDocument document, IEnumerable<PdfRedaction> redactions, PdfRedactionOptions? options, Func<string, bool>? target)
+    private static PdfRedactionResult RedactText(PdfDocument document, RedactionTarget target, PdfRedactionOptions? options)
+    {
+        return Redact(document, RedactionTextSearch.Find(document, target), options, target);
+    }
+
+    private static PdfRedactionResult Redact(PdfDocument document, RedactionFindings found, PdfRedactionOptions? options, RedactionTarget? target)
     {
         options ??= new PdfRedactionOptions();
-        var byPage = redactions.GroupBy(r => r.PageNumber).ToDictionary(g => document.GetPage(g.Key).Number, g => g.Select(r => r.Area.Normalize()).ToList());
+        var byPage = found.Areas.GroupBy(r => r.PageNumber).ToDictionary(g => document.GetPage(g.Key).Number, g => g.Select(r => r.Area.Normalize()).ToList());
         var redacts = byPage.Count > 0 || target is not null;
         var table = new PdfObjectTable();
         var catalog = table.Reserve();
@@ -77,6 +92,16 @@ public static class PdfRedactor
         }
 
         var context = new RedactionContext(document.Store, options.Fill, copier, new RemovedText(target));
+        foreach (var page in found.SplitPages)
+        {
+            context.Gaps.Add(RedactGapCodes.RedactTextRemainsElsewhere, page);
+        }
+
+        foreach (var page in found.PartPages)
+        {
+            context.Gaps.Add(RedactGapCodes.RedactUncheckedContent, page);
+        }
+
         var plan = redacts ? new RedactionPlan(document, byPage, context) : null;
 
         // Everything that leaves is known before anything is copied, whichever page or object leads to it first.
@@ -85,17 +110,18 @@ public static class PdfRedactor
         var kids = document.Pages.Select(page => (PdfObject)copier.CopyPage(page, tree, numbers, entries: plan?[page].Entries, resources: plan?[page].Resources)).ToList();
         table.Set(tree, new PdfDictionary().SetName("Type", "Pages").Set("Kids", new PdfArray(kids)).SetNumber("Count", kids.Count));
         table.Set(catalog, new PdfDictionary().SetName("Type", "Catalog").Set("Pages", tree));
-        var residue = new RedactionResidue(document.Store, table, context.Removed, context.Gaps);
+        var residue = new RedactionResidue(document.Store, table, context, plan?.PagesOf(copier) ?? []);
         if (redacts)
         {
-            residue.Scan();
+            residue.Scan(kids.Cast<PdfReference>().ToList());
         }
 
         var information = redacts && !options.RemoveMetadata ? residue.Clean(document.Information) : document.Information;
         var info = options.RemoveMetadata ? new PdfDictionary().Set("Producer", PdfString.FromText(PdfEditor.LibraryName)) : PdfEditor.Information(information);
         using var output = new MemoryStream();
         table.Write(output, catalog, table.Add(info));
-        return new PdfRedactionResult(output.ToArray(), context.RemovedGlyphs, context.RemovedText.ToString(), context.RemovedImages, context.BlankedImages, plan?.RemovedAnnotations ?? 0, context.Gaps.Messages) { GapDetails = context.Gaps.ToList() };
+        var gaps = context.Gaps.ToGapSet();
+        return new PdfRedactionResult(output.ToArray(), context.RemovedGlyphs, context.RemovedText.ToString(), context.RemovedImages, context.BlankedImages, plan?.RemovedAnnotations ?? 0, gaps.Messages) { GapDetails = gaps.ToList() };
     }
 
     // Entries that lead beside what the pages show, to the same content in another form: the private data of the
@@ -105,14 +131,14 @@ public static class PdfRedactor
 
     /// <summary>The areas of every occurrence of <paramref name="text"/> on the pages, compared ordinally (or ignoring
     /// case), in page order. Each line of the page layout is searched as its words joined by single spaces, so an
-    /// occurrence may span words of one line but not two lines; it gives one area covering its letters.</summary>
+    /// occurrence may span words of one line but not two lines; it gives one area over its letters. Ligatures, decomposed
+    /// accents and the different spaces are compared as the characters they stand for.</summary>
     /// <exception cref="ArgumentException"><paramref name="text"/> is empty.</exception>
     public static IReadOnlyList<PdfRedaction> FindText(PdfDocument document, string text, bool ignoreCase = false)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentException.ThrowIfNullOrEmpty(text);
-        var comparison = ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        return RedactionTextSearch.Find(document, line => RedactionTextSearch.Ordinal(line, text, comparison));
+        return RedactionTextSearch.Find(document, RedactionTarget.Of(text, ignoreCase)).Areas;
     }
 
     /// <summary>The areas of every non-empty match of <paramref name="pattern"/> on the pages, line by line as
@@ -121,26 +147,33 @@ public static class PdfRedactor
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(pattern);
-        return RedactionTextSearch.Find(document, line => RedactionTextSearch.Pattern(line, pattern));
+        return RedactionTextSearch.Find(document, RedactionTarget.Of(pattern)).Areas;
     }
 
     /// <summary>Redacts every occurrence of <paramref name="text"/> (<see cref="FindText(PdfDocument, string, bool)"/>):
     /// its glyphs are removed from the content, not only covered. With no occurrence, the document is still rewritten.
-    /// Where the text is not drawn on a page line (information, notes, links, over two lines...) it is dropped or listed in the gaps.</summary>
+    /// Where the text is not drawn on a page line it is not redacted: it is dropped from the information and metadata of the
+    /// document, and listed in the gaps when it runs over two lines of a paragraph, has its letters drawn far apart, or
+    /// stands in a note, a link, a field, a script or a hidden description. With <paramref name="ignoreCase"/> false, a text
+    /// that differs by its case is another text.</summary>
     /// <exception cref="ArgumentException"><paramref name="text"/> is empty.</exception>
     /// <exception cref="PdfRedactionException">See <see cref="Redact(PdfDocument, IEnumerable{PdfRedaction}, PdfRedactionOptions)"/>.</exception>
-    public static PdfRedactionResult RedactText(PdfDocument document, string text, bool ignoreCase = false, PdfRedactionOptions? options = null) =>
-        Redact(document, FindText(document, text, ignoreCase), options, Contains(text, ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
-
-    /// <summary>Redacts every match of <paramref name="pattern"/> (<see cref="FindText(PdfDocument, System.Text.RegularExpressions.Regex)"/>).</summary>
-    /// <exception cref="PdfRedactionException">See <see cref="Redact(PdfDocument, IEnumerable{PdfRedaction}, PdfRedactionOptions)"/>.</exception>
-    public static PdfRedactionResult RedactText(PdfDocument document, System.Text.RegularExpressions.Regex pattern, PdfRedactionOptions? options = null) =>
-        Redact(document, FindText(document, pattern), options, value => pattern.Matches(value).Any(m => m.Length > 0));
-
-    // The text as it is, or, unless it is short, whatever the spaces and line ends inside it.
-    private static Func<string, bool> Contains(string text, StringComparison comparison)
+    public static PdfRedactionResult RedactText(PdfDocument document, string text, bool ignoreCase = false, PdfRedactionOptions? options = null)
     {
-        var joined = RemovedText.WithoutSpaces(text);
-        return value => value.Contains(text, comparison) || (joined.Length > 3 && RemovedText.WithoutSpaces(value).Contains(joined, comparison));
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentException.ThrowIfNullOrEmpty(text);
+        return RedactText(document, RedactionTarget.Of(text, ignoreCase), options);
+    }
+
+    /// <summary>Redacts every match of <paramref name="pattern"/> (<see cref="FindText(PdfDocument, System.Text.RegularExpressions.Regex)"/>).
+    /// A match that runs over two lines of a paragraph, joined by a space or at a hyphen, is listed in the gaps; one whose
+    /// letters are drawn far apart is found only as the spaced words it makes. Give the pattern a time limit: a text on
+    /// which it takes longer outside the page lines is listed as not checked.</summary>
+    /// <exception cref="PdfRedactionException">See <see cref="Redact(PdfDocument, IEnumerable{PdfRedaction}, PdfRedactionOptions)"/>.</exception>
+    public static PdfRedactionResult RedactText(PdfDocument document, System.Text.RegularExpressions.Regex pattern, PdfRedactionOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(pattern);
+        return RedactText(document, RedactionTarget.Of(pattern), options);
     }
 }

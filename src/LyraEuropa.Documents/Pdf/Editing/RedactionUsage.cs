@@ -18,9 +18,6 @@ internal enum RedactionReading
 
     /// <summary>The text it shows where page text is not read: annotations, patterns, soft masks, Type 3 glyphs.</summary>
     Hidden = 2,
-
-    /// <summary>The strings it holds without showing them: marked content properties, operands of other operators.</summary>
-    Operands = 4,
 }
 
 /// <summary>
@@ -37,6 +34,11 @@ internal sealed class RedactionUsage(PdfObjectStore store, IReadOnlyDictionary<P
 
     private sealed record Work(PdfStream? Stream, byte[]? Content, PdfDictionary? Resources, PdfDictionary? Font, RedactionReading Reading);
 
+    private readonly Dictionary<PdfObject, int> _pageOf = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>The number of the page being followed.</summary>
+    public int CurrentPage { get; set; }
+
     /// <summary>The objects the pages draw or use.</summary>
     public HashSet<PdfObject> Drawn { get; } = new(ReferenceEqualityComparer.Instance);
 
@@ -52,14 +54,34 @@ internal sealed class RedactionUsage(PdfObjectStore store, IReadOnlyDictionary<P
     /// <summary>The alternates of the images drawn: the dictionary of each and its image. A viewer may draw them, the page never names them.</summary>
     public List<(PdfDictionary Alternate, PdfObject Image)> Alternates { get; } = [];
 
-    /// <summary>The text pages show, one text for each content stream.</summary>
-    public List<string> PageText { get; } = [];
+    /// <summary>The text pages show, one text for each content stream, with the page it was first met on.</summary>
+    public List<(int Page, string Text)> PageText { get; } = [];
 
-    /// <summary>The text shown or held where the text of a page is not read.</summary>
-    public List<string> HiddenText { get; } = [];
+    /// <summary>The text shown where the text of a page is not read.</summary>
+    public List<(int Page, string Text)> HiddenText { get; } = [];
 
-    /// <summary>Whether a content whose text was to be read could not be decoded.</summary>
-    public bool Unreadable { get; private set; }
+    /// <summary>The pages that use content part of which cannot be decoded.</summary>
+    public SortedSet<int> Unreadable { get; } = [];
+
+    /// <summary>The pages where text that was to be read is shown with a font that does not tell its characters.</summary>
+    public SortedSet<int> Unread { get; } = [];
+
+    /// <summary>The first page that draws an object, 0 when none does.</summary>
+    public int PageOf(PdfObject value) => _pageOf.GetValueOrDefault(value);
+
+    private bool Draws(PdfObject value)
+    {
+        _pageOf.TryAdd(value, CurrentPage);
+        return Drawn.Add(value);
+    }
+
+    private void DrawsAll(IEnumerable<PdfObject> values)
+    {
+        foreach (var value in values)
+        {
+            Draws(value);
+        }
+    }
 
     /// <summary>The procedure that draws a code of a Type 3 font.</summary>
     public static PdfStream? GlyphProcedure(PdfObjectStore store, PdfFontDecoder font, uint code) =>
@@ -68,7 +90,11 @@ internal sealed class RedactionUsage(PdfObjectStore store, IReadOnlyDictionary<P
     /// <summary>Follows the content of a page; when part of it could not be read, all that its resources name counts as drawn.</summary>
     public void Page(byte[] content, bool complete, PdfDictionary? resources, RedactionReading reading)
     {
-        Unreadable |= !complete && reading != RedactionReading.None;
+        if (!complete)
+        {
+            Unreadable.Add(CurrentPage);
+        }
+
         if (!complete || (reading == RedactionReading.None && NamesOnlyFonts(resources)))
         {
             // Nothing to tell apart in the second case: the content need not be read.
@@ -91,14 +117,14 @@ internal sealed class RedactionUsage(PdfObjectStore store, IReadOnlyDictionary<P
             Draw(form, pageResources, null, RedactionReading.Hidden);
         }
 
-        Drawn.UnionWith(AttachedFile(annotation));
+        DrawsAll(AttachedFile(annotation));
         Drain();
     }
 
-    /// <summary>Follows one drawing.</summary>
+    /// <summary>Follows one drawing and the text it shows.</summary>
     public void Drawing(PdfStream drawing, PdfDictionary? resources)
     {
-        Draw(drawing, resources, null, RedactionReading.None);
+        Draw(drawing, resources, null, RedactionReading.Hidden);
         Drain();
     }
 
@@ -135,13 +161,19 @@ internal sealed class RedactionUsage(PdfObjectStore store, IReadOnlyDictionary<P
         while (_pending.TryDequeue(out var work))
         {
             List(work.Resources);
-            if ((work.Content ?? Decoded(work.Stream!)) is { } content)
+            var whole = true;
+            if ((work.Content ?? store.ReadBytes(work.Stream!, out whole)) is { } content)
             {
                 new Reader(this, work).Read(content);
             }
             else
             {
-                Unreadable |= work.Reading != RedactionReading.None;
+                whole = false;
+            }
+
+            if (!whole)
+            {
+                Unreadable.Add(CurrentPage);
                 DrawAll(work.Resources);
             }
         }
@@ -151,18 +183,6 @@ internal sealed class RedactionUsage(PdfObjectStore store, IReadOnlyDictionary<P
     private bool NamesOnlyFonts(PdfDictionary? resources) =>
         !Entries(resources, "XObject").Concat(Entries(resources, "Pattern")).Concat(Entries(resources, "ExtGState")).Concat(Entries(resources, "Properties")).Any()
         && !Entries(resources, "Font").OfType<PdfDictionary>().Any(IsType3);
-
-    private byte[]? Decoded(PdfStream stream)
-    {
-        try
-        {
-            return store.DecodeBytes(stream);
-        }
-        catch (Exception exception) when (exception is InvalidDataException or NotSupportedException)
-        {
-            return null;
-        }
-    }
 
     private void List(PdfDictionary? resources)
     {
@@ -214,7 +234,7 @@ internal sealed class RedactionUsage(PdfObjectStore store, IReadOnlyDictionary<P
         }
         else if (drawing is PdfDictionary shading)
         {
-            Drawn.Add(shading);
+            Draws(shading);
             UseState(Get(shading, "ExtGState") as PdfDictionary, resources);
         }
     }
@@ -223,7 +243,7 @@ internal sealed class RedactionUsage(PdfObjectStore store, IReadOnlyDictionary<P
     // starts with the font in force where it is drawn, which matters here for a Type 3 font.
     private void Draw(PdfStream stream, PdfDictionary? resources, PdfDictionary? font, RedactionReading reading)
     {
-        Drawn.Add(stream);
+        Draws(stream);
         if (Get(stream, "Subtype") is PdfName { Value: "Image" })
         {
             DrawImage(stream);
@@ -245,7 +265,7 @@ internal sealed class RedactionUsage(PdfObjectStore store, IReadOnlyDictionary<P
             return;
         }
 
-        Drawn.UnionWith(new[] { Get(image, "SMask"), Get(image, "Mask") }.OfType<PdfStream>());
+        DrawsAll(new[] { Get(image, "SMask"), Get(image, "Mask") }.OfType<PdfStream>());
         foreach (var alternate in ((Get(image, "Alternates") as PdfArray)?.Items ?? []).Select(Resolve).OfType<PdfDictionary>())
         {
             if (Get(alternate, "Image") is { } other)
@@ -262,7 +282,7 @@ internal sealed class RedactionUsage(PdfObjectStore store, IReadOnlyDictionary<P
             return null;
         }
 
-        Drawn.Add(state);
+        Draws(state);
         if (Get(Get(state, "SMask") as PdfDictionary, "G") is PdfStream group)
         {
             Draw(group, resources, null, RedactionReading.Hidden);
@@ -273,7 +293,7 @@ internal sealed class RedactionUsage(PdfObjectStore store, IReadOnlyDictionary<P
 
     private PdfDictionary UseFont(PdfDictionary font)
     {
-        if (Drawn.Add(font))
+        if (Draws(font))
         {
             Named.UnionWith(Procedures(font));
         }
@@ -289,7 +309,7 @@ internal sealed class RedactionUsage(PdfObjectStore store, IReadOnlyDictionary<P
     private void DrawGlyph(PdfDictionary font, PdfStream procedure, PdfDictionary? resources)
     {
         Glyphs.Add(procedure);
-        Drawn.Add(procedure);
+        Draws(procedure);
         var own = Get(font, "Resources") as PdfDictionary ?? resources;
         if (_visited.Add((procedure, own, null, RedactionReading.Hidden)))
         {
@@ -302,7 +322,6 @@ internal sealed class RedactionUsage(PdfObjectStore store, IReadOnlyDictionary<P
     {
         private readonly Stack<PdfDictionary?> _saved = new();
         private readonly StringBuilder _shown = new();
-        private readonly StringBuilder _held = new();
         private PdfDictionary? _font = work.Font;
 
         public void Read(byte[] content)
@@ -314,12 +333,7 @@ internal sealed class RedactionUsage(PdfObjectStore store, IReadOnlyDictionary<P
 
             if (_shown.Length > 0)
             {
-                (work.Reading.HasFlag(RedactionReading.Page) ? usage.PageText : usage.HiddenText).Add(_shown.ToString());
-            }
-
-            if (_held.Length > 0)
-            {
-                usage.HiddenText.Add(_held.ToString());
+                (work.Reading.HasFlag(RedactionReading.Page) ? usage.PageText : usage.HiddenText).Add((usage.CurrentPage, _shown.ToString()));
             }
         }
 
@@ -329,12 +343,10 @@ internal sealed class RedactionUsage(PdfObjectStore store, IReadOnlyDictionary<P
             if (op is "Tj" or "TJ" or "'" or "\"")
             {
                 Show(last);
-                Hold(operands.SkipLast(1));
             }
             else if (!FollowFont(op, operands, last))
             {
                 Use(op, last);
-                Hold(op == "BI" ? [] : operands);
             }
         }
 
@@ -371,7 +383,7 @@ internal sealed class RedactionUsage(PdfObjectStore store, IReadOnlyDictionary<P
             }
             else if (op is "BDC" or "DP" && usage.Resource(work.Resources, "Properties", last) is { } properties)
             {
-                usage.Drawn.Add(properties);
+                usage.Draws(properties);
             }
         }
 
@@ -389,6 +401,10 @@ internal sealed class RedactionUsage(PdfObjectStore store, IReadOnlyDictionary<P
                 if (reads)
                 {
                     _shown.Append(glyph.Text);
+                    if (decoder.IsUnread(glyph.Code))
+                    {
+                        usage.Unread.Add(usage.CurrentPage);
+                    }
                 }
 
                 if (GlyphProcedure(usage.Store, decoder, glyph.Code) is { } procedure)
@@ -398,27 +414,6 @@ internal sealed class RedactionUsage(PdfObjectStore store, IReadOnlyDictionary<P
             }
 
             _shown.Append(reads ? "\n" : string.Empty);
-        }
-
-        // The strings of the operands, those of inline dictionaries included.
-        private void Hold(IEnumerable<PdfObject> operands)
-        {
-            if (!work.Reading.HasFlag(RedactionReading.Operands))
-            {
-                return;
-            }
-
-            foreach (var operand in operands)
-            {
-                if (operand is PdfString text)
-                {
-                    _held.Append(text.ToText()).Append('\n');
-                }
-                else if (operand is PdfArray or PdfDictionary)
-                {
-                    Hold(operand is PdfArray array ? array.Items : ((PdfDictionary)operand).Entries.Select(e => e.Value));
-                }
-            }
         }
     }
 

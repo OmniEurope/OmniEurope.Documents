@@ -205,37 +205,58 @@
     <value>page content streams that cannot be decoded are not drawn</value>
   </data>
   <data name="RedactVectorsPaintedOver" xml:space="preserve">
-    <value>vector graphics and shadings under an area are painted over, not removed</value>
+    <value>lines, shapes and gradients under an area are covered, not removed: what they draw can be uncovered (page(s) {0})</value>
   </data>
   <data name="RedactTilingPatternsRemoved" xml:space="preserve">
-    <value>tiling patterns showing text or images under an area removed whole</value>
+    <value>a repeated background that shows text or pictures under an area was removed from the whole page (page(s) {0})</value>
   </data>
   <data name="RedactGlyphsMayMove" xml:space="preserve">
-    <value>glyphs after a redacted glyph drawn at size 0 may move</value>
+    <value>the text after a removed letter of size 0 may have moved (page(s) {0})</value>
   </data>
   <data name="RedactFormsNestedTooDeep" xml:space="preserve">
-    <value>forms nested too deep or drawing themselves under an area removed whole</value>
+    <value>a drawing under an area is too intricate to be redacted in part and was removed whole (page(s) {0})</value>
   </data>
   <data name="RedactUndecodableForms" xml:space="preserve">
-    <value>undecodable forms under an area removed whole</value>
+    <value>a damaged drawing under an area cannot be redacted in part and was removed whole (page(s) {0})</value>
   </data>
   <data name="RedactContentStillDrawnElsewhere" xml:space="preserve">
-    <value>content removed under an area is also drawn outside the areas, where it remains</value>
+    <value>content removed under an area is also shown outside the areas, where it remains (page(s) {0})</value>
   </data>
   <data name="RedactTextRemainsElsewhere" xml:space="preserve">
-    <value>removed text remains outside the areas in annotations, form fields, links, scripts or other text that is not redacted</value>
+    <value>removed text remains outside the areas: in a note, a form field, a link, a script, a hidden description or other text that is not redacted (page(s) {0})</value>
+  </data>
+  <data name="RedactSimilarTextKept" xml:space="preserve">
+    <value>a text kept outside the areas resembles removed text, such as a short word or a word inside a longer one: check it (page(s) {0})</value>
+  </data>
+  <data name="RedactSimilarMetadataKept" xml:space="preserve">
+    <value>the title or other information of the document was kept but resembles removed text: check it</value>
+  </data>
+  <data name="RedactRemovedTextUnreadable" xml:space="preserve">
+    <value>some removed text uses letters that cannot be identified: whether the title, the notes or the links repeat it could not be checked (page(s) {0})</value>
+  </data>
+  <data name="RedactTextUnreadable" xml:space="preserve">
+    <value>some text uses letters that cannot be identified and could not be searched (page(s) {0})</value>
+  </data>
+  <data name="RedactTextMayRemainUnderArea" xml:space="preserve">
+    <value>the exact place of some text cannot be computed: letters may remain under an area (page(s) {0})</value>
+  </data>
+  <data name="RedactUncheckedContent" xml:space="preserve">
+    <value>some content was kept that could not be fully checked for the removed text (page(s) {0})</value>
+  </data>
+  <data name="RedactSignatureKept" xml:space="preserve">
+    <value>an electronic signature was kept: it is no longer valid and may hold the name of the signer (page(s) {0})</value>
   </data>
   <data name="RedactMetadataRemoved" xml:space="preserve">
-    <value>document information or metadata carrying removed text dropped</value>
+    <value>information of the document (title, author, keywords...) that repeated removed text was erased</value>
   </data>
   <data name="RedactEmbeddedFilesKept" xml:space="preserve">
-    <value>embedded files and media outside the areas are kept without being read</value>
+    <value>attached files, sounds or videos are kept without being read (page(s) {0})</value>
   </data>
   <data name="RedactUnreadableContentLeftOut" xml:space="preserve">
-    <value>unreadable content of a redacted page left out</value>
+    <value>a damaged part of a redacted page was left out (page(s) {0})</value>
   </data>
   <data name="RedactUnreadableContentKept" xml:space="preserve">
-    <value>unreadable content outside the areas kept without being checked for the removed text</value>
+    <value>damaged content was kept without being checked for the removed text (page(s) {0})</value>
   </data>
   <!-- end of Word and Excel to PDF, PDF rendering and redaction -->
 

@@ -85,16 +85,9 @@ internal sealed class RedactionPatterns(RedactionContext context)
             return false;
         }
 
-        try
-        {
-            // A stored cell that decodes to nothing may still be drawn, in part, by a more forgiving viewer.
-            var cell = store.DecodeBytes(pattern);
-            return (cell.Length == 0 && pattern.Data.Length > 0) || ContentStreamReader.Read(cell).Any(o => Shows.Contains(o.Operator) || (o.Operator is "scn" or "SCN" && o.Operands.Count > 0 && o.Operands[^1] is PdfName));
-        }
-        catch (Exception exception) when (exception is InvalidDataException or NotSupportedException)
-        {
-            return true;
-        }
+        // A stored cell that decodes to nothing, or not to its end, may still be drawn by a more forgiving viewer.
+        return store.ReadBytes(pattern, out var whole) is not { } cell || !whole || (cell.Length == 0 && pattern.Data.Length > 0)
+            || ContentStreamReader.Read(cell).Any(o => Shows.Contains(o.Operator) || (o.Operator is "scn" or "SCN" && o.Operands.Count > 0 && o.Operands[^1] is PdfName));
     }
 
     /// <summary>Takes the line width (LW), miter limit (ML) and font (Font) of the ExtGState <paramref name="name"/> into the state.</summary>

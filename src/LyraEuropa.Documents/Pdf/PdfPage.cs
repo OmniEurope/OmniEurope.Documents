@@ -55,15 +55,16 @@ public sealed class PdfPage
     /// streams that could not be decoded and were left out.</summary>
     internal byte[] ContentBytes(out int unreadable)
     {
-        (var content, _, unreadable) = ReadContents();
+        (var content, _, unreadable, _) = ReadContents();
         return content;
     }
 
     /// <summary>The content of the page as <see cref="ContentBytes(out int)"/> gives it, with the streams it comes from
-    /// and where each one ends in it.</summary>
-    internal (byte[] Content, IReadOnlyList<(PdfStream Stream, long End)> Parts, int Unreadable) ReadContents()
+    /// and where each one ends in it; <c>Whole</c> is false when a stream could not be read to its end.</summary>
+    internal (byte[] Content, IReadOnlyList<(PdfStream Stream, long End)> Parts, int Unreadable, bool Whole) ReadContents()
     {
         var unreadable = 0;
+        var whole = true;
         var contents = Store.Get(Dictionary, "Contents");
         var parts = contents switch
         {
@@ -75,21 +76,16 @@ public sealed class PdfPage
         using var output = new MemoryStream();
         foreach (var part in parts)
         {
-            try
-            {
-                output.Write(Store.DecodeBytes(part));
-            }
-            catch (Exception exception) when (exception is InvalidDataException or NotSupportedException)
-            {
-                // A broken content stream part is skipped, and counted so the renderer reports it; the others still draw.
-                unreadable++;
-            }
-
+            // A broken content stream part is skipped, and counted so the renderer reports it; the others still draw.
+            var data = Store.ReadBytes(part, out var complete);
+            output.Write(data ?? []);
+            unreadable += data is null ? 1 : 0;
+            whole &= complete;
             output.WriteByte((byte)'\n');
             ends.Add((part, output.Position));
         }
 
-        return (output.ToArray(), ends, unreadable);
+        return (output.ToArray(), ends, unreadable, whole);
     }
 }
 

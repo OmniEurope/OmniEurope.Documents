@@ -18,6 +18,9 @@ namespace LyraEuropa.Documents.Pdf.Editing;
 internal sealed class RedactionRewriter
 {
     private const int MaxFormDepth = 12;
+
+    // What storing a rewritten form costs, in operations.
+    private const int CostOfCopy = 500;
     private static readonly string[] ReplacementKeys = ["ActualText", "Alt", "E"];
 
     private readonly RedactionContext _context;
@@ -38,6 +41,13 @@ internal sealed class RedactionRewriter
     // all the same, so it is removed too. Nothing else is reported or refused for content no page shows.
     private bool _clipped;
 
+    // The graphics states made for a rewritten mask, by the name of the first and the mask, and the emptied masks.
+    private readonly Dictionary<(string Name, PdfObject Mask), string> _masked = [];
+    private readonly Dictionary<PdfStream, PdfObject> _emptied = new(ReferenceEqualityComparer.Instance);
+
+    // The description of the resources, for the images of the content.
+    private string? _described;
+
     // What stands for the drawing or graphics state the current operation named.
     private string _became = string.Empty;
 
@@ -50,17 +60,20 @@ internal sealed class RedactionRewriter
         _changes = new RedactionResources(context.Store, resources);
         (_font, _extGState) = (Font, ApplyExtGState);
 
-        // The pattern colours are named in the resources of the stream that set them: a form's own are not those.
-        _state = inherited is null ? new RedactionState { Ctm = ctm } : inherited with { Ctm = ctm, Tm = Matrix.Identity, Tlm = Matrix.Identity, FillPattern = null, StrokePattern = null };
+        _state = Initial(inherited, ctm);
     }
+
+    // The pattern colours are named in the resources of the stream that set them: a form's own are not those.
+    private static RedactionState Initial(RedactionState? inherited, Matrix ctm) =>
+        inherited is null ? new RedactionState { Ctm = ctm } : inherited with { Ctm = ctm, Tm = Matrix.Identity, Tlm = Matrix.Identity, FillPattern = null, StrokePattern = null };
 
     // The rewritten content and resources; null when nothing under the areas was found. For a form, "inherited" is the
     // graphics state in force at its Do, whose text state (font, size, spacing, scale, leading, rise) the form's
     // content starts with (ISO 32000-1 8.10.1).
-    public static (byte[] Content, PdfDictionary? Resources)? Rewrite(RedactionContext context, byte[] content, PdfDictionary? resources, Matrix ctm, int depth, RedactionState? inherited = null, bool clipped = false)
+    public static (byte[] Content, PdfDictionary? Resources)? Rewrite(RedactionContext context, IEnumerable<ContentOperation> content, PdfDictionary? resources, Matrix ctm, int depth, RedactionState? inherited = null, bool clipped = false)
     {
         var rewriter = new RedactionRewriter(context, resources, ctm, depth, inherited) { _clipped = clipped };
-        foreach (var operation in ContentStreamReader.Read(content))
+        foreach (var operation in content)
         {
             rewriter.Step(operation);
         }
@@ -78,19 +91,8 @@ internal sealed class RedactionRewriter
         }
         else if (_depth == 0)
         {
-            _context.Edits.Add((operation.Start, operation.End, _became.Length > 0 ? _became : Text(_output.Skip(before))));
+            _context.Edits.Add((operation.Start, operation.End, _became.Length > 0 ? _became : ContentStreamWriter.ToText(_output.Skip(before))));
         }
-    }
-
-    private static string Text(IEnumerable<ContentOperation> operations)
-    {
-        using var output = new MemoryStream();
-        foreach (var operation in operations)
-        {
-            WriteOperation(output, operation.Operator, operation.Operands);
-        }
-
-        return System.Text.Encoding.Latin1.GetString(output.ToArray());
     }
 
     // True when the operation was replaced or dropped; otherwise its effect on the state is followed.
@@ -180,7 +182,7 @@ internal sealed class RedactionRewriter
         _context.VectorsUnderAreas++;
         if (_depth > 0)
         {
-            _context.Gaps.Add(DocumentGap.Of(RedactGapCodes.RedactVectorsPaintedOver));
+            _context.Report(RedactGapCodes.RedactVectorsPaintedOver);
         }
 
         CleanMarks();
@@ -207,8 +209,8 @@ internal sealed class RedactionRewriter
         foreach (var name in names.Where(n => !_changes.IsRemovedPattern(n) && _patterns.ShowsContent(_resources, n)))
         {
             _changes.RemovePattern(name);
-            _context.Traces.RemovedWhole((PdfStream)_context.Store.Get(_context.Store.Get<PdfDictionary>(_resources, "Pattern"), name)!, _resources);
-            _context.Gaps.Add(DocumentGap.Of(RedactGapCodes.RedactTilingPatternsRemoved));
+            _context.Traces.RemovedWhole((PdfStream)_context.Store.Get(_context.Store.Get<PdfDictionary>(_resources, "Pattern"), name)!, _context.Page, _resources);
+            _context.Report(RedactGapCodes.RedactTilingPatternsRemoved);
             _changed = true;
         }
     }
@@ -245,8 +247,14 @@ internal sealed class RedactionRewriter
             return false;
         }
 
-        copy ??= _context.Traces.Add(Without(group, [], "Resources"));
-        var fresh = _changes.AddState(name.Value, RedactionResources.Copied(state).Set("SMask", RedactionResources.Copied(mask).Set("G", copy)));
+        // An empty mask of its own, once for each.
+        copy ??= _emptied.TryGetValue(group, out var empty) ? empty : _emptied[group] = _context.Traces.Add(Without(group, [], "Resources"));
+        if (!_masked.TryGetValue((name.Value, copy), out var fresh))
+        {
+            fresh = _changes.AddState(name.Value, RedactionResources.Copied(state).Set("SMask", RedactionResources.Copied(mask).Set("G", copy)));
+            _masked[(name.Value, copy)] = fresh;
+        }
+
         _output.Add(new ContentOperation("gs", [PdfName.Of(fresh)]));
         _became = "gs " + _context.Traces.Identity(copy);
         _changed = true;
@@ -300,7 +308,7 @@ internal sealed class RedactionRewriter
         {
             if (item is PdfNumber adjustment)
             {
-                _state.Advance(-adjustment.Value / 1000 * _state.FontSize * _state.HorizontalScale);
+                _state.Adjust(adjustment.Value);
                 kept.Add(item);
             }
             else if (item is PdfString text)
@@ -311,6 +319,7 @@ internal sealed class RedactionRewriter
 
         return removed;
     }
+
     private bool ShowString(PdfString text, List<PdfObject> kept)
     {
         if (_state.Font is not { } font)
@@ -326,32 +335,49 @@ internal sealed class RedactionRewriter
             throw new PdfRedactionException("Text is shown with a font that cannot be resolved (no Tf before it, or a Tf naming a font missing from the resources), so it cannot be checked against the redaction areas; the redaction is refused.");
         }
 
+        if (!font.IsPlaced && !_clipped && text.Bytes.Length > 0)
+        {
+            _context.Report(RedactGapCodes.RedactTextMayRemainUnderArea);
+        }
+
         var removed = false;
         var segment = new List<byte>();
+        System.Text.StringBuilder? unseen = null;
         double skipped = 0;
         foreach (var glyph in font.Decode(text.Bytes))
         {
-            var trm = new Matrix(_state.FontSize * _state.HorizontalScale, 0, 0, _state.FontSize, 0, _state.Rise).Multiply(_state.Tm).Multiply(_state.Ctm);
-            var advance = ((glyph.Advance * _state.FontSize) + _state.CharSpacing + (glyph.IsWordSpace ? _state.WordSpacing : 0)) * _state.HorizontalScale;
-            if (_context.Touches(GlyphBox(font, glyph, trm)))
+            var (trm, advance) = _state.Place(glyph);
+            var box = GlyphBox(font, glyph, trm);
+            var touched = _context.Touches(box);
+            var start = touched ? LinePoint() : default;
+            _state.Advance(advance);
+            if (touched)
             {
                 removed = true;
                 skipped += advance;
-                RemoveGlyph(font, glyph, trm, advance);
+                RemoveGlyph(font, glyph, start, Math.Sqrt((trm.C * trm.C) + (trm.D * trm.D)));
             }
             else
             {
+                if (!RedactionContext.Touches(_context.Visible, box))
+                {
+                    (unseen ??= new()).Append(glyph.Text);
+                }
+
                 Flush(kept, segment, ref skipped);
                 for (var i = glyph.Length - 1; i >= 0; i--)
                 {
                     segment.Add((byte)(glyph.Code >> (8 * i)));
                 }
             }
-
-            _state.Advance(advance);
         }
 
         Flush(kept, segment, ref skipped);
+        if (unseen is not null)
+        {
+            _context.UnseenText.Add((_context.Page, unseen.ToString()));
+        }
+
         if (removed)
         {
             RemoveShowingPatterns(_state.TextPatterns());
@@ -360,13 +386,19 @@ internal sealed class RedactionRewriter
         return removed;
     }
 
-    private void RemoveGlyph(PdfFontDecoder font, DecodedGlyph glyph, Matrix trm, double advance)
+    // Where the next glyph hangs from the line.
+    private (double X, double Y) LinePoint() => _state.Tm.Multiply(_state.Ctm).Transform(0, _state.Rise);
+
+    private void RemoveGlyph(PdfFontDecoder font, DecodedGlyph glyph, (double X, double Y) start, double size)
     {
         _context.RemovedGlyphs++;
         _context.RemovedText.Append(glyph.Text);
-        var scale = _state.FontSize * _state.HorizontalScale;
-        var end = trm.Transform(Math.Abs(scale) > 1e-9 ? advance / scale : 0, 0);
-        _context.Removed.AddGlyph(glyph.Text, trm.Transform(0, 0), end, Math.Sqrt((trm.C * trm.C) + (trm.D * trm.D)));
+        _context.Removed.AddGlyph(glyph.Text, start, LinePoint(), size);
+        if (font.IsUnread(glyph.Code))
+        {
+            _context.Report(RedactGapCodes.RedactRemovedTextUnreadable);
+        }
+
         _context.RemovedGlyphOf(font, glyph.Code);
     }
 
@@ -396,14 +428,14 @@ internal sealed class RedactionRewriter
 
         if (skipped != 0)
         {
-            var scale = _state.FontSize * _state.HorizontalScale;
+            var scale = _state.AdjustmentScale;
             if (Math.Abs(scale) > 1e-9)
             {
                 kept.Add(PdfNumber.Of(Math.Round(-skipped * 1000 / scale, 4)));
             }
             else
             {
-                _context.Gaps.Add(DocumentGap.Of(RedactGapCodes.RedactGlyphsMayMove));
+                _context.Report(RedactGapCodes.RedactGlyphsMayMove);
             }
 
             skipped = 0;
@@ -460,7 +492,7 @@ internal sealed class RedactionRewriter
         if (_context.Covers(bounds) || Blanked(image, bounds) is not { } copy)
         {
             _context.RemovedImages++;
-            _context.Traces.RemovedWhole(image, _resources);
+            _context.Traces.RemovedWhole(image, _context.Page, _resources);
             return true;
         }
 
@@ -484,7 +516,7 @@ internal sealed class RedactionRewriter
     private PdfObject? Blanked(PdfStream image, PdfRectangle bounds)
     {
         var traces = _context.Traces;
-        var conditions = string.Join('|', _context.Areas.Where(a => RedactionContext.Touches(a, bounds)).Select(a => a.ToString()).Prepend(_state.Ctm.ToString()).Prepend(traces.Describe(_resources)));
+        var conditions = string.Join('|', _context.Areas.Where(a => RedactionContext.Touches(a, bounds)).Select(a => a.ToString()).Prepend(_state.Ctm.ToString()).Prepend(_described ??= traces.Describe(_resources)));
         if (!traces.TryGetCopy(image, conditions, out var copy))
         {
             copy = RedactionImages.Blank(_context, image, _resources, _state.Ctm) is { } blanked ? traces.Copy(image, blanked, traces.Identity(blanked["SMask"])) : null;
@@ -527,28 +559,26 @@ internal sealed class RedactionRewriter
         var clipped = _clipped || !_context.Touches(Box(form, matrix));
         if (_depth >= MaxFormDepth || !_context.ActiveForms.Add(form))
         {
-            return clipped ? (false, null) : Dropped(form, RedactGapCodes.RedactFormsNestedTooDeep);
+            return Unfollowed(form, RedactGapCodes.RedactFormsNestedTooDeep, clipped);
         }
 
         try
         {
-            // Resources (ISO 32000-1 8.10.1, ISO 32000-2 8.10.2): a form with its own /Resources is self-contained, so
-            // a name its dictionaries lack is not looked up in the page's (the text is then refused, never guessed at);
-            // only a form without /Resources (PDF 1.1 and earlier) takes those of the page that draws it. The text
-            // state, font included, is part of the graphics state the form inherits at the Do.
-            var own = _context.Store.Get<PdfDictionary>(form, "Resources");
-            if (Rewrite(_context, _context.Store.DecodeBytes(form), own ?? _resources, matrix, _depth + 1, inherited, clipped) is not { } rewritten)
+            // The same form is often drawn again at the same place, or the same mask set for each drawing: what it
+            // became then holds.
+            var key = new RedactedForm(form, form.ContainsKey("Resources") ? null : _resources, Initial(inherited, matrix), clipped, _depth);
+            if (!_context.Forms.TryGetValue(key, out var known))
             {
-                return (false, null);
+                var vectors = _context.VectorsUnderAreas;
+                var (changed, copy) = RewrittenOnce(form, inherited, matrix, clipped);
+                _context.Forms[key] = known = (changed, copy, _context.VectorsUnderAreas > vectors);
+            }
+            else if (known.Paints)
+            {
+                _context.VectorsUnderAreas++;
             }
 
-            var resources = own is null ? RedactionResources.DrawnOnly(_context.Store, rewritten.Resources, rewritten.Content) : rewritten.Resources;
-            var copy = Without(form, rewritten.Content, "Resources").Set("Resources", resources);
-            return (true, _context.Traces.Copy(form, (PdfStream)copy, _context.Traces.Describe(resources)));
-        }
-        catch (Exception exception) when (exception is InvalidDataException or NotSupportedException)
-        {
-            return clipped ? (false, null) : Dropped(form, RedactGapCodes.RedactUndecodableForms);
+            return (known.Changed, known.Copy);
         }
         finally
         {
@@ -556,10 +586,65 @@ internal sealed class RedactionRewriter
         }
     }
 
-    private (bool Changed, PdfObject? Copy) Dropped(PdfStream form, GapCode reason)
+    // The content of a form of the page, read once; null when some of it cannot be read.
+    private List<ContentOperation>? Content(PdfStream form)
     {
-        _context.Gaps.Add(DocumentGap.Of(reason));
-        _context.Traces.RemovedWhole(form, _resources);
+        if (!_context.FormContents.TryGetValue(form, out var content))
+        {
+            content = _context.Store.ReadBytes(form, out var whole) is { } data && whole ? ContentStreamReader.Read(data).ToList() : null;
+            _context.FormContents[form] = content;
+        }
+
+        return content;
+    }
+
+    private (bool Changed, PdfObject? Copy) RewrittenOnce(PdfStream form, RedactionState? inherited, Matrix matrix, bool clipped)
+    {
+        if (Content(form) is not { } content)
+        {
+            return Unfollowed(form, RedactGapCodes.RedactUndecodableForms, clipped);
+        }
+
+        // Beside the areas only text is looked for.
+        if (clipped && !content.Exists(o => o.Operator is "Tj" or "TJ" or "'" or "\"" or "Do" or "gs"))
+        {
+            return (false, null);
+        }
+
+        _context.FormBudget -= content.Count + 1;
+        if (_context.FormBudget < 0)
+        {
+            return Unfollowed(form, RedactGapCodes.RedactFormsNestedTooDeep, clipped);
+        }
+
+        // Resources (ISO 32000-1 8.10.1, ISO 32000-2 8.10.2): a form with its own /Resources is self-contained, so
+        // a name its dictionaries lack is not looked up in the page's (the text is then refused, never guessed at);
+        // only a form without /Resources (PDF 1.1 and earlier) takes those of the page that draws it. The text
+        // state, font included, is part of the graphics state the form inherits at the Do.
+        var own = _context.Store.Get<PdfDictionary>(form, "Resources");
+        if (Rewrite(_context, content, own ?? _resources, matrix, _depth + 1, inherited, clipped) is not { } rewritten)
+        {
+            return (false, null);
+        }
+
+        _context.FormBudget -= CostOfCopy;
+        var resources = own is null ? RedactionResources.DrawnOnly(_context.Store, rewritten.Resources, rewritten.Content) : rewritten.Resources;
+        var copy = Without(form, rewritten.Content, "Resources").Set("Resources", resources);
+        return (true, _context.Traces.Copy(form, (PdfStream)copy, _context.Traces.Describe(resources)));
+    }
+
+    // A form that cannot be rewritten: one an area meets goes whole; one that shows nothing under an area stays, and
+    // the text it may hold there, clipped away, is said not to have been looked at.
+    private (bool Changed, PdfObject? Copy) Unfollowed(PdfStream form, GapCode reason, bool clipped)
+    {
+        if (clipped)
+        {
+            _context.Report(RedactGapCodes.RedactUnreadableContentKept);
+            return (false, null);
+        }
+
+        _context.Report(reason);
+        _context.Traces.RemovedWhole(form, _context.Page, _resources);
         return (true, null);
     }
 
@@ -594,28 +679,15 @@ internal sealed class RedactionRewriter
                 _context.Edits.Add((operation.Start, operation.End, "cleaned"));
             }
 
-            if (operation.Operator == "BI")
-            {
-                WriteInline(output, operation);
-                continue;
-            }
-
-            WriteOperation(output, operation.Operator, operands);
+            ContentStreamWriter.Write(output, operation, operands);
         }
 
         return output.ToArray();
     }
 
-    private static void WriteOperation(Stream output, string op, IReadOnlyList<PdfObject> operands)
-    {
-        foreach (var operand in operands)
-        {
-            PdfSerializer.Write(operand, output);
-            output.WriteByte((byte)' ');
-        }
-
-        PdfSerializer.Ascii(output, op + "\n");
-    }
+    // The properties of marked content, written in the content or named in the resources.
+    private PdfObject? Properties(PdfObject operand) =>
+        operand is PdfName name ? _context.Store.Get(_context.Store.Get<PdfDictionary>(_resources, "Properties"), name.Value) : operand;
 
     // The operands of a marked content operator without its replacement texts; the very same list when it has none.
     private IReadOnlyList<PdfObject> Cleaned(ContentOperation mark)
@@ -626,7 +698,7 @@ internal sealed class RedactionRewriter
             return operands;
         }
 
-        var named = operands[1] is PdfName name ? _context.Store.Get(_context.Store.Get<PdfDictionary>(_resources, "Properties"), name.Value) : operands[1];
+        var named = Properties(operands[1]);
         if (operands[0] is PdfName { Value: "AF" } && named is not null and not PdfDictionary { Entries.Count: 0 })
         {
             // The files associated with the content hold it in another form.
@@ -639,29 +711,25 @@ internal sealed class RedactionRewriter
             return operands;
         }
 
-        _context.ReplacementProperties.Add(properties);
+        LearnReplacementText(properties);
         return [operands[0], WithoutReplacementText(properties)];
+    }
+
+    private void LearnReplacementText(PdfDictionary properties)
+    {
+        if (!_context.ReplacementProperties.Add(properties))
+        {
+            return;
+        }
+
+        foreach (var text in ReplacementKeys.Select(key => _context.Store.Get(properties, key)).OfType<PdfString>())
+        {
+            _context.Removed.AddHint(text.ToText());
+        }
     }
 
     internal static bool HasReplacementText(PdfDictionary properties) => ReplacementKeys.Any(properties.ContainsKey);
 
     internal static PdfDictionary WithoutReplacementText(PdfDictionary properties) =>
         properties.Entries.Where(e => !ReplacementKeys.Contains(e.Key)).Aggregate(new PdfDictionary(), (d, e) => d.Set(e.Key, e.Value));
-
-    private static void WriteInline(Stream output, ContentOperation operation)
-    {
-        PdfSerializer.Ascii(output, "BI\n");
-        foreach (var (key, value) in ((PdfDictionary)operation.Operands[0]).Entries)
-        {
-            PdfSerializer.WriteName(key, output);
-            output.WriteByte((byte)' ');
-            PdfSerializer.Write(value, output);
-            output.WriteByte((byte)'\n');
-        }
-
-        PdfSerializer.Ascii(output, "ID ");
-        output.Write(operation.InlineData);
-        PdfSerializer.Ascii(output, "\nEI\n");
-    }
-
 }

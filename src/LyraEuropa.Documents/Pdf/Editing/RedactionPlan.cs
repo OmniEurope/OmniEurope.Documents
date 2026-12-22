@@ -16,13 +16,16 @@ internal sealed class RedactionPlan
 
     private readonly RedactionContext _context;
     private readonly RedactionAnnotations _annotations;
+    private readonly RedactionUsage _usage;
     private readonly Dictionary<PdfPage, PageCopy> _pages = [];
-    private readonly HashSet<PdfObject> _keptParts = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<PdfObject, int> _keptParts = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<PdfObject, int> _changedParts = new(ReferenceEqualityComparer.Instance);
 
     /// <exception cref="PdfRedactionException">Text of a page with areas is shown with a font that cannot be resolved.</exception>
     public RedactionPlan(PdfDocument document, IReadOnlyDictionary<int, List<PdfRectangle>> areas, RedactionContext context)
     {
         _context = context;
+        _usage = Usage();
         _annotations = new RedactionAnnotations(document.Store, document.Pages, areas, context.Removed);
         foreach (var page in document.Pages)
         {
@@ -41,27 +44,30 @@ internal sealed class RedactionPlan
 
     private PageCopy Untouched(PdfPage page)
     {
-        var (content, parts, unreadable) = page.ReadContents();
-        _keptParts.UnionWith(parts.Select(p => p.Stream));
-        return new PageCopy(null, page.Resources, content, unreadable == 0);
+        var (content, parts, _, whole) = page.ReadContents();
+        foreach (var (stream, _) in parts)
+        {
+            _keptParts.TryAdd(stream, page.Number);
+        }
+
+        return new PageCopy(null, page.Resources, content, whole);
     }
 
     private PageCopy Rewrite(PdfPage page, List<PdfRectangle> areas)
     {
-        var (content, parts, unreadable) = page.ReadContents();
-        if (unreadable > 0)
+        _context.Start(page.Number, page.CropBox, areas);
+        var (content, parts, _, whole) = page.ReadContents();
+        if (!whole)
         {
-            _context.Gaps.Add(DocumentGap.Of(RedactGapCodes.RedactUnreadableContentLeftOut));
+            _context.Report(RedactGapCodes.RedactUnreadableContentLeftOut);
         }
 
-        _context.Areas = areas;
-        _context.Edits.Clear();
-        var rewritten = RedactionRewriter.Rewrite(_context, content, page.Resources, Text.Matrix.Identity, 0);
+        var rewritten = RedactionRewriter.Rewrite(_context, Text.ContentStreamReader.Read(content), page.Resources, Text.Matrix.Identity, 0);
         TraceParts(parts);
         var body = rewritten?.Content ?? content;
         if (Text.ContentStreamReader.Read(body).Any(o => VectorOperators.Contains(o.Operator)))
         {
-            _context.Gaps.Add(DocumentGap.Of(RedactGapCodes.RedactVectorsPaintedOver));
+            _context.Report(RedactGapCodes.RedactVectorsPaintedOver);
         }
 
         // The thumbnail is a picture of the page before redaction, and its associated files hold its content in another form.
@@ -93,10 +99,11 @@ internal sealed class RedactionPlan
             var edits = _context.Edits.Where(e => e.Start < end && e.End > start).Select(e => FormattableString.Invariant($"{e.Start - start} {e.Replacement}")).ToList();
             if (edits.Count == 0)
             {
-                _keptParts.Add(stream);
+                _keptParts.TryAdd(stream, _context.Page);
             }
             else
             {
+                _changedParts.TryAdd(stream, _context.Page);
                 _context.Traces.RemovedPart(stream, string.Join('\n', edits));
             }
 
@@ -118,11 +125,11 @@ internal sealed class RedactionPlan
     /// for the text asked for in the text of the pages too.</summary>
     public void Prepare(PdfObjectCopier copier, bool readsPages)
     {
-        var usage = Usage();
+        var usage = _usage;
         foreach (var (page, copy) in _pages)
         {
-            var reading = (readsPages ? RedactionReading.Page : RedactionReading.None) | (copy.Entries is null ? RedactionReading.None : RedactionReading.Operands);
-            usage.Page(copy.Content, copy.Complete, copy.Resources, reading);
+            usage.CurrentPage = page.Number;
+            usage.Page(copy.Content, copy.Complete, copy.Resources, readsPages ? RedactionReading.Page : RedactionReading.None);
             foreach (var annotation in _annotations.Shown(page))
             {
                 usage.Annotation(annotation, copy.Resources);
@@ -145,7 +152,7 @@ internal sealed class RedactionPlan
         copier.Purge(_annotations.Purged);
         copier.Purge(DocumentStructures());
         copier.Purge(FollowAlternates(usage, removed));
-        copier.Purge(removed.Concat(usage.Named).Where(o => !usage.Drawn.Contains(o) && !_keptParts.Contains(o)));
+        copier.Purge(removed.Concat(usage.Named).Where(o => !usage.Drawn.Contains(o) && !_keptParts.ContainsKey(o)));
         ReportRemains(usage, removed);
     }
 
@@ -154,25 +161,65 @@ internal sealed class RedactionPlan
     {
         var removed = new HashSet<PdfObject>(_context.Traces.Sources, ReferenceEqualityComparer.Instance);
         var whole = Usage();
-        foreach (var (drawing, resources) in _context.Traces.Whole)
+        foreach (var (drawing, (page, resources)) in _context.Traces.Whole)
         {
+            whole.CurrentPage = page;
             whole.Drawing(drawing, resources);
+            Learn(drawing, resources, page);
         }
 
-        foreach (var annotation in _annotations.Touched)
+        foreach (var (annotation, page) in _annotations.Gone)
         {
+            whole.CurrentPage = page;
             foreach (var form in whole.Appearances(annotation).ToList())
             {
                 whole.Drawing(form, null);
+                Learn(form, null, page);
             }
 
-            removed.UnionWith(whole.AttachedFile(annotation));
+            removed.UnionWith(_annotations.Touched.Contains(annotation) ? whole.AttachedFile(annotation) : []);
+        }
+
+        foreach (var page in whole.Unread.Concat(whole.Unreadable))
+        {
+            _context.Gaps.Add(RedactGapCodes.RedactRemovedTextUnreadable, page);
+        }
+
+        foreach (var line in whole.HiddenText.SelectMany(t => t.Text.Split('\n')).Where(line => line.Trim().Length > 1))
+        {
+            _context.Removed.Add(line);
         }
 
         // The letters of a Type 3 font are shapes, like those of any font: they are not what was removed.
         removed.UnionWith(whole.Drawn.OfType<PdfStream>().Where(o => !whole.Glyphs.Contains(o)));
         removed.UnionWith(whole.Alternates.Select(a => a.Image));
         return removed;
+    }
+
+    // The text a drawing showed, in the lines and words it was seen in, and the texts it held to stand for it.
+    private void Learn(PdfStream drawing, PdfDictionary? resources, int page)
+    {
+        if (Store.Get(drawing, "Subtype") is PdfName { Value: "Image" } || Store.ReadBytes(drawing, out _) is not { } content)
+        {
+            return;
+        }
+
+        var (letters, complete) = Text.TextExtractor.Extract(Store, drawing, resources);
+        if (!complete)
+        {
+            _context.Gaps.Add(RedactGapCodes.RedactRemovedTextUnreadable, page);
+        }
+
+        foreach (var letter in letters)
+        {
+            var (sin, cos) = Math.SinCos(letter.Rotation * Math.PI / 180);
+            _context.Removed.AddGlyph(letter.Value, (letter.X, letter.Y), (letter.X + (cos * letter.Width), letter.Y + (sin * letter.Width)), letter.FontSize);
+        }
+
+        foreach (var held in RedactionHeldText.Read(content).Texts.SelectMany(RedactionTextForms.Of))
+        {
+            _context.Removed.AddHint(held);
+        }
     }
 
     // An alternate of an image that shows a removed one leaves; any other counts as drawn.
@@ -186,32 +233,69 @@ internal sealed class RedactionPlan
     private IEnumerable<PdfObject> DocumentStructures() =>
         new[] { "StructTreeRoot", "Outlines", "Names", "Dests", "AcroForm", "Threads" }.Select(key => Store.Get(Store.Catalog, key)).OfType<PdfObject>().Append(Store.Catalog);
 
+    /// <summary>The first page that draws each object written, by its number; what no content draws has none.</summary>
+    public Dictionary<int, int> PagesOf(PdfObjectCopier copier)
+    {
+        var pages = new Dictionary<int, int>();
+        foreach (var (source, number) in copier.Copied)
+        {
+            if (_usage.PageOf(source) is var page and > 0)
+            {
+                pages[number] = page;
+            }
+        }
+
+        return pages;
+    }
+
     private void ReportRemains(RedactionUsage usage, HashSet<PdfObject> removed)
     {
         var copies = _context.Traces.Copies;
-        bool Kept(PdfObject value) => _keptParts.Contains(value) || usage.Drawn.Contains(copies.TryGetValue(value, out var copy) ? copy : value);
-        if (removed.Any(o => _context.Traces.Remains(o, Kept)) || HasTwin(usage, removed))
+        PdfObject Written(PdfObject value) => copies.TryGetValue(value, out var copy) ? copy : value;
+        bool Kept(PdfObject value) => _keptParts.ContainsKey(value) || usage.Drawn.Contains(Written(value));
+        int PageOf(PdfObject value) => _keptParts.TryGetValue(value, out var page) || _changedParts.TryGetValue(value, out page) ? page : usage.PageOf(Written(value));
+        foreach (var kept in removed.SelectMany(o => _context.Traces.Remaining(o, Kept)))
         {
-            _context.Gaps.Add(DocumentGap.Of(RedactGapCodes.RedactContentStillDrawnElsewhere));
+            _context.Gaps.Add(RedactGapCodes.RedactContentStillDrawnElsewhere, PageOf(kept));
         }
 
-        if (usage.PageText.Any(_context.Removed.IsTargetedIn) || usage.HiddenText.Any(_context.Removed.IsIn))
+        foreach (var twin in Twins(usage, removed))
         {
-            _context.Gaps.Add(DocumentGap.Of(RedactGapCodes.RedactTextRemainsElsewhere));
+            _context.Gaps.Add(RedactGapCodes.RedactContentStillDrawnElsewhere, usage.PageOf(twin));
         }
 
-        if (usage.Unreadable)
+        foreach (var (page, text) in usage.PageText)
         {
-            _context.Gaps.Add(DocumentGap.Of(RedactGapCodes.RedactUnreadableContentKept));
+            _context.CheckPage(text, page);
+        }
+
+        foreach (var (page, text) in usage.HiddenText.Concat(_context.UnseenText))
+        {
+            _context.Check(text, page);
+        }
+
+        foreach (var (page, copy) in _pages.Where(_ => !_context.Removed.IsEmpty))
+        {
+            _context.Check(RedactionHeldText.Read(copy.Content), page.Number);
+        }
+
+        foreach (var page in usage.Unreadable)
+        {
+            _context.Gaps.Add(RedactGapCodes.RedactUnreadableContentKept, page);
+        }
+
+        foreach (var page in usage.Unread)
+        {
+            _context.Gaps.Add(RedactGapCodes.RedactTextUnreadable, page);
         }
     }
 
     // A drawing still used may be another object with the very bytes of a removed one.
-    private static bool HasTwin(RedactionUsage usage, HashSet<PdfObject> removed)
+    private static IEnumerable<PdfStream> Twins(RedactionUsage usage, HashSet<PdfObject> removed)
     {
         var byLength = removed.OfType<PdfStream>().Where(IsDrawing).ToLookup(s => s.Data.Length);
-        return byLength.Count > 0 && usage.Drawn.OfType<PdfStream>().Where(s => IsDrawing(s) && !removed.Contains(s))
-            .Any(s => byLength[s.Data.Length].Any(r => r.Data.AsSpan().SequenceEqual(s.Data)));
+        return byLength.Count == 0 ? [] : usage.Drawn.OfType<PdfStream>().Where(s => IsDrawing(s) && !removed.Contains(s))
+            .Where(s => byLength[s.Data.Length].Any(r => r.Data.AsSpan().SequenceEqual(s.Data)));
     }
 
     private static bool IsDrawing(PdfStream stream) => stream.Data.Length > 0 && stream["Subtype"] is PdfName { Value: "Image" or "Form" };
