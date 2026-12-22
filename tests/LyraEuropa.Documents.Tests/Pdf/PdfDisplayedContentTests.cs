@@ -241,6 +241,67 @@ public sealed class PdfDisplayedContentTests
         Assert.Contains(compared.GapDetails, g => g.Code == TextRemains);
     }
 
+    // The four operators that show a text; the last one also sets the spaces between words and letters.
+    [Theory]
+    [InlineData("2 1 (A b) \" (C d) Tj", false)]
+    [InlineData("(A b) ' [(C) -50 (d) 20] TJ (e) Tj", false)]
+    [InlineData("3 Tr 2 1 (TOPSECRET x) \" 0 Tr (C d) Tj", true)]
+    [InlineData("3 Tr (TOPSECRET x) ' [(TOP) -50 (SECRET)] TJ 0 Tr (C d) Tj", true)]
+    public void A_text_keeps_its_place_whatever_operator_shows_it(string shows, bool hasUnseen)
+    {
+        var source = TwoPages("BT /F1 12 Tf 10 20 Td (Other) Tj ET", Public + "BT /F1 12 Tf 14 TL 10 120 Td " + shows + " ET", FontOnly, []);
+
+        var result = Displayed(source);
+
+        (string, double, double)[] Letters(byte[] pdf) => [.. PdfDocument.Open(pdf).GetPage(2).Letters.Select(l => (l.Value, Math.Round(l.X, 2), Math.Round(l.Y, 2)))];
+        var (before, after) = (Letters(source), Letters(result.Pdf));
+        Assert.Equal(hasUnseen ? [.. before.Take(6), .. before.TakeLast(3)] : before, after);
+        Assert.Equal(hasUnseen, result.GapDetails.Any(g => g.Code == "RedactHiddenTextRemoved"));
+        Assert.Equal([], PdfLeakScan.Find(result.Pdf, Secret));
+    }
+
+    [Theory]
+    [InlineData("(Alpha) \"")]
+    [InlineData("1 (Alpha) \"")]
+    [InlineData("12 Tj")]
+    public void An_operator_without_what_it_needs_shows_nothing(string shows)
+    {
+        var result = Displayed(TwoPages("BT /F1 12 Tf 10 20 Td (Other) Tj ET", Public + "BT /F1 12 Tf 10 120 Td " + shows + " ET", FontOnly, []));
+
+        Assert.Equal("Public", PdfDocument.Open(result.Pdf).GetPage(2).Text.Trim());
+    }
+
+    // Without a colour space nobody can compute how long the pixels are: the format of the picture tells it instead.
+    [Theory]
+    [MemberData(nameof(Pictures))]
+    public void A_picture_without_a_colour_space_still_says_where_it_ends(string filter, byte[] data, byte[] expected)
+    {
+        var picture = RawPdf.Stream("/Type /XObject /Subtype /Image /Width 8 /Height 8 /Filter /" + filter, data);
+
+        var result = Displayed(TwoPages(Public + SecretText, Public + DrawImage, WithForm, [picture]));
+
+        var store = PdfDocument.Open(result.Pdf).Store;
+        Assert.Contains(store.ObjectNumbers.Select(n => store.Resolve(new PdfReference(n, 0))).OfType<PdfStream>(), s => s.Data.AsSpan().SequenceEqual(expected));
+
+        // One of the JPEG pictures has no end mark, which is what is said of it.
+        Assert.Equal(filter == "DCTDecode" && expected is not [.., 0xFF, 0xD9], result.GapDetails.Any(g => g.Code == "RedactUnreadableContentKept"));
+    }
+
+    [Theory]
+    [InlineData("/F /DCT", "\u00FF\u00D8\u00FF\u00C0\0\u000B\b\0\b\0\b\u0001\u0001\u0011\0\u00FF\u00DA\0\b\u0001\u0001\0\0?\0\u0012\u0034\u00FF\u00D9", true)]
+    [InlineData("/F /CCF /DP << /K -1 /Columns 8 >>", "\u0026\u00A0\u0010\u0001", true)]
+    [InlineData("/F /CCITTFaxDecode /DP << /K -1 /Columns 8 >>", "\u0026\u00A0\u0010\u0001", true)]
+    [InlineData("/F /AHx", "6162636465666768>", false)]
+    public void An_inline_picture_of_unknown_colours_is_doubtful_unless_its_format_says_where_it_ends(string filter, string data, bool saysWhere)
+    {
+        var content = "q 40 0 0 40 20 100 cm BI /W 8 /H 8 /BPC 8 /CS /Nope " + filter + " ID " + data + " EI Q";
+
+        var result = Displayed(TwoPages(Public + SecretText, Public + content, FontOnly, []));
+
+        Assert.Equal(!saysWhere, result.GapDetails.Any(g => g.Code == "RedactUnreadableContentKept"));
+        Assert.True(!saysWhere || Encoding.Latin1.GetString(PdfDocument.Open(result.Pdf).GetPage(2).ContentBytes()).Contains(data, StringComparison.Ordinal));
+    }
+
     [Fact]
     public void A_seen_note_becomes_part_of_the_page_and_looks_the_same()
     {

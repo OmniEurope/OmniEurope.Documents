@@ -285,18 +285,28 @@ internal sealed class DisplayedContent(DisplayedObjects objects, PdfDictionary? 
             (_state.WordSpacing, _state.CharSpacing) = (PdfNumber.ValueOf(operands[^3]), PdfNumber.ValueOf(operands[^2]));
         }
 
-        var isInvisible = (_state.IsUnpainted || _state.IsFlat) && (_state.Font is null || objects.Resolve(_state.Font["Subtype"]) is not PdfName { Value: "Type3" });
-        if (isInvisible && !IsHidden)
-        {
-            objects.Losses.Add(RedactGapCodes.RedactHiddenTextRemoved, objects.Page);
-        }
-
-        if (IsHidden || isInvisible)
+        if (IsHidden)
         {
             Move(op, kept);
-            return;
         }
+        else if (IsInvisible())
+        {
+            objects.Losses.Add(RedactGapCodes.RedactHiddenTextRemoved, objects.Page);
+            Move(op, kept);
+        }
+        else
+        {
+            Note(kept);
+            EmitText(op, operands, kept);
+        }
+    }
 
+    // The letters of a Type 3 font are drawings: the rendering mode does not hide them.
+    private bool IsInvisible() => (_state.IsUnpainted || _state.IsFlat) && (_state.Font is null || objects.Resolve(_state.Font["Subtype"]) is not PdfName { Value: "Type3" });
+
+    // What a text that is seen says, and the letters its font needs.
+    private void Note(List<PdfObject> kept)
+    {
         if (_state.Font is null && kept.Exists(i => i is PdfString { Bytes.Length: > 0 }))
         {
             // Some viewers draw it all the same.
@@ -305,6 +315,11 @@ internal sealed class DisplayedContent(DisplayedObjects objects, PdfDictionary? 
 
         objects.Fonts.Shows(_state.Font, kept.OfType<PdfString>(), Text);
         Text.Append(' ');
+    }
+
+    private void EmitText(string op, IReadOnlyList<PdfObject> operands, List<PdfObject> kept)
+    {
+        var last = operands[^1];
         if (op == "TJ")
         {
             Emit(op, new PdfArray(kept));
