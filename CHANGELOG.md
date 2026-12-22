@@ -47,6 +47,12 @@ To be dated at publication.
   - A number an area removed and that a page still shows (in a sentence, beside other numbers, with a plus or minus sign, or with
     its digits set apart otherwise) was not reported. Numbers of one to three digits, years, and numbers of four digits beside others still are not: they
     are on most pages. The README lists the other numbers that are not reported.
+  - Text stored after the end of a compact (CFF) font, between its parts or as the name of a glyph that no page draws stayed without a
+    word. It is cleared; the names of the glyphs that stay are compared with the removed text.
+
+### Fixed
+
+- An accented letter that a compact (CFF) font makes of two others (`endchar` with four operands) is drawn: the page showed nothing in its place.
 
 ### Added
 
@@ -72,7 +78,8 @@ To be dated at publication.
   `KeepOnlyDisplayedContent` is false.
 - Unless `KeepOnlyDisplayedContent` is false, the letters that no page uses any more lose their shape in compact (CFF) and composite
   TrueType fonts. A font keeps every shape when the file does not tell for certain which one each letter still shown has, as with a
-  predefined character map other than `Identity-H` and `Identity-V`; the README lists these fonts.
+  predefined character map other than `Identity-H` and `Identity-V`; the README lists these fonts. The glyphs that a letter shown draws in turn
+  (an accented letter made of two) keep their shape too.
 - Character maps that complete another one of the file (`UseCMap`) or give undefined codes a glyph (`notdefrange`) are followed, and a
   Type 3 font may name its drawings by its base encoding, when text is read, drawn or redacted.
 - `RedactVectorsPaintedOver` is reported only when a line or a shape meets an area, or when the page has a gradient; a line

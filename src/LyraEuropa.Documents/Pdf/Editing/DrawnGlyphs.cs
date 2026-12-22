@@ -24,7 +24,7 @@ internal sealed record ProgramUse(PdfFontDecoder Decoder, IReadOnlyCollection<(u
 /// <summary>
 /// Tells which glyphs of an embedded font the pages draw. A code is not the identifier of a glyph, nor is an identifier its
 /// number in the program: each step is followed only when the document tells it, and every method answers null, so that the
-/// font keeps all its letters, as soon as one letter shown could be another glyph than the one found.
+/// font keeps all its letters, as soon as one letter shown could be another glyph than the one found, or draw others that cannot be told.
 /// </summary>
 internal static class DrawnGlyphs
 {
@@ -41,23 +41,61 @@ internal static class DrawnGlyphs
                 return null;
             }
 
-            used.UnionWith(cids.Select(cid => use.Map is not { } map ? cid : (2 * cid) + 1 < map.Length ? (map[2 * cid] << 8) | map[(2 * cid) + 1] : 0));
+            // Past the end of the list, some viewers draw the first glyph, others the one of the same number.
+            used.UnionWith(cids.Select(cid => use.Map is { } map && (2 * cid) + 1 < map.Length ? (map[2 * cid] << 8) | map[(2 * cid) + 1] : cid));
         }
 
         return used;
     }
 
-    /// <summary>A compact (CFF) font whose glyphs that no page draws are empty: the font itself when they cannot be told.</summary>
-    public static byte[] Compact(byte[] font, IReadOnlyCollection<ProgramUse> uses)
+    /// <summary>A compact (CFF) font whose glyphs that no page draws are empty; it keeps them all when they cannot be told. Its texts are
+    /// gone but the names of the glyphs that stay, given to <paramref name="named"/>. Null when it cannot be read.</summary>
+    public static byte[]? Compact(byte[] font, IReadOnlyCollection<ProgramUse> uses, Action<string> named)
     {
         try
         {
             var glyphs = new CompactGlyphs(font);
-            return Compact(glyphs, uses) is { } kept ? glyphs.Emptied(kept, [.. uses.Where(u => !u.Decoder.IsComposite).SelectMany(u => u.Codes).Select(c => (int)c.Code)]) : font;
+            var kept = Compact(glyphs, uses) is { } drawn ? new CompactParts(font, new CompactLayout(font), glyphs).With(drawn) : null;
+            var clean = kept is null ? (byte[])font.Clone() : glyphs.Emptied(kept, [.. uses.Where(u => !u.Decoder.IsComposite).SelectMany(u => u.Codes).Select(c => (int)c.Code)]);
+            var left = kept ?? Enumerable.Range(0, glyphs.Count);
+            glyphs.ClearTexts(clean, left, DisplayedNames.Collections.Contains);
+            foreach (var name in glyphs.OwnNames(left))
+            {
+                named(name);
+            }
+
+            return clean;
         }
         catch (Exception exception) when (exception is IndexOutOfRangeException or ArgumentException)
         {
-            return font;
+            return null;
+        }
+    }
+
+    /// <summary>How many glyphs a program has, the largest number there can be when it does not say. Of the two numbers an OpenType font
+    /// with compact outlines gives, the larger one: viewers do not all follow the same.</summary>
+    public static int Count(byte[]? program)
+    {
+        const int Most = 0x10000;
+        if (program is null)
+        {
+            return Most;
+        }
+
+        try
+        {
+            if (program is [1, 0, ..])
+            {
+                return new CompactGlyphs(program).Count;
+            }
+
+            var said = DisplayedPrograms.Table(program, "maxp") is { Length: >= 6 } limits ? (limits[4] << 8) | limits[5] : 0;
+            var drawn = DisplayedPrograms.Table(program, "CFF ") is { } compact ? new CompactGlyphs(compact).Count : 0;
+            return Math.Max(said, drawn) is > 0 and var count ? count : Most;
+        }
+        catch (Exception exception) when (exception is IndexOutOfRangeException or ArgumentException)
+        {
+            return Most;
         }
     }
 
@@ -109,7 +147,8 @@ internal static class DrawnGlyphs
         private readonly List<string> _names = [.. Enumerable.Range(0, glyphs.Count).Select(glyphs.Name)];
         private readonly Dictionary<int, string>? _codes = glyphs.Codes;
 
-        /// <summary>The glyphs a font may draw, those of its accents included; null when a code leads to none for certain.</summary>
+        /// <summary>The glyphs a font may draw; null when a code leads to none for certain. Those they draw in turn are for
+        /// <see cref="CompactParts"/> to find.</summary>
         public IEnumerable<int>? Drawn(ProgramUse use)
         {
             // A TrueType font finds its glyphs by tables; the expert encodings are not known here.
@@ -145,7 +184,7 @@ internal static class DrawnGlyphs
                 || (GlyphNames.ToUnicode(_names[glyph]) is var text && (text is null ? !isNamed : texts.Contains(text) || !text.All(char.IsLetterOrDigit))));
         }
 
-        // An accented letter may be drawn with two others (an i without its dot): those and the signs stay.
+        // A viewer that does not find an accented letter may make it of two others (an i without its dot): those and the signs stay.
         private static void Letters(HashSet<string> texts, string? text)
         {
             if (string.IsNullOrEmpty(text))

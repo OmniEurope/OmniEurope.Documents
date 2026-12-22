@@ -313,7 +313,7 @@ internal sealed class DisplayedContent(DisplayedObjects objects, PdfDictionary? 
             objects.Context.Gaps.Add(RedactGapCodes.RedactTextUnreadable, objects.Page);
         }
 
-        objects.Fonts.Shows(_state.Font, kept.OfType<PdfString>(), Text);
+        objects.Fonts.Shows(_state.Font, kept.OfType<PdfString>(), Text, resources);
         Text.Append(' ');
     }
 

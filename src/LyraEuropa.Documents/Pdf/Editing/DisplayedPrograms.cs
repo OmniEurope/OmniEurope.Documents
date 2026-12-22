@@ -153,17 +153,14 @@ internal static class DisplayedPrograms
         var count = BinaryPrimitives.ReadUInt16BigEndian(font.AsSpan(4));
         for (var i = 0; i < count; i++)
         {
-            var record = 12 + (16 * i);
-            if (record + 16 > font.Length)
+            if (12 + (16 * (i + 1)) > font.Length)
             {
                 return null;
             }
 
-            var tag = Encoding.Latin1.GetString(font, record, 4);
-            var (offset, length) = (BinaryPrimitives.ReadUInt32BigEndian(font.AsSpan(record + 8)), BinaryPrimitives.ReadUInt32BigEndian(font.AsSpan(record + 12)));
-            if (offset <= font.Length && FontTables.Contains(tag))
+            var (tag, data) = Table(font, i);
+            if (data is not null && FontTables.Contains(tag))
             {
-                var data = font[(int)offset..(int)Math.Min(font.Length, (long)offset + length)];
                 tables[tag] = tag == "CFF " ? compact(data) ?? data : data;
             }
         }
@@ -185,26 +182,29 @@ internal static class DisplayedPrograms
         return written;
     }
 
-    /// <summary>A compact (CFF) font whose name and notices are blank; null when it cannot be read.</summary>
+    /// <summary>A table of a TrueType or OpenType font by its name; null when it has none.</summary>
+    /// <exception cref="ArgumentException">The list of the tables is cut.</exception>
+    public static byte[]? Table(byte[] font, string name) =>
+        Enumerable.Range(0, BinaryPrimitives.ReadUInt16BigEndian(font.AsSpan(4, 2))).Select(i => Table(font, i)).FirstOrDefault(t => t.Tag == name).Data;
+
+    private static (string Tag, byte[]? Data) Table(byte[] font, int index)
+    {
+        var record = font.AsSpan(12 + (16 * index), 16);
+        var (offset, length) = (BinaryPrimitives.ReadUInt32BigEndian(record[8..]), BinaryPrimitives.ReadUInt32BigEndian(record[12..]));
+        return (Encoding.Latin1.GetString(record[..4]), offset > font.Length ? null : font[(int)offset..(int)Math.Min(font.Length, (long)offset + length)]);
+    }
+
+    /// <summary>A compact (CFF) font whose name is blank, with nothing between its parts nor after the last one; null when it cannot be
+    /// read. Its other texts are those of <see cref="DrawnGlyphs"/> to clear.</summary>
     public static byte[]? Compact(byte[] font)
     {
         try
         {
-            var clean = (byte[])font.Clone();
-            var at = (int)font[2];
-            var names = CompactFontIndex.Read(font, ref at);
-            var tops = CompactFontIndex.Read(font, ref at);
-            var strings = CompactFontIndex.Read(font, ref at);
-            foreach (var (start, end) in names)
+            var layout = new CompactLayout(font);
+            var clean = layout.Cleaned((byte[])font.Clone());
+            foreach (var (start, end) in layout.Names)
             {
                 clean.AsSpan(start, end - start).Fill((byte)'X');
-            }
-
-            // The version, the notices, the names, the program and the base font name; the first 391 strings are those of the format.
-            foreach (var sid in tops.SelectMany(top => CompactFontIndex.Operands(font, top.Start, top.End)).Where(o => o.Key is <= 4 or 1200 or 1221 or 1222 or 1238).Select(o => o.Value).Where(sid => sid >= 391 && sid - 391 < strings.Count))
-            {
-                var (start, end) = strings[sid - 391];
-                clean.AsSpan(start, end - start).Fill((byte)' ');
             }
 
             return clean;
@@ -222,7 +222,10 @@ internal static class DisplayedPrograms
         var clean = (byte[])font.Clone();
         var limit = font.AsSpan().IndexOf("eexec"u8);
         limit = limit < 0 ? font.Length : limit;
-        for (var at = EndOfComment(font, 0); at < limit;)
+
+        // A font cut in segments starts with the length of the first one, which any byte may write.
+        var first = font is [0x80, _, _, _, _, _, ..] ? 6 : 0;
+        for (var at = EndOfComment(font, first); at < limit;)
         {
             var start = at;
             at = font[at] switch { (byte)'%' => EndOfComment(font, at), (byte)'(' => EndOfString(font, at), _ => at + 1 };
@@ -236,7 +239,7 @@ internal static class DisplayedPrograms
             }
         }
 
-        BlankHeading(clean.AsSpan(0, Math.Min(EndOfComment(font, 0), limit)));
+        BlankHeading(clean.AsSpan(first..Math.Max(first, Math.Min(EndOfComment(font, first), limit))));
         BlankName(clean, limit);
         var mark = font.AsSpan().LastIndexOf("cleartomark"u8);
         if (mark > limit)

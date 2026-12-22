@@ -44,24 +44,42 @@ internal static class CompactFontIndex
         return value;
     }
 
-    /// <summary>The last whole operand of each operator of a dictionary; those of two bytes (12 n) are 1200 + n.</summary>
-    public static Dictionary<int, int> Operands(byte[] font, int at, int end)
+    // The operators of the dictionaries that lead to the parts of a font.
+    public const int Charset = 15;
+    public const int Encoding = 16;
+    public const int Outlines = 17;
+    public const int Private = 18;
+    public const int Subroutines = 19;
+    public const int OutlineKind = 1206;
+    public const int Collection = 1230;
+    public const int Fonts = 1236;
+    public const int Choices = 1237;
+
+    /// <summary>The operands of each operator of a dictionary that has some; those of two bytes (12 n) are 1200 + n. A number that is not whole
+    /// counts as 0: no operator read here takes one.</summary>
+    public static Dictionary<int, List<int>> Operands(byte[] font, int at, int end)
     {
-        var (found, last) = (new Dictionary<int, int>(), 0);
+        var (found, operands) = (new Dictionary<int, List<int>>(), new List<int>());
         while (at < end)
         {
             var b = font[at++];
             switch (b)
             {
                 case <= 21:
-                    found[b == 12 ? 1200 + font[at++] : b] = last;
+                    var key = b == 12 ? 1200 + font[at++] : b;
+                    if (operands.Count > 0)
+                    {
+                        found[key] = operands;
+                    }
+
+                    operands = [];
                     break;
                 case 28:
-                    last = BinaryPrimitives.ReadInt16BigEndian(font.AsSpan(at));
+                    operands.Add(BinaryPrimitives.ReadInt16BigEndian(font.AsSpan(at)));
                     at += 2;
                     break;
                 case 29:
-                    last = BinaryPrimitives.ReadInt32BigEndian(font.AsSpan(at));
+                    operands.Add(BinaryPrimitives.ReadInt32BigEndian(font.AsSpan(at)));
                     at += 4;
                     break;
                 case 30:
@@ -72,15 +90,16 @@ internal static class CompactFontIndex
                     }
 
                     at++;
+                    operands.Add(0);
                     break;
                 case <= 246:
-                    last = b - 139;
+                    operands.Add(b - 139);
                     break;
                 case <= 250:
-                    last = ((b - 247) * 256) + font[at++] + 108;
+                    operands.Add(((b - 247) * 256) + font[at++] + 108);
                     break;
                 default:
-                    last = (-(b - 251) * 256) - font[at++] - 108;
+                    operands.Add((-(b - 251) * 256) - font[at++] - 108);
                     break;
             }
         }

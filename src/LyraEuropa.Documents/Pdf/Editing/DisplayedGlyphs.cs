@@ -18,12 +18,11 @@ internal static class DisplayedGlyphs
 
         var isLong = head[51] != 0;
         var offsets = Offsets(places, isLong);
-        if (offsets.Count < 2 || offsets.Zip(offsets.Skip(1)).Any(p => p.Second < p.First) || offsets[^1] > outlines.Length)
+        if (offsets.Count < 2 || offsets.Zip(offsets.Skip(1)).Any(p => p.Second < p.First) || offsets[^1] > outlines.Length || IsCut(tables, offsets.Count - 1) || WithParts(used, outlines, offsets) is not { } kept)
         {
             return;
         }
 
-        var kept = WithParts(used, outlines, offsets);
         using var written = new MemoryStream(outlines.Length);
         var moved = new byte[places.Length];
         for (var glyph = 0; glyph < offsets.Count; glyph++)
@@ -41,6 +40,10 @@ internal static class DisplayedGlyphs
         EmptyWidths(tables, kept, offsets.Count - 1);
     }
 
+    // A font with more glyphs than places: viewers find the outline of the last ones without them.
+    private static bool IsCut(SortedDictionary<string, byte[]> tables, int count) =>
+        tables.TryGetValue("maxp", out var limits) && limits.Length >= 6 && BinaryPrimitives.ReadUInt16BigEndian(limits.AsSpan(4)) > count;
+
     private static List<int> Offsets(byte[] places, bool isLong) => isLong
         ? [.. Enumerable.Range(0, places.Length / 4).Select(i => (int)Math.Min(int.MaxValue, BinaryPrimitives.ReadUInt32BigEndian(places.AsSpan(4 * i))))]
         : [.. Enumerable.Range(0, places.Length / 2).Select(i => 2 * BinaryPrimitives.ReadUInt16BigEndian(places.AsSpan(2 * i)))];
@@ -57,8 +60,8 @@ internal static class DisplayedGlyphs
         }
     }
 
-    // An accented letter is often made of two other glyphs.
-    private static HashSet<int> WithParts(HashSet<int> used, byte[] outlines, List<int> offsets)
+    // An accented letter is often made of two other glyphs; null when the list of the parts of one is cut.
+    private static HashSet<int>? WithParts(HashSet<int> used, byte[] outlines, List<int> offsets)
     {
         var kept = new HashSet<int>();
         var pending = new Stack<int>(used.Append(0));
@@ -70,14 +73,19 @@ internal static class DisplayedGlyphs
             }
 
             var data = outlines.AsSpan(offsets[glyph], offsets[glyph + 1] - offsets[glyph]);
-            if (data.Length < 14 || BinaryPrimitives.ReadInt16BigEndian(data) >= 0)
+            if (data.Length < 10 || BinaryPrimitives.ReadInt16BigEndian(data) >= 0)
             {
                 continue;
             }
 
             var (at, flags) = (10, 0x20);
-            while ((flags & 0x20) != 0 && at + 4 <= data.Length)
+            while ((flags & 0x20) != 0)
             {
+                if (at + 4 > data.Length)
+                {
+                    return null;
+                }
+
                 flags = BinaryPrimitives.ReadUInt16BigEndian(data[at..]);
                 pending.Push(BinaryPrimitives.ReadUInt16BigEndian(data[(at + 2)..]));
                 at += 4 + ((flags & 1) != 0 ? 4 : 2) + ((flags & 8) != 0 ? 2 : (flags & 0x40) != 0 ? 4 : (flags & 0x80) != 0 ? 8 : 0);

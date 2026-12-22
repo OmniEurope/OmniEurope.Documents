@@ -7,13 +7,13 @@ namespace LyraEuropa.Documents.Pdf.Text;
 internal sealed class CompactGlyphs
 {
     private const int StandardStrings = 391;
-    private const int Registry = 1230;
     private const int LastPredefinedSet = 2;
 
     private readonly byte[] _font;
     private readonly List<(int Start, int End)> _strings;
     private readonly Lazy<List<(int Start, int End)>> _outlines;
     private readonly Lazy<List<int>> _identifiers;
+    private readonly List<int> _collection;
     private readonly int _charset;
     private readonly int _encoding;
 
@@ -25,10 +25,12 @@ internal sealed class CompactGlyphs
         var tops = CompactFontIndex.Read(font, ref at);
         _strings = CompactFontIndex.Read(font, ref at);
         var top = CompactFontIndex.Operands(font, tops[0].Start, tops[0].End);
-        (_charset, _encoding, IsKeyed) = (top.GetValueOrDefault(15), top.GetValueOrDefault(16), top.ContainsKey(Registry));
+        int Offset(int key) => top.TryGetValue(key, out var operands) ? operands[^1] : 0;
+        (_charset, _encoding, _collection) = (Offset(CompactFontIndex.Charset), Offset(CompactFontIndex.Encoding), top.GetValueOrDefault(CompactFontIndex.Collection) ?? []);
+        IsKeyed = _collection.Count > 0;
         _outlines = new Lazy<List<(int Start, int End)>>(() =>
         {
-            var start = top.GetValueOrDefault(17);
+            var start = Offset(CompactFontIndex.Outlines);
             return CompactFontIndex.Read(font, ref start);
         });
         _identifiers = new Lazy<List<int>>(Charset);
@@ -82,6 +84,24 @@ internal sealed class CompactGlyphs
         }
 
         return clean;
+    }
+
+    /// <summary>The names the font itself gives some of its glyphs <paramref name="kept"/>, not those of the format.</summary>
+    public IEnumerable<string> OwnNames(IEnumerable<int> kept) => Named(kept).Where(g => _identifiers.Value[g] >= StandardStrings).Select(Name).Distinct(StringComparer.Ordinal);
+
+    private IEnumerable<int> Named(IEnumerable<int> glyphs) => IsKeyed || !IsListed ? [] : glyphs.Where(g => g > 0 && g < Count);
+
+    /// <summary>Fills with signs, in a copy of the font, every text but the names of the glyphs <paramref name="kept"/> and what
+    /// <paramref name="isKnown"/> accepts of the character collection: notices, names of the font, names of glyphs that are gone.</summary>
+    public void ClearTexts(byte[] copy, IEnumerable<int> kept, Func<string, bool> isKnown)
+    {
+        var names = Named(kept).Select(Name).ToHashSet(StringComparer.Ordinal);
+        foreach (var (start, end) in _strings.Where((_, i) => !names.Contains(Text(StandardStrings + i)) && !(_collection.Take(2).Contains(StandardStrings + i) && isKnown(Text(StandardStrings + i)))))
+        {
+            // No glyph kept may have the new name: viewers look for glyphs by name.
+            var sign = ".-~!".FirstOrDefault(c => !names.Contains(new string(c, end - start)));
+            copy.AsSpan(start, end - start).Fill((byte)(sign == '\0' ? ' ' : sign));
+        }
     }
 
     private string Text(int sid) => sid < StandardStrings ? CffStandardStrings.Get(sid) ?? ".notdef"

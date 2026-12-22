@@ -17,10 +17,10 @@ namespace LyraEuropa.Documents.Tests.Pdf;
 /// shape and its width; when the document does not tell which glyph a code draws, the font keeps them all.</summary>
 public sealed class PdfRedactionLetterShapeTests
 {
-    private const int GlyphCount = 40;
+    internal const int GlyphCount = 40;
     private const string TwoByteSpace = "1 begincodespacerange <0000> <FFFF> endcodespacerange ";
-    private const string Fonts = "<< /Font << /F1 7 0 R /F3 8 0 R /F4 9 0 R >> >>";
-    private const string NoFont = "<< /Unused true >>";
+    internal const string Fonts = "<< /Font << /F1 7 0 R /F3 8 0 R /F4 9 0 R >> >>";
+    internal const string NoFont = "<< /Unused true >>";
     private const string FirstObject = "12 0 R";
 
     // The maps of the format whose content the package does not have.
@@ -30,23 +30,23 @@ public sealed class PdfRedactionLetterShapeTests
     ];
 
     /// <summary>What a document shows with its font: codes a page keeps, codes that leave.</summary>
-    private static byte[] Document(string font, string descendantOrDescriptor, byte[] program, string programEntries, string shown, string removed, string second = NoFont, params object[] extra) =>
+    internal static byte[] Document(string font, string descendantOrDescriptor, byte[] program, string programEntries, string shown, string removed, string second = NoFont, params object[] extra) =>
         TwoPages($"BT /F1 5 Tf 60 20 Td (TOPSECRET) Tj ET BT /F3 5 Tf 10 40 Td <{removed}> Tj ET", $"BT /F3 20 Tf 60 150 Td <{shown}> Tj ET", Fonts, [font, second, descendantOrDescriptor, RawPdf.Stream(programEntries, program), .. extra]);
 
-    private static string Type0(string encoding, string more = "") => $"<< /Type /Font /Subtype /Type0 /BaseFont /Test /Encoding {encoding} /DescendantFonts [10 0 R] {more} >>";
+    internal static string Type0(string encoding, string more = "") => $"<< /Type /Font /Subtype /Type0 /BaseFont /Test /Encoding {encoding} /DescendantFonts [10 0 R] {more} >>";
 
-    private static string Descendant(string kind, string file, string entries) =>
+    internal static string Descendant(string kind, string file, string entries) =>
         $"<< /Type /Font /Subtype /{kind} /BaseFont /Test /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 0 >> /FontDescriptor << /Type /FontDescriptor /FontName /Test /Flags 4 /{file} 11 0 R >> {entries} >>";
 
-    private static PdfRedactionResult Redacted(byte[] source) => PdfRedactor.Redact(PdfDocument.Open(source), [new PdfRedaction(1, Area)]);
+    internal static PdfRedactionResult Redacted(byte[] source) => PdfRedactor.Redact(PdfDocument.Open(source), [new PdfRedaction(1, Area)]);
 
-    private static byte[] Pixels(byte[] pdf) =>
+    internal static byte[] Pixels(byte[] pdf) =>
         PdfRenderer.Render(PdfDocument.Open(pdf).GetPage(2), new PdfRenderOptions { Dpi = 72 }, TestContext.Current.CancellationToken).Image.ConvertTo(ImageColorType.Rgba).Pixels;
 
-    private static List<PdfDictionary> EmbeddedFonts(PdfObjectStore store) => store.ObjectNumbers.Order().Select(n => store.Resolve(new PdfReference(n, 0))).OfType<PdfDictionary>()
+    internal static List<PdfDictionary> EmbeddedFonts(PdfObjectStore store) => store.ObjectNumbers.Order().Select(n => store.Resolve(new PdfReference(n, 0))).OfType<PdfDictionary>()
         .Where(d => store.Get(d, "Subtype") is PdfName { Value: "Type0" } || (store.Get(d, "Subtype") is PdfName { Value: "Type1" or "TrueType" } && store.Get(d, "FontDescriptor") is not null)).ToList();
 
-    private static PdfDictionary Owner(PdfObjectStore store, PdfDictionary font) => store.Get<PdfArray>(font, "DescendantFonts") is { } several ? (PdfDictionary)store.Resolve(several[0])! : font;
+    internal static PdfDictionary Owner(PdfObjectStore store, PdfDictionary font) => store.Get<PdfArray>(font, "DescendantFonts") is { } several ? (PdfDictionary)store.Resolve(several[0])! : font;
 
     /// <summary>The outline of every glyph of the program, by its number and nothing else.</summary>
     private static List<string> Outlines(PdfObjectStore store, PdfDictionary font)
@@ -81,7 +81,7 @@ public sealed class PdfRedactionLetterShapeTests
 
     /// <summary>Redacts, and compares what the font draws. <paramref name="glyphs"/> and <paramref name="cids"/> are those the page
     /// shows, null when nobody can tell from the file; <paramref name="gone"/> are glyphs that only the removed text used.</summary>
-    private static PdfRedactionResult AssertKept(byte[] source, string shown, IReadOnlyCollection<int>? glyphs, IReadOnlyCollection<int>? cids, IReadOnlyCollection<int> gone)
+    internal static PdfRedactionResult AssertKept(byte[] source, string shown, IReadOnlyCollection<int>? glyphs, IReadOnlyCollection<int>? cids, IReadOnlyCollection<int> gone)
     {
         var result = Redacted(source);
         var (before, after) = (PdfDocument.Open(source).Store, PdfDocument.Open(result.Pdf).Store);
@@ -100,7 +100,7 @@ public sealed class PdfRedactionLetterShapeTests
         return result;
     }
 
-    private static byte[] Keyed(int charsetFormat = 0) => GeneratedFonts.Compact([.. Enumerable.Range(1, GlyphCount - 1).Select(Cid).Select(c => c.ToString(CultureInfo.InvariantCulture))], true, charsetFormat);
+    internal static byte[] Keyed(int charsetFormat = 0) => GeneratedFonts.Compact([.. Enumerable.Range(1, GlyphCount - 1).Select(Cid).Select(c => c.ToString(CultureInfo.InvariantCulture))], true, charsetFormat);
 
     // In the fonts with identifiers of these tests, glyph g has the identifier 3 g + 2.
     private static int Cid(int glyph) => (3 * glyph) + 2;
@@ -108,10 +108,10 @@ public sealed class PdfRedactionLetterShapeTests
     private static byte[] Named(IReadOnlyList<int>? codes = null, int encodingFormat = 0, int charsetFormat = 0) => GeneratedFonts.Compact(Names, false, charsetFormat, codes, encodingFormat);
 
     // Glyphs 1 to 26 are A to Z, 27 to 34 a to h, then a sign, a dotless i, two names without a meaning, an i and another A.
-    private static readonly string[] Names =
+    internal static readonly string[] Names =
         [.. Enumerable.Range(0, 26).Select(i => ((char)('A' + i)).ToString()), .. "abcdefgh".Select(c => c.ToString()), "acute", "dotlessi", "zz1", "zz2", "i"];
 
-    private const string Widths = "/DW 700 /DW2 [800 -900] /W [2 [300 310 320 330 340 350 360 370] 11 60 410 65 [500] 0 1 220] /W2 [2 [-500 100 700 -510 110 710] 5 80 -600 150 750]";
+    internal const string Widths = "/DW 700 /DW2 [800 -900] /W [2 [300 310 320 330 340 350 360 370] 11 60 410 65 [500] 0 1 220] /W2 [2 [-500 100 700 -510 110 710] 5 80 -600 150 750]";
 
     [Theory]
     [InlineData("UniJIS-UTF16-H", "0024", "0041")]
@@ -280,11 +280,14 @@ public sealed class PdfRedactionLetterShapeTests
     }
 
     [Fact]
-    public void A_damaged_compact_font_stays_as_it_is()
+    public void A_damaged_compact_font_stays_as_it_is_and_that_is_said()
     {
         byte[] font = [1, 0, 4, 1, 0, 9, 1];
+        var source = Document(Type0("/Identity-H"), Descendant("CIDFontType0", "FontFile3", Widths), font, "/Subtype /CIDFontType0C", "0008", "000B");
+        var wrapped = Document(Type0("/Identity-H"), Descendant("CIDFontType0", "FontFile3", Widths), FontPrograms.OpenType(font), "/Subtype /OpenType", "0008", "000B");
 
-        Assert.Same(font, DrawnGlyphs.Compact(font, []));
+        Assert.Null(DrawnGlyphs.Compact(font, [], _ => { }));
+        Assert.All([source, wrapped], s => Assert.Contains(Redacted(s).GapDetails, g => g.Code == "RedactUnreadableContentKept"));
     }
 
     [Fact]

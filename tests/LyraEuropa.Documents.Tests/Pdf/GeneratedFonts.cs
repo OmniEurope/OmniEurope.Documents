@@ -2,6 +2,7 @@
 using System.Buffers.Binary;
 using System.Text;
 using LyraEuropa.Documents.Fonts;
+using LyraEuropa.Documents.Pdf.Text;
 
 namespace LyraEuropa.Documents.Tests.Pdf;
 
@@ -15,12 +16,17 @@ internal static class GeneratedFonts
     /// <param name="charsetFormat">0, 1 or 2; -1 for the expert set of the format.</param>
     /// <param name="codes">The code the font gives each glyph after the first; null for the standard encoding, empty for the expert one.</param>
     /// <param name="encodingFormat">0 or 1; 128 for 0 with the code 50 as a second one of the first glyph.</param>
-    public static byte[] Compact(IReadOnlyList<string> identifiers, bool isKeyed, int charsetFormat = 0, IReadOnlyList<int>? codes = null, int encodingFormat = 0)
+    /// <param name="programs">What draws some of the glyphs instead of a square, by number.</param>
+    /// <param name="shared">The subroutines every glyph may call.</param>
+    /// <param name="own">The subroutines of the private part.</param>
+    /// <param name="choiceFormat">How a font without names says which private part each glyph has: 0 one by one, 3 in ranges.</param>
+    public static byte[] Compact(IReadOnlyList<string> identifiers, bool isKeyed, int charsetFormat = 0, IReadOnlyList<int>? codes = null, int encodingFormat = 0,
+        IReadOnlyDictionary<int, string>? programs = null, string[]? shared = null, string[]? own = null, int choiceFormat = 3)
     {
         byte[] header = [1, 0, 4, 2];
         var name = Index([Encoding.ASCII.GetBytes("Test")]);
         var strings = isKeyed ? [0, 0] : Index([.. identifiers.Select(Encoding.ASCII.GetBytes)]);
-        var sids = identifiers.Select((text, i) => isKeyed ? int.Parse(text, System.Globalization.CultureInfo.InvariantCulture) : 391 + i).ToList();
+        var sids = identifiers.Select((text, i) => isKeyed ? int.Parse(text, System.Globalization.CultureInfo.InvariantCulture) : Standard(text) is >= 0 and var sid ? sid : 391 + i).ToList();
         byte[] charset = charsetFormat switch
         {
             0 => [0, .. sids.SelectMany(Card)],
@@ -29,14 +35,18 @@ internal static class GeneratedFonts
             _ => [],
         };
         byte[] encoding = codes is not { Count: > 0 } ? [] : encodingFormat != 1 ? [(byte)encodingFormat, (byte)codes.Count, .. codes.Select(c => (byte)c), .. encodingFormat == 0 ? Array.Empty<byte>() : [1, 50, .. Card(391)]] : [1, (byte)codes.Count, .. codes.SelectMany(c => new[] { (byte)c, (byte)0 })];
-        var outlines = Index([.. Enumerable.Range(0, identifiers.Count + 1).Select(g => g == 0 ? [14] : CharStringAssembler.Type2($"100 0 rmoveto {Side(g)} hlineto {Side(g)} vlineto {-Side(g)} hlineto endchar"))]);
+        var outlines = Index([.. Enumerable.Range(0, identifiers.Count + 1).Select(g => CharStringAssembler.Type2(programs?.GetValueOrDefault(g) ?? (g == 0 ? "endchar" : Square(g))))]);
         var fonts = isKeyed ? Index([Pair(0, 0)]) : [];
-        byte[] choice = isKeyed ? [3, 0, 1, 0, 0, 0, .. Card(identifiers.Count + 1)] : [];
+        var global = shared is null ? [0, 0] : Index([.. shared.Select(CharStringAssembler.Type2)]);
+
+        // The private part says where its subroutines are: right after itself.
+        byte[] local = own is null ? [] : [.. Int32(6), 19, .. Index([.. own.Select(CharStringAssembler.Type2)])];
+        byte[] choice = !isKeyed ? [] : choiceFormat == 0 ? new byte[identifiers.Count + 2] : [(byte)choiceFormat, 0, 1, 0, 0, 0, .. Card(identifiers.Count + 1)];
 
         byte[] Top(int start)
         {
             var at = new List<int> { start };
-            foreach (var part in new[] { charset, encoding, outlines, fonts })
+            foreach (var part in new[] { charset, encoding, outlines, fonts, choice })
             {
                 at.Add(at[^1] + part.Length);
             }
@@ -44,23 +54,38 @@ internal static class GeneratedFonts
             return
             [
                 .. isKeyed ? new byte[] { 139, 139, 139, 12, 30 } : [], .. Int32(charsetFormat < 0 ? 1 : at[0]), 15, .. Int32(codes is null ? 0 : codes.Count == 0 ? 1 : at[1]), 16, .. Int32(at[2]), 17,
-                .. isKeyed ? [.. Int32(at[3]), 12, 36, .. Int32(at[4]), 12, 37] : Pair(0, 0),
+                .. isKeyed ? [.. Int32(at[3]), 12, 36, .. Int32(at[4]), 12, 37] : own is null ? Pair(0, 0) : Pair(6, at[5]),
             ];
         }
 
-        var body = header.Length + name.Length + Index([Top(0)]).Length + strings.Length + 2;
-        return [.. header, .. name, .. Index([Top(body)]), .. strings, 0, 0, .. charset, .. encoding, .. outlines, .. fonts, .. choice];
+        var body = header.Length + name.Length + Index([Top(0)]).Length + strings.Length + global.Length;
+        if (isKeyed && own is not null)
+        {
+            fonts = Index([Pair(6, body + charset.Length + encoding.Length + outlines.Length + fonts.Length + choice.Length)]);
+        }
+
+        return [.. header, .. name, .. Index([Top(body)]), .. strings, .. global, .. charset, .. encoding, .. outlines, .. fonts, .. choice, .. local];
     }
 
-    /// <summary>A TrueType font of <paramref name="count"/> glyphs, the first one empty.</summary>
-    public static byte[] TrueType(int count)
+    /// <summary>The program of the square that glyph <paramref name="glyph"/> is.</summary>
+    public static string Square(int glyph) => $"100 0 rmoveto {Side(glyph)} hlineto {Side(glyph)} vlineto {-Side(glyph)} hlineto endchar";
+
+    private static int Standard(string name) => Enumerable.Range(0, CffStandardStrings.Count).FirstOrDefault(sid => CffStandardStrings.Get(sid) == name, -1);
+
+    /// <summary>A TrueType font of <paramref name="count"/> glyphs, the first one empty; <paramref name="composites"/> gives the bytes of
+    /// some others after the count of their contours, which says that they are made of glyphs.</summary>
+    public static byte[] TrueType(int count, IReadOnlyDictionary<int, byte[]>? composites = null)
     {
         var (outlines, places, widths) = (new List<byte>(), new List<byte>(), new List<byte>());
         for (var glyph = 0; glyph < count; glyph++)
         {
             places.AddRange(Number(outlines.Count));
             widths.AddRange([.. Card(1000), .. Card(0)]);
-            if (glyph > 0)
+            if (composites?.GetValueOrDefault(glyph) is { } parts)
+            {
+                outlines.AddRange([.. Card(-1), .. Card(0), .. Card(0), .. Card(900), .. Card(900), .. parts, .. new byte[parts.Length % 2]]);
+            }
+            else if (glyph > 0)
             {
                 var side = Side(glyph);
                 outlines.AddRange([.. Card(1), .. Card(0), .. Card(0), .. Card(side), .. Card(side), .. Card(3), .. Card(0), 1, 1, 1, 1,

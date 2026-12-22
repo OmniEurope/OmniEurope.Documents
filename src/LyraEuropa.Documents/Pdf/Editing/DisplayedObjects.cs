@@ -257,8 +257,12 @@ internal sealed class DisplayedObjects
         return copy;
     }
 
+    // How many numbers the entries of a font take: what follows them draws nothing.
+    private static readonly Dictionary<string, int> Lengths = new(StringComparer.Ordinal) { ["DW2"] = 2, ["FontBBox"] = 4, ["FontMatrix"] = 6 };
+
     /// <summary>An entry made of numbers and booleans, in lists or not; null for any other value.</summary>
-    public PdfObject? Numbers(PdfDictionary source, string key) => Numbers(Get(source, key), 0);
+    public PdfObject? Numbers(PdfDictionary source, string key) =>
+        Numbers(Get(source, key), 0) is var value && value is PdfArray list && Lengths.TryGetValue(key, out var length) && list.Count > length ? new PdfArray(list.Items.Take(length)) : value;
 
     private PdfObject? Numbers(PdfObject? value, int depth) => value switch
     {

@@ -125,18 +125,34 @@ Not reported, so read the pages before you send the document:
   opacity again;
 - bytes hidden in data that is drawn and has no room for a check: after the pixels of a fax (CCITT) image, inside the compressed data of a
   JPEG, JPEG 2000 or JBIG2 image, after the last point of a mesh shading;
-- names and bytes hidden in an embedded font: the glyph names of a TrueType font (`post`), the end of its `cvt` table and the gaps of its
+- names and bytes hidden in an embedded font: the glyph names of a TrueType font (`post`), the end of its other tables and the gaps of its
   `glyf` table, and the readable part of a Type 1 font other than its name, notices and comments; the name of a font that is not embedded
-  stays because viewers look for it, and is compared with the removed text.
+  stays because viewers look for it, and is compared with the removed text;
+- bytes hidden in a compact (CFF) font: after the end of the program of a glyph, in a subroutine that no glyph calls, in the unused operators of its
+  dictionaries or the values of its hints. What stands between its parts or after the last one is cleared, and so are its texts, except
+  the names of the glyphs it keeps: those are compared with the removed text and reported when they repeat it;
+- a date followed by an amount, read as one number against another date and amount: the last eight digits of `15/04/2026  11 400,91` up to
+  the thousands (`04202611`) are not looked for in `16/04/2026  11 999,00`. The date and the amount are each looked for, and
+  the eight digits written any other way are found.
 
 Not removed: the width of the gap a removed text leaves, which hints at its length. The letters that no page uses any more lose
 their shape in compact (CFF) and composite TrueType fonts, but only when the file tells for certain which shape each letter still shown has.
-Otherwise the font keeps every shape, and the shapes of removed letters stay in it without a gap of their own. This is so for:
+A letter that draws others (an accented letter made of two) keeps them too. Otherwise the font keeps every shape, and what it says of
+the removed letters stays without a gap of its own: their shapes, their names in a compact font, their widths and vertical metrics (`W`, `W2`), the ranges of
+codes of its character map and its list of glyphs (`CIDToGIDMap`). The widths, the metrics, the ranges and the list are written again from the
+values read, so that no other byte passes; numbers chosen there to spell a text are only recognised in the list of glyphs, which is
+reported, as is a glyph name that repeats removed text. The letters of the text (`ToUnicode`) are still limited to those of the
+codes shown. This is so for:
 
 - a Type 1 font and a simple TrueType font;
 - a font read through a predefined character map other than `Identity-H` and `Identity-V` (`UniJIS-UTF16-H`, `90ms-RKSJ-H`...), or through a map
   of its own that completes one of those, gives a code two meanings or none, or cannot be read; its widths stay too;
-- a compact font whose encoding, list of glyphs or glyph names do not lead to one shape for each code, or a font that shares its program with one of these.
+- a compact font whose encoding, list of glyphs or glyph names do not lead to one shape for each code, or a font that shares its program with one of these;
+- a font where a glyph shown may draw others in a way that cannot be followed for certain: a calculation, a missing subroutine or part, a cut list of parts,
+  or an accent made of two glyphs in a font whose glyphs have no names.
+
+A Type 3 font without resources of its own draws with those of the page: when two places give the same name to two things, the first is
+kept for both and `RedactUnreadableContentLeftOut` says so.
 
 With `KeepOnlyDisplayedContent = false`, notes, links and fields stay as they are and are only compared with the removed
 text. A comparison cannot recognise every way of writing a text again: read the document before sending it. Reported:
