@@ -45,16 +45,30 @@ bold and italic.
 `PdfRedactor.Redact` truly redacts (the text and image pixels under an area are removed from the new file, not covered), and refuses (`PdfRedactionException`, no
 document produced) a page whose text is shown with a font it cannot resolve, since it could not tell whether that text
 lies under an area. What it cannot rewrite under an area is removed whole and reported in its gaps (forms nested too
-deep or undecodable, tiling patterns whose cell shows text or images); vector graphics and shadings under an area are
+deep, repeated without end or undecodable, tiling patterns whose cell shows text or images); vector graphics and shadings under an area are
 painted over, not removed. `PdfRedactor.FindText` lists the areas of a string or a regular expression on every page
-and `PdfRedactor.RedactText` redacts them the same way.
+and `PdfRedactor.RedactText` redacts them the same way (ligatures, decomposed accents and the different spaces are
+compared as the characters they stand for; the case is compared unless you ask otherwise). Text that runs over two
+lines, or whose letters are drawn far apart, is not redacted by `RedactText` but reported: draw areas over it. (A
+regular expression finds spaced-out letters only as they are written.)
 
 No object of the redacted file leads to what was removed, and what stays is listed in `PdfRedactionResult.Gaps`: check it
-before sending the file. Reported: content also drawn outside the areas, removed text that notes, links, fields or
-scripts repeat, attached files and media (kept unread), content that cannot be decoded, metadata dropped because it
-carried removed text. Not detected:
-the same words drawn as page text elsewhere when you redact by area (use `RedactText`), words inside images or drawn as
-outlines, and names in the file's syntax (resource, glyph or button state names). Not removed: the letter shapes and
+before sending the file. Each gap has a code, a sentence in English or French and the page numbers when they are known.
+Reported:
+
+- content also drawn outside the areas, and removed text that notes, links, fields, scripts, hidden descriptions
+  (`ActualText`, `Alt`), comments or private entries repeat, percent, script and character escapes decoded;
+- text that only resembles removed text, to check: a short word, a word inside a longer one, a word without its accents,
+  or a text that left with a removed note, link or description;
+- metadata dropped because it repeated removed text;
+- attached files, media and electronic signatures, kept as they are;
+- what could not be checked: damaged content, data of an unknown kind, letters whose font does not say what they are
+  or where they are.
+
+Not detected: the same words drawn as page text elsewhere when you redact by area (use `RedactText`), words inside
+images or drawn as outlines, names in the file's syntax (resources, glyphs, tags, fonts), text in another encoding
+(Base64, hexadecimal), the author of a removed note named as the author of other notes, and the least telling words of
+a removed line (one or two digits, common words, words of two or three small letters). Not removed: the letter shapes and
 character map of an embedded font, and the width of the gap a removed text leaves, which hints at its length.
 
 `PdfStamper.AddText` writes text at a position, `PdfStamper.StampImage` places an image and

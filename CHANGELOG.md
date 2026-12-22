@@ -19,6 +19,18 @@ Notable changes to this project are documented here, following the Keep a Change
   - The private data, metadata and associated files of a redacted page or form were kept, and so were the thumbnail
     another page shared, the replacement texts of outlines and inline images under an area, the text of a soft mask
     under an area, a string shown with the wrong operator, and text a form clips away.
+  - Removed text was kept without being reported when it was written with escapes in a link or a script (`%20`,
+    `\u00e9`), as `ActualText` or `Alt` in a page, form, appearance, pattern, mask or glyph, in a comment, an unused
+    operand, a palette, a destination or button state name, rich text cut by tags, a private entry or stream, or an XMP
+    packet with character references.
+  - Text written from top to bottom (`Identity-V` and the like) was placed as if it ran to the right: letters stayed
+    under an area. It is now placed, extracted and drawn along its line; when the place cannot be computed, a gap says so.
+  - What an area removed without drawing it letter by letter (a pattern, the appearance, title, subject or rich text of a
+    note, the caption of a button, letters no font names) was not looked for in the title and the notes.
+  - A damaged form under an area kept the bytes that could not be read; it is now removed whole. The template page a link leads
+    to was copied unredacted.
+  - A small file that repeats a soft mask or a form thousands of times, or whose forms draw one another without end, took minutes
+    and gigabytes to redact or to extract (`page.Letters`, now read up to about 500,000 letters drawn by forms).
   - The new file now stores nothing that only leads to removed content, nor a drawing, pattern, graphics state or glyph
     that no page draws.
 
@@ -29,13 +41,24 @@ Notable changes to this project are documented here, following the Keep a Change
   `RedactEmbeddedFilesKept` (attached files and media are kept unread), `RedactUnreadableContentKept` (content outside
   the areas that cannot be decoded, and so was not searched), `RedactUnreadableContentLeftOut` (a part of a redacted
   page that cannot be decoded is dropped) and `RedactMetadataRemoved` (see below).
+- Redaction gaps for what is doubtful or could not be checked: `RedactSimilarTextKept` and `RedactSimilarMetadataKept` (a
+  short word, a word inside a longer one, without its accents...), `RedactRemovedTextUnreadable` and `RedactTextUnreadable` (letters
+  their font does not identify), `RedactTextMayRemainUnderArea` (text that cannot be placed), `RedactUncheckedContent` (data of an
+  unknown kind, or a search given up) and `RedactSignatureKept`.
+- `RedactText` and `FindText` match ligatures, decomposed accents and the different spaces, and `RedactText` reports a text that
+  runs over two lines or has its letters drawn far apart.
 
 ### Changed
 
 - Redaction drops an entry of the document information, or an XMP packet, that carries removed text: a removed line, or
   one of its words of four letters or digits or more. `RedactText` also looks for the text asked for, on the pages and
   outside them. `PdfRedactionOptions.RemoveMetadata` now reaches the metadata of images, forms and fonts too.
-- A drawing redacted the same way on several pages is stored once.
+- The sentences of the redaction gaps are written for readers who do not know PDF, and most now end with the page numbers
+  (`DocumentGap.Arguments`): compare codes, not sentences.
+- A drawing redacted the same way on several pages is stored once, and one that a page repeats at the same place counts once in
+  `RemovedGlyphs`, `RemovedText` and the image counts.
+- `PdfLetter` of a font written from top to bottom: `X` and `Y` are the point the glyph hangs from, `Rotation` is that of the
+  line (-90 on an upright page).
 - A font set by a graphics state (`gs`) is followed; text of a soft mask shown with a font that cannot be resolved
   refuses the redaction, like that of a form.
 
