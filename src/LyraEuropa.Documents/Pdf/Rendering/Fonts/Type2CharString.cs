@@ -13,6 +13,9 @@ internal sealed class Type2CharString(byte[] data, List<(int Start, int End)> gl
 {
     private const int MaxDepth = 10;
     private const int AccentOperands = 4;
+
+    // Far more than any letter takes; subroutines that call others again and again would go on for ever.
+    private const int MostSteps = 1_000_000;
     private readonly List<GlyphCommand> _commands = [];
     private readonly List<double> _stack = [];
     private double _x;
@@ -21,6 +24,7 @@ internal sealed class Type2CharString(byte[] data, List<(int Start, int End)> gl
     private bool _widthDone;
     private bool _open;
     private bool _ended;
+    private int _steps;
 
     /// <summary>The glyphs the program asks for beside what it draws: null for most.</summary>
     public AccentedLetter? Parts { get; private set; }
@@ -36,6 +40,13 @@ internal sealed class Type2CharString(byte[] data, List<(int Start, int End)> gl
         }
 
         Close();
+        if (_steps > MostSteps)
+        {
+            // Part of a letter would pass for another one: it draws nothing.
+            _commands.Clear();
+            Parts = null;
+        }
+
         return _commands;
     }
 
@@ -44,6 +55,12 @@ internal sealed class Type2CharString(byte[] data, List<(int Start, int End)> gl
         var position = start;
         while (position < end && !_ended && depth <= MaxDepth)
         {
+            if (++_steps > MostSteps)
+            {
+                _ended = true;
+                return;
+            }
+
             var b0 = data[position++];
             if (b0 >= 32 || b0 == 28)
             {

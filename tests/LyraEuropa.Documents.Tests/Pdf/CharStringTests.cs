@@ -202,4 +202,54 @@ public sealed class CharStringTests
 
         Assert.Null(program.Parts);
     }
+
+    // Each subroutine calls the next one 20 times, 9 levels deep: 20 to the power of 9 calls.
+    private const int Levels = 9;
+
+    private static string Calls(string target) => string.Concat(Enumerable.Repeat(target, 20));
+
+    [Fact]
+    public void Type2_subroutines_that_multiply_without_end_draw_nothing_and_stop()
+    {
+        var data = CharStringAssembler.Type2("10 20 rmoveto 30 hlineto -107 callsubr 120 60 65 194 endchar");
+        var (main, subrs) = (data.Length, new List<(int Start, int End)>());
+        for (var level = 1; level <= Levels; level++)
+        {
+            var part = CharStringAssembler.Type2(level == Levels ? "return" : Calls($"{level - 107} callsubr ") + "return");
+            subrs.Add((data.Length, data.Length + part.Length));
+            data = [.. data, .. part];
+        }
+
+        var program = new Type2CharString(data, [], subrs);
+        var (commands, time) = ThreadCpuTime.Measure(() => program.Run(0, main, 0));
+
+        Assert.Empty(commands);
+        Assert.Null(program.Parts);
+        Assert.True(time < TimeSpan.FromSeconds(10), $"{time.TotalSeconds:0.0} s");
+
+        // The same program without so many calls draws.
+        subrs[1] = (subrs[^1].Start, subrs[^1].End);
+        var plain = new Type2CharString(data, [], subrs);
+        Assert.Equal([M(10, 20), L(40, 20), Z], plain.Run(0, main, 0));
+        Assert.NotNull(plain.Parts);
+    }
+
+    [Fact]
+    public void Type1_subroutines_that_multiply_without_end_draw_nothing_and_stop()
+    {
+        var subrs = Enumerable.Range(1, Levels).Select(level => CharStringAssembler.Type1(level == Levels ? "return" : Calls($"{level} callsubr ") + "return")).ToList();
+        var letter = CharStringAssembler.Type1("0 500 hsbw 10 20 rmoveto 30 hlineto 0 callsubr endchar");
+        var programs = new Dictionary<string, byte[]> { ["A"] = letter, ["acute"] = letter };
+
+        foreach (var program in new[] { letter, CharStringAssembler.Type1("0 500 hsbw 0 40 20 65 194 seac") })
+        {
+            var (commands, time) = ThreadCpuTime.Measure(() => new Type1CharString(subrs, programs).Run(program));
+
+            Assert.Empty(commands);
+            Assert.True(time < TimeSpan.FromSeconds(10), $"{time.TotalSeconds:0.0} s");
+        }
+
+        subrs[1] = subrs[^1];
+        Assert.Equal([M(10, 20), L(40, 20), Z], new Type1CharString(subrs, programs).Run(letter));
+    }
 }
