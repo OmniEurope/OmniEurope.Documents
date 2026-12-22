@@ -8,8 +8,7 @@ namespace LyraEuropa.Documents.Pdf.Editing;
 
 /// <summary>
 /// Rebuilds the fonts the pages use, for the codes they show and no other: widths, encodings and character maps say
-/// nothing of the letters that left. The font programs keep the shapes of all their letters, not the texts that
-/// describe them; the name of an embedded font stays only when it is the name of a common family.
+/// nothing of the letters that left, and most font programs lose the shapes of those letters. What describes a font leaves; the name of an embedded font stays only when it is the name of a common family.
 /// </summary>
 internal sealed class DisplayedFonts(DisplayedObjects objects)
 {
@@ -351,16 +350,74 @@ internal sealed class DisplayedFonts(DisplayedObjects objects)
 
         if (objects.Get(descriptor, "FontFile2") is PdfStream trueType)
         {
-            copy.Set("FontFile2", objects.Once(trueType, null, () => Sized(objects.Data.Changed(trueType, DisplayedPrograms.Font))));
+            copy.Set("FontFile2", objects.Once(trueType, null, () => Sized(objects.Data.Changed(trueType, data => DisplayedPrograms.Font(data, Numbers(trueType), DisplayedPrograms.Compact)))));
         }
 
         if (objects.Get(descriptor, "FontFile3") is PdfStream compact)
         {
             var kind = objects.Get(compact, "Subtype") is PdfName { Value: "Type1C" or "CIDFontType0C" or "OpenType" } known ? known : null;
-            copy.Set("FontFile3", objects.Once(compact, null, () => objects.Data.Changed(compact, data => data is [(byte)'O', (byte)'T', ..] or [0, 1, 0, 0, ..] ? DisplayedPrograms.Font(data) : DisplayedPrograms.Compact(data)).Set("Subtype", kind)));
+            copy.Set("FontFile3", objects.Once(compact, null, () => objects.Data.Changed(compact, data => data is [(byte)'O', (byte)'T', ..] or [0, 1, 0, 0, ..] ? DisplayedPrograms.Font(data, Numbers(compact), font => Compact(font, compact)) : Compact(data, compact)).Set("Subtype", kind)));
         }
 
         return Part(font, "FontDescriptor", copy);
+    }
+
+    // Several fonts of the document may share one program: all their codes count.
+    private List<(Used Font, PdfDictionary Owner)> Sharing(PdfStream program)
+    {
+        PdfDictionary Owner(Used font) => font.Decoder.IsComposite && objects.Get<PdfArray>(font.Source, "DescendantFonts") is { Count: > 0 } several && objects.Resolve(several[0]) is PdfDictionary descendant ? descendant : font.Source;
+        return _fonts.Values.Select(f => (Font: f, Owner: Owner(f))).Where(f => objects.Get<PdfDictionary>(f.Owner, "FontDescriptor") is { } descriptor
+            && (ReferenceEquals(objects.Get(descriptor, "FontFile2"), program) || ReferenceEquals(objects.Get(descriptor, "FontFile3"), program))).ToList();
+    }
+
+    // The numbers of the glyphs drawn, when the document gives them: a simple font finds its glyphs by the tables of the program.
+    private HashSet<int>? Numbers(PdfStream program)
+    {
+        var fonts = Sharing(program);
+        if (fonts.Count == 0 || fonts.Exists(f => !f.Font.Decoder.IsComposite || f.Font.Decoder.Codes is null || (objects.Get(f.Font.Source, "Encoding") is PdfName name && !name.Value.StartsWith("Identity", StringComparison.Ordinal))))
+        {
+            return null;
+        }
+
+        var used = new HashSet<int>();
+        foreach (var (font, owner) in fonts)
+        {
+            var map = objects.Get(owner, "CIDToGIDMap") is PdfStream stream ? objects.Context.Store.ReadBytes(stream, out _) ?? [] : null;
+            used.UnionWith(font.Lengths.Keys.Select(font.Decoder.Cid).Select(cid => map is null ? cid : (2 * cid) + 1 < map.Length ? (map[2 * cid] << 8) | map[(2 * cid) + 1] : 0));
+        }
+
+        return used;
+    }
+
+    // A compact font names its glyphs, or numbers them. An accented letter may be drawn with two others: those and the signs stay.
+    private byte[]? Compact(byte[] font, PdfStream program)
+    {
+        if (DisplayedPrograms.Compact(font) is not { } clean)
+        {
+            return null;
+        }
+
+        var (names, texts, numbers) = (new HashSet<string>(StringComparer.Ordinal), new HashSet<string>(StringComparer.Ordinal), new HashSet<int>());
+        foreach (var (shared, _) in Sharing(program))
+        {
+            foreach (var code in shared.Lengths.Keys)
+            {
+                numbers.Add(shared.Decoder.IsComposite ? shared.Decoder.Cid(code) : -1);
+                names.Add(shared.Decoder.DrawnName(code) ?? string.Empty);
+                texts.UnionWith((shared.Decoder.Encoded(code) ?? string.Empty) is { Length: > 0 } text ? [text, RedactionTextForms.WithoutAccents(text), .. text.Select(c => c.ToString())] : []);
+            }
+        }
+
+        var (isNumbered, isNamed) = (!numbers.Contains(-1), !names.Contains(string.Empty));
+        try
+        {
+            return EmbeddedEncoding.Kept(clean, (glyph, name, cid) => cid >= 0 ? numbers.Contains(cid) : isNumbered ? numbers.Contains(glyph)
+                : names.Contains(name) || (GlyphNames.ToUnicode(name) is var text && (text is null ? !isNamed : texts.Contains(text) || !text.All(char.IsLetterOrDigit))));
+        }
+        catch (Exception exception) when (exception is IndexOutOfRangeException or ArgumentException)
+        {
+            return clean;
+        }
     }
 
     private PdfStream Sized(PdfStream font)

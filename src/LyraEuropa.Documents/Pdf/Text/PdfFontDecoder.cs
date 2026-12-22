@@ -206,6 +206,12 @@ internal sealed class PdfFontDecoder
     /// <summary>The glyph name an encoding difference gives a code of a simple font, or null.</summary>
     public string? GlyphName(uint code) => _names.TryGetValue((int)code, out var name) ? name : null;
 
+    /// <summary>The name of the glyph a code of a simple font draws, given by the document or by the font program, or null.</summary>
+    public string? DrawnName(uint code) => GlyphName(code) ?? (_builtIn.TryGetValue((int)code, out var name) ? name : null);
+
+    /// <summary>The character the encoding of a simple font gives a code, whatever its character map says.</summary>
+    public string? Encoded(uint code) => code < 256 ? _simpleTable?[code] : null;
+
     /// <summary>What the font's own character map says a code stands for, null when it says nothing.</summary>
     public string? Mapped(uint code) => _toUnicode?.ToUnicode(code);
 

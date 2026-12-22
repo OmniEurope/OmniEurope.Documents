@@ -10,6 +10,7 @@ namespace LyraEuropa.Documents.Pdf.Text;
 internal static class EmbeddedEncoding
 {
     private const int StandardStrings = 391;
+    private const int Registry = 1230;
 
     /// <summary>The glyph names by code; null when the program is absent, or uses the standard encoding.
     /// <paramref name="isUnknown"/> is true when there is a program whose encoding cannot be read.</summary>
@@ -89,10 +90,49 @@ internal static class EmbeddedEncoding
 
         at = top.GetValueOrDefault(17);
         var sids = Charset(font, top.GetValueOrDefault(15), Index(font, ref at).Count);
-        string Name(int sid) => sid < StandardStrings ? CffStandardStrings.Get(sid) ?? ".notdef"
-            : sid - StandardStrings < strings.Count ? Encoding.Latin1.GetString(font, strings[sid - StandardStrings].Start, strings[sid - StandardStrings].End - strings[sid - StandardStrings].Start) : ".notdef";
-        return Codes(font, encoding, sids).ToDictionary(c => c.Key, c => Name(c.Value));
+        return Codes(font, encoding, sids).ToDictionary(c => c.Key, c => Name(font, strings, c.Value));
     }
+
+    /// <summary>A copy of a compact font whose glyphs that <paramref name="isUsed"/> refuses draw nothing and have no
+    /// name nor code; it is given the number of each glyph, its name and its identifier (CID, -1 in a font without).</summary>
+    /// <exception cref="ArgumentException">The font is damaged, as for <see cref="IndexOutOfRangeException"/>.</exception>
+    public static byte[] Kept(byte[] font, Func<int, string, int, bool> isUsed)
+    {
+        var at = (int)font[2];
+        Index(font, ref at);
+        var tops = Index(font, ref at);
+        var strings = Index(font, ref at);
+        var top = CompactFontIndex.Operands(font, tops[0].Start, tops[0].End);
+        at = top.GetValueOrDefault(17);
+        var outlines = Index(font, ref at);
+        var (charset, encoding, isKeyed) = (top.GetValueOrDefault(15), top.GetValueOrDefault(16), top.ContainsKey(Registry));
+        var sids = Charset(font, charset, outlines.Count);
+        var clean = (byte[])font.Clone();
+        for (var glyph = 1; glyph < outlines.Count; glyph++)
+        {
+            if (isUsed(glyph, isKeyed ? string.Empty : Name(font, strings, sids[glyph]), isKeyed ? sids[glyph] : -1))
+            {
+                continue;
+            }
+
+            // The operator that ends an outline, before any line of it.
+            clean.AsSpan(outlines[glyph].Start, outlines[glyph].End - outlines[glyph].Start).Fill(14);
+            if (charset > 2 && font[charset] == 0)
+            {
+                clean.AsSpan(charset - 1 + (2 * glyph), 2).Clear();
+            }
+
+            if (!isKeyed && encoding > 1 && (font[encoding] & 0x7F) == 0 && glyph <= font[encoding + 1])
+            {
+                clean[encoding + 1 + glyph] = 0;
+            }
+        }
+
+        return clean;
+    }
+
+    private static string Name(byte[] font, List<(int Start, int End)> strings, int sid) => sid < StandardStrings ? CffStandardStrings.Get(sid) ?? ".notdef"
+        : sid - StandardStrings < strings.Count ? Encoding.Latin1.GetString(font, strings[sid - StandardStrings].Start, strings[sid - StandardStrings].End - strings[sid - StandardStrings].Start) : ".notdef";
 
     private static List<(int Start, int End)> Index(byte[] font, ref int at) => CompactFontIndex.Read(font, ref at);
 

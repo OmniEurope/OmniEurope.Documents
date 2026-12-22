@@ -125,8 +125,9 @@ internal static class DisplayedPrograms
         return clean;
     }
 
-    /// <summary>A TrueType or OpenType font with the tables that draw; null when it is none.</summary>
-    public static byte[]? Font(byte[] font)
+    /// <summary>A TrueType or OpenType font with the tables that draw; null when it is none. With the numbers of the
+    /// glyphs <paramref name="used"/>, the others are empty and nothing names them: the font is used by those numbers.</summary>
+    public static byte[]? Font(byte[] font, HashSet<int>? used, Func<byte[], byte[]?> compact)
     {
         if (font.Length < 12)
         {
@@ -148,13 +149,20 @@ internal static class DisplayedPrograms
             if (offset <= font.Length && FontTables.Contains(tag))
             {
                 var data = font[(int)offset..(int)Math.Min(font.Length, (long)offset + length)];
-                tables[tag] = tag == "CFF " ? Compact(data) ?? data : data;
+                tables[tag] = tag == "CFF " ? compact(data) ?? data : data;
             }
         }
 
         if (tables.Count == 0 || (tables.TryGetValue("head", out var head) && head.Length < 12))
         {
             return null;
+        }
+
+        if (used is not null && tables.ContainsKey("glyf"))
+        {
+            DisplayedGlyphs.Empty(tables, used);
+            tables.Remove("cmap");
+            tables.Remove("post");
         }
 
         var written = Fonts.FontFileWriter.Write(tables);
