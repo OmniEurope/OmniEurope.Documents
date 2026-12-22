@@ -34,46 +34,58 @@ internal sealed class DisplayedColors(DisplayedObjects objects)
             ? new PdfArray(family, space, high, Cut(table.Bytes, high, Components(space) ?? 4))
             : null;
 
-    /// <summary>The number of components of a colour space, null when it cannot be told.</summary>
-    public int? Components(PdfObject? value, int depth = 0) => value switch
+    // The number of components of the colour spaces that always have the same.
+    private static readonly Dictionary<string, int> Counts = new(StringComparer.Ordinal)
     {
-        PdfName { Value: "DeviceGray" or "G" or "CalGray" } => 1,
-        PdfName { Value: "DeviceRGB" or "RGB" or "CalRGB" } => 3,
-        PdfName { Value: "DeviceCMYK" or "CMYK" } => 4,
-        PdfArray { Count: > 0 } array when depth < MaxDepth => (objects.Resolve(array[0]) as PdfName)?.Value switch
-        {
-            "ICCBased" when array.Count > 1 && objects.Resolve(array[1]) is PdfStream profile && objects.Get(profile, "N") is PdfNumber n => n.IntValue,
-            "CalGray" or "Indexed" or "I" or "Separation" => 1,
-            "CalRGB" or "Lab" => 3,
-            "DeviceN" when array.Count > 1 && objects.Resolve(array[1]) is PdfArray inks => inks.Count,
-            _ => Components(objects.Resolve(array[0]), depth + 1),
-        },
-        _ => null,
+        ["DeviceGray"] = 1, ["G"] = 1, ["CalGray"] = 1, ["Indexed"] = 1, ["I"] = 1, ["Separation"] = 1,
+        ["DeviceRGB"] = 3, ["RGB"] = 3, ["CalRGB"] = 3, ["Lab"] = 3, ["DeviceCMYK"] = 4, ["CMYK"] = 4,
     };
+
+    /// <summary>The number of components of a colour space, null when it cannot be told.</summary>
+    public int? Components(PdfObject? value)
+    {
+        var array = value as PdfArray;
+        var family = array is { Count: > 0 } ? objects.Resolve(array[0]) as PdfName : value as PdfName;
+        if (family is null || Counts.TryGetValue(family.Value, out var count))
+        {
+            return family is null ? null : Counts[family.Value];
+        }
+
+        return array is { Count: > 1 } ? objects.Resolve(array[1]) switch
+        {
+            PdfStream profile when family.Value == "ICCBased" && objects.Get(profile, "N") is PdfNumber n => n.IntValue,
+            PdfArray inks when family.Value == "DeviceN" => inks.Count,
+            _ => null,
+        }
+        : null;
+    }
 
     private PdfObject? Family(string family, PdfArray array, PdfDictionary? resources, int depth)
     {
         PdfObject? Part(int index) => index < array.Count ? objects.Resolve(array[index]) : null;
         PdfObject Named(params PdfObject?[] parts) => new PdfArray([PdfName.Of(family), .. parts.Select(p => p ?? PdfNull.Instance)]);
-        switch (family)
+        return family switch
         {
-            case "ICCBased" when Part(1) is PdfStream profile:
-                return Named(objects.Once(profile, null, () => objects.Copied(objects.Data.Profile(profile), profile, "N", "Range").Set("Alternate", Space(objects.Get(profile, "Alternate"), resources, depth + 1))));
-            case "CalGray" or "CalRGB" or "Lab" when Part(1) is PdfDictionary parameters:
-                return Named(objects.Copied(new PdfDictionary(), parameters, "WhitePoint", "BlackPoint", "Gamma", "Matrix", "Range"));
-            case "Indexed" or "I" when Part(2) is PdfNumber high:
-                var table = Part(3) switch { PdfString text => text.Bytes, PdfStream stream => objects.Context.Store.ReadBytes(stream, out _) ?? [], _ => [] };
-                return Named(Space(Part(1), resources, depth + 1), high, Cut(table, high, Components(Part(1)) ?? 4));
-            case "Separation":
-                return Named(Ink(Part(1)), Space(Part(2), resources, depth + 1), Function(Part(3)));
-            case "DeviceN" when Part(1) is PdfArray inks:
-                return Named(new PdfArray(inks.Items.Select(i => Ink(objects.Resolve(i)))), Space(Part(2), resources, depth + 1), Function(Part(3)));
-            case "Pattern":
-                return Named(Space(Part(1), resources, depth + 1));
-            default:
-                return Space(PdfName.Of(family), resources, depth + 1);
-        }
+            "ICCBased" when Part(1) is PdfStream profile => Named(Profile(profile, resources, depth)),
+            "CalGray" or "CalRGB" or "Lab" when Part(1) is PdfDictionary parameters => Named(objects.Copied(new PdfDictionary(), parameters, "WhitePoint", "BlackPoint", "Gamma", "Matrix", "Range")),
+            "Indexed" or "I" when Part(2) is PdfNumber high => Named(Space(Part(1), resources, depth + 1), high, Cut(Table(Part(3)), high, Components(Part(1)) ?? 4)),
+            "Separation" or "DeviceN" => Named(Inks(Part(1)), Space(Part(2), resources, depth + 1), Function(Part(3))),
+            "Pattern" => Named(Space(Part(1), resources, depth + 1)),
+            _ => Space(PdfName.Of(family), resources, depth + 1),
+        };
     }
+
+    private PdfObject Profile(PdfStream profile, PdfDictionary? resources, int depth) =>
+        objects.Once(profile, null, () => objects.Copied(objects.Data.Profile(profile), profile, "N", "Range").Set("Alternate", Space(objects.Get(profile, "Alternate"), resources, depth + 1)));
+
+    private byte[] Table(PdfObject? value) => value switch
+    {
+        PdfString text => text.Bytes,
+        PdfStream stream => objects.Context.Store.ReadBytes(stream, out _) ?? [],
+        _ => [],
+    };
+
+    private PdfObject Inks(PdfObject? value) => value is PdfArray inks ? new PdfArray(inks.Items.Select(i => Ink(objects.Resolve(i)))) : Ink(value);
 
     // The colours the indexes can name, no more; a table can still spell a text.
     private PdfString Cut(byte[] table, PdfNumber high, int components)

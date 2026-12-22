@@ -90,6 +90,14 @@ public sealed class PdfDisplayedContentTests
             { "<< /Font << /F1 7 0 R >> /ColorSpace << /C1 [/Separation /TOPSECRET /DeviceGray << /FunctionType 2 /Domain [0 1] /N 1 /C0 [1] /C1 [0] >>] >> >>", spot, [] },
             { "<< /Font << /F1 7 0 R >> /ColorSpace << /C1 [/Separation /Black /DeviceGray 8 0 R] >> >>", spot, [Raw("/FunctionType 4 /Domain [0 1] /Range [0 1]", "{ % TOPSECRET\n1 exch sub } TOPSECRET")] },
             { "<< /Font << /F1 7 0 R >> /ColorSpace << /C1 [/ICCBased 8 0 R] >> >>", spot, [RawPdf.Stream("/N 1 /Alternate /DeviceGray", profile)] },
+            { Colours("[/CalRGB << /WhitePoint [0.95 1 1.09] /Note (TOPSECRET) >>]"), "/C1 cs 0.5 0.2 0.1 sc 20 100 30 30 re f", [] },
+            { Colours("[/Lab << /WhitePoint [0.95 1 1.09] /Range [-90 90 -90 90] /Note (TOPSECRET) >>]"), "/C1 cs 50 20 10 sc 20 100 30 30 re f", [] },
+            { Colours("[/Indexed /DeviceRGB 1 (\\000\\100\\200\\300\\020\\040TOPSECRET)]"), "/C1 cs 1 sc 20 100 30 30 re f", [] },
+            { Colours("[/Indexed [/ICCBased 9 0 R] 1 8 0 R]"), "/C1 cs 1 sc 20 100 30 30 re f", [Raw("", "abcdefTOPSECRET"), RawPdf.Stream("/N 3 /Alternate /DeviceRGB", Bytes(new byte[36], "acsp", new byte[92], "TOPSECRET"))] },
+            { Colours("[/Indexed [/DeviceN [/Cyan /TOPSECRET] /DeviceRGB 8 0 R] 1 (abcd)]"), "/C1 cs 1 sc 20 100 30 30 re f", [Raw("/FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1]", "{ 0.5 }")] },
+            { Colours("[/Pattern /DeviceRGB] /C2 [/TOPSECRET]"), "/C1 cs 1 0 0 sc 20 100 30 30 re f /C2 cs 0 0 1 rg 60 100 9 9 re f", [] },
+            { Colours("/DeviceRGB"), "[3 2] 0 d /TOPSECRET ri /Perceptual ri 20 100 30 30 re S /TOPSECRET gs /TOPSECRET sh (TOPSECRET) d", [] },
+            { WithForm, draw, [Raw("/Type /XObject /Subtype /Image /Width 8 /Height 1 /ImageMask true /Filter /CCITTFaxDecode /DecodeParms << /K -1 /Columns 8 /Rows 1 /BlackIs1 true /Note (TOPSECRET) >>", "\u0080\0\u0080\0")] },
             { FontOnly, Square + "% TOPSECRET\nBX (TOPSECRET) xy EX 0 0 9 9 re (TOPSECRET) f", [] },
             { FontTwo, "BT /F3 12 Tf 20 100 Td (A) Tj ET", ["<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Differences [90 /TOPSECRET] >> /ToUnicode 9 0 R >>", Raw("", "1 beginbfchar <5A> <0054004F0050005300450043005200450054> endbfchar")] },
             { FontTwo, "BT /F3 20 Tf 20 100 Td (a) Tj ET", [Type3("9 0 R").Replace("/CharProcs <<", "/CharProcs << /TOPSECRET 10 0 R", StringComparison.Ordinal), Raw("", "1000 0 0 0 500 500 d1 0 0 500 500 re f"), Raw("", GlyphOfText)] },
@@ -106,6 +114,86 @@ public sealed class PdfDisplayedContentTests
 
         AssertGone(source, result);
         Assert.Equal(Pixels(source, 2), Pixels(result.Pdf, 2));
+    }
+
+    private static string Colours(string spaces) => "<< /Font << /F1 7 0 R >> /ColorSpace << /C1 " + spaces + " >> >>";
+
+    [Fact]
+    public void The_symbols_pages_of_a_scan_share_lose_their_comments()
+    {
+        byte[] Part(int number, int type, int page, byte[] data) => Bytes(Number(number), type, 0, page, Number(data.Length), data);
+        var kept = Part(0, 53, 0, Bytes(new byte[8]));
+        var source = TwoPages(Public + SecretText, Public + DrawImage, WithForm,
+        [
+            RawPdf.Stream("/Type /XObject /Subtype /Image /Width 8 /Height 8 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /JBIG2Decode /DecodeParms << /JBIG2Globals 9 0 R /Note (TOPSECRET) >>", Part(2, 48, 1, new byte[19])),
+            RawPdf.Stream("", Bytes(kept, Part(1, 62, 0, Bytes("\u0020\0\0\0TOPSECRET\0\0")))),
+        ]);
+
+        var result = Displayed(source);
+
+        AssertGone(source, result);
+        var store = PdfDocument.Open(result.Pdf).Store;
+        var image = store.ObjectNumbers.Select(n => store.Resolve(new PdfReference(n, 0))).OfType<PdfStream>().Single(s => store.Get(s, "Subtype") is PdfName { Value: "Image" });
+        Assert.Equal(kept, store.Get<PdfStream>(store.Get<PdfDictionary>(image, "DecodeParms"), "JBIG2Globals") is { } globals ? store.DecodeBytes(globals) : null);
+    }
+
+    [Theory]
+    [InlineData("9 0 R", "Codes")]
+    [InlineData("/UniGB-UCS2-H", "UniGB-UCS2-H")]
+    [InlineData("/TOPSECRET-H", "Identity-H")]
+    public void The_character_map_of_a_font_keeps_the_codes_shown_and_no_word(string encoding, string expected)
+    {
+        var source = TwoPages(Public + SecretText, Public + "BT /F3 12 Tf 20 100 Td <00410042> Tj ET", FontTwo,
+        [
+            $"<< /Type /Font /Subtype /Type0 /BaseFont /Arial /Encoding {encoding} /ToUnicode 10 0 R /DescendantFonts [<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Arial /CIDSystemInfo << /Registry (Adobe) /Ordering (TOPSECRET) /Supplement 0 >> /DW 600 >>] >>",
+            Raw("/Type /CMap /CMapName /TOPSECRET", "% TOPSECRET\nbegincmap 1 begincodespacerange <0000> <FFFF> endcodespacerange 1 begincidrange <0000> <00FF> 5 endcidrange endcmap"),
+            Raw("", "1 begincodespacerange <0000> <FFFF> endcodespacerange 1 beginbfrange <0041> <0042> <0041> endbfrange"),
+        ]);
+
+        var result = Displayed(source);
+
+        AssertGone(source, result);
+        var page = PdfDocument.Open(result.Pdf).GetPage(2);
+        Assert.EndsWith("AB", string.Concat(page.Letters.Select(l => l.Value)), StringComparison.Ordinal);
+        Assert.Equal(PdfDocument.Open(source).GetPage(2).Letters.Select(l => Math.Round(l.X, 2)), page.Letters.Select(l => Math.Round(l.X, 2)));
+        var everything = string.Join('\n', PdfDocument.Open(result.Pdf).Store.ObjectNumbers.Select(n => PdfDocument.Open(result.Pdf).Store.Resolve(new PdfReference(n, 0))).OfType<PdfDictionary>().Select(d => (d["Encoding"] as PdfName)?.Value ?? (d["CMapName"] as PdfName)?.Value));
+        Assert.Contains(expected, everything, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("1 (a \\) (b) c) 2", "1 () 2")]
+    [InlineData("(Adobe) (Adobf)", "(Adobe) ()")]
+    [InlineData("1 % (note\r2 (cut", "1 \n\r2 ()")]
+    [InlineData("1 % note", "1 \n")]
+    public void A_program_loses_its_comments_and_the_strings_that_name_nothing(string program, string expected) =>
+        Assert.Equal(expected, Encoding.Latin1.GetString(DisplayedPrograms.WithoutComments(Encoding.Latin1.GetBytes(program))));
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("nothing")]
+    [InlineData("\u00FF\u00D8nothing")]
+    [InlineData("\u00FF\u00D8\u00FF\u00FE\0")]
+    [InlineData("\u00FF\u00D8\u00FF\u00FE\0\u0040cut")]
+    [InlineData("\u00FF\u0040\u00FF\u0051\0\u0040cut")]
+    public void A_damaged_picture_is_not_said_to_be_cleaned(string data)
+    {
+        Assert.Null(DisplayedPictures.Jpeg(Encoding.Latin1.GetBytes(data), Stream.Null));
+    }
+
+    [Theory]
+    [InlineData("/ColorSpace << /C1 [/ICCBased 8 0 R] >>", "/C1 cs 0.5 0.2 0.1 sc 20 100 30 30 re f", "/N 3 /Alternate /DeviceRGB")]
+    [InlineData("/XObject << /X1 8 0 R >>", "/X1 Do", "/Type /XObject /Subtype /Image /Width 8 /Height 8 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode")]
+    [InlineData("/XObject << /X1 8 0 R >>", "/X1 Do", "/Type /XObject /Subtype /Image /Width 8 /Height 8 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /JPXDecode")]
+    [InlineData("/XObject << /X1 8 0 R >>", "/X1 Do", "/Type /XObject /Subtype /Image /Width 8 /Height 8 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode")]
+    [InlineData("/Font << /F1 7 0 R /F3 << /Type /Font /Subtype /TrueType /BaseFont /Arial /FontDescriptor << /Type /FontDescriptor /FontName /Arial /Flags 32 /FontFile2 8 0 R >> >> >>", "BT /F3 9 Tf (a) Tj ET", "")]
+    [InlineData("/Font << /F1 7 0 R /F3 << /Type /Font /Subtype /Type1 /BaseFont /Arial /FontDescriptor << /Type /FontDescriptor /FontName /Arial /Flags 32 /FontFile3 8 0 R >> >> >>", "BT /F3 9 Tf (a) Tj ET", "/Subtype /Type1C")]
+    public void Displayed_data_nobody_understands_is_never_kept_in_silence(string resources, string content, string entries)
+    {
+        var source = TwoPages(Public + SecretText, Public + content, $"<< {(resources.Contains("/F1", StringComparison.Ordinal) ? string.Empty : "/Font << /F1 7 0 R >>")} {resources} >>", [Raw(entries, "damaged TOPSECRET data")]);
+
+        var result = Displayed(source);
+
+        Assert.Contains(result.GapDetails, g => g.Code == "RedactUnreadableContentKept");
     }
 
     private static byte[] Segment(byte marker, string data) => Bytes(0xFF, (int)marker, 0, data.Length + 2, data);
@@ -128,6 +216,7 @@ public sealed class PdfDisplayedContentTests
             { "DCTDecode", Bytes(start, Segment(0xFE, "TOPSECRET"), pixels, end), Bytes(start, pixels, end) },
             { "DCTDecode", Bytes(start, Segment(0xE1, "Exif\0\0TOPSECRET"), Segment(0xEE, "Adobe\0d\0\0\0\0\u0001TOPSECRET"), pixels, end, "TOPSECRET"), Bytes(start, Segment(0xEE, "Adobe\0d\0\0\0\0\u0001"), pixels, end) },
             { "DCTDecode", Bytes(start, Segment(0xE0, "JFIF\0\u0001\u0001\0\0\u0001\0\u0001\u0003\u0001TOPSECRET"), pixels, end), Bytes(start, Segment(0xE0, "JFIF\0\u0001\u0001\0\0\u0001\0\u0001\0\0"), pixels, end) },
+            { "DCTDecode", Bytes(start, 0xFF, Segment(0xFE, "TOPSECRET"), pixels), Bytes(start, pixels) },
             { "JPXDecode", Bytes(0xFF, 0x4F, codestream, comment, Tile(comment)), Bytes(0xFF, 0x4F, codestream, Tile([])) },
             { "JPXDecode", Bytes(boxes, Box("xml ", Bytes("<a>TOPSECRET</a>")), Box("jp2c", Bytes(0xFF, 0x4F, codestream, Tile([])))), Bytes(boxes, Box("jp2c", Bytes(0xFF, 0x4F, codestream, Tile([])))) },
             { "JBIG2Decode", Bytes(page, Part(1, 62, "\u0020\0\0\0TOPSECRET\0\0"), last), Bytes(page, last) },

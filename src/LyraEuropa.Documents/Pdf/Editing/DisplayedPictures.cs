@@ -82,11 +82,14 @@ internal static class DisplayedPictures
     // Writes a segment, or the part of it that decoding needs.
     private static void Segment(ReadOnlySpan<byte> segment, byte marker, MemoryStream output, Stream dropped)
     {
+        if (marker is (>= 0xC0 and <= 0xCF) or (>= 0xDA and <= 0xDD))
+        {
+            output.Write(segment);
+            return;
+        }
+
         switch (marker)
         {
-            case >= 0xC0 and <= 0xCF or 0xDA or 0xDB or 0xDC or 0xDD:
-                output.Write(segment);
-                break;
             case 0xE0 when segment.Length >= 16 && segment[4..].StartsWith("JFIF\0"u8):
                 output.Write([0xFF, 0xE0, 0, 16, .. segment[4..16], 0, 0]);
                 dropped.Write(segment.Length > 18 ? segment[18..] : []);
@@ -237,18 +240,15 @@ internal static class DisplayedPictures
             at = end;
         }
 
-        if (at < 0)
-        {
-            return null;
-        }
+        return at < 0 ? null : Ended(data, at, output, dropped);
+    }
 
-        if (at + 2 <= data.Length && data[at] == 0xFF && data[at + 1] == 0xD9)
-        {
-            output.Write(data, at, 2);
-            at += 2;
-        }
-
-        Drop(data.AsSpan(at), dropped);
+    // The marker that ends the picture; what follows it is not a part of it.
+    private static byte[] Ended(byte[] data, int at, MemoryStream output, Stream dropped)
+    {
+        var end = at + 2 <= data.Length && data[at] == 0xFF && data[at + 1] == 0xD9 ? at + 2 : at;
+        output.Write(data, at, end - at);
+        Drop(data.AsSpan(end), dropped);
         return output.ToArray();
     }
 

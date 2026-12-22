@@ -188,25 +188,14 @@ internal sealed class DisplayedContent(DisplayedObjects objects, PdfDictionary? 
             case "Tj" or "TJ" or "'" or "\"":
                 Show(op, operands);
                 break;
-            case "Do" when last is PdfName name:
-                Draw(name);
-                break;
             case "BI":
                 Inline(operation);
                 break;
-            case "gs" when last is PdfName name && Resource("ExtGState", name) is PdfDictionary state:
-                _state.Font = objects.Get<PdfArray>(state, "Font") is { Count: 2 } font ? objects.Resolve(font[0]) as PdfDictionary : _state.Font;
-                _state.FontSize = objects.Get<PdfArray>(state, "Font") is { Count: 2 } sized ? PdfNumber.ValueOf(objects.Resolve(sized[1])) : _state.FontSize;
-                Emit(op, Name("ExtGState", name, () => objects.State(state, resources)));
+            case "Do" or "gs" or "sh" when last is PdfName name:
+                Resourced(op, name);
                 break;
-            case "sh" when last is PdfName name && !IsHidden:
-                Emit(op, Name("Shading", name, () => objects.Shading(Resource("Shading", name), resources)));
-                break;
-            case "Tf" when last is PdfNumber size && operands.Count > 1 && operands[^2] is PdfName name:
-                Select(name, size);
-                break;
-            case "d" when last is PdfNumber phase && operands.Count > 1 && operands[^2] is PdfArray dashes:
-                Emit(op, new PdfArray(dashes.Items.OfType<PdfNumber>()), phase);
+            case "Tf" or "d" when operands.Count > 1 && last is PdfNumber value:
+                Set(operands[^2], value);
                 break;
             case "ri":
                 Emit(op, DisplayedObjects.Known(last, DisplayedNames.Intents));
@@ -214,6 +203,40 @@ internal sealed class DisplayedContent(DisplayedObjects objects, PdfDictionary? 
             default:
                 Color(op, operands);
                 break;
+        }
+    }
+
+    private void Resourced(string op, PdfName name)
+    {
+        if (op == "Do")
+        {
+            Draw(name);
+        }
+        else if (op == "sh")
+        {
+            Emit(op, IsHidden ? null : Name("Shading", name, () => objects.Shading(Resource("Shading", name), resources)));
+        }
+        else if (Resource("ExtGState", name) is PdfDictionary state)
+        {
+            if (objects.Get<PdfArray>(state, "Font") is { Count: 2 } font)
+            {
+                (_state.Font, _state.FontSize) = (objects.Resolve(font[0]) as PdfDictionary, PdfNumber.ValueOf(objects.Resolve(font[1])));
+            }
+
+            Emit(op, Name("ExtGState", name, () => objects.State(state, resources)));
+        }
+    }
+
+    // The font and its size, or the dashes of a line and where they start.
+    private void Set(PdfObject what, PdfNumber value)
+    {
+        if (what is PdfName font)
+        {
+            Select(font, value);
+        }
+        else if (what is PdfArray dashes)
+        {
+            Emit("d", new PdfArray(dashes.Items.OfType<PdfNumber>()), value);
         }
     }
 

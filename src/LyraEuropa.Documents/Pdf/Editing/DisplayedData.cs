@@ -28,9 +28,22 @@ internal sealed class DisplayedData(RedactionContext context, RedactionLosses lo
     /// <summary>A stream with its data alone, no entry but those of its filters.</summary>
     public PdfStream Clean(PdfStream source) => Written(source, long.MaxValue);
 
-    /// <summary>A stream whose decoded data <paramref name="change"/> rewrites; the data is kept when that gives null.</summary>
-    public PdfStream Changed(PdfStream source, Func<byte[], byte[]?> change) =>
-        Store.ReadBytes(source, out _) is { } data && change(data) is { } changed ? RedactionContext.Compressed(changed) : Clean(source);
+    /// <summary>A stream whose decoded data <paramref name="change"/> rewrites; the data is kept when that gives null, and
+    /// reported: nobody can say what it holds.</summary>
+    public PdfStream Changed(PdfStream source, Func<byte[], byte[]?> change)
+    {
+        if (Store.ReadBytes(source, out _) is { } data)
+        {
+            if (change(data) is { } changed)
+            {
+                return RedactionContext.Compressed(changed);
+            }
+
+            context.Gaps.Add(RedactGapCodes.RedactUnreadableContentKept, Page);
+        }
+
+        return Clean(source);
+    }
 
     /// <summary>A program in the syntax of PostScript (a function, a character map) without its comments, its strings
     /// naming a character collection or nothing.</summary>
@@ -211,6 +224,11 @@ internal sealed class DisplayedData(RedactionContext context, RedactionLosses lo
             foreach (var text in RedactionTextForms.Of(data).Where(_ => !context.Removed.IsEmpty))
             {
                 context.Check(text, Page);
+            }
+
+            if (Full(filter) != "CCITTFaxDecode")
+            {
+                context.Gaps.Add(RedactGapCodes.RedactUnreadableContentKept, Page);
             }
         }
 

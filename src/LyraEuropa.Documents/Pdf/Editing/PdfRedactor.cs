@@ -68,7 +68,7 @@ public sealed record PdfRedactionResult(byte[] Pdf, int RemovedGlyphs, string Re
 /// or more, a capital or a digit, and are not very common, and removed lines of eight characters or more. Not reported: other
 /// words that a page still shows, inside a longer word or spelled otherwise included
 /// (<see cref="RedactText(PdfDocument, string, bool, PdfRedactionOptions)"/> looks for a given text); words inside images or
-/// drawn as outlines; text a page draws outside its edges or behind something else.</para>
+/// drawn as outlines; text a page draws outside its edges or behind something else; what follows the pixels of a fax (CCITT) image.</para>
 /// <para>When everything is kept, also reported: removed text that notes, links, fields, scripts, hidden descriptions or
 /// comments repeat, whatever the case, percent, script and character escapes decoded; what only resembles it (a word inside a longer
 /// one, from five letters, or four with a capital or a digit; a word of two or three letters that is a line of its own or has a

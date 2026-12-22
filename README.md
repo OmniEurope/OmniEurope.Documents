@@ -83,7 +83,8 @@ shows (words of four letters or more with a capital or a digit, except very comm
 or more); what `RedactText` was asked for and did not redact; and letters whose font does not say what they are.
 Not detected: shorter or lower-case words that a page still shows, a removed word that a page shows inside a longer one or
 spelled otherwise (search each name with `RedactText`), words inside images or drawn as outlines, and text that a page
-draws outside its edges or behind something else, which stays. Not removed: the width of the gap a removed text leaves,
+draws outside its edges or behind something else, or bytes added after the pixels of a fax (CCITT) image, which stay. Damaged data that a page draws is kept and
+reported. Not removed: the width of the gap a removed text leaves,
 which hints at its length. The letters that no page uses any more lose their shape in compact (CFF) and composite TrueType
 fonts; a Type 1 font and a simple TrueType font keep theirs.
 

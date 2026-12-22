@@ -72,7 +72,7 @@ internal sealed class PdfFontDecoder
             _defaultWidth = store.Number(descendant, "DW", 1000);
             ReadCidWidths(store, store.Get<PdfArray>(descendant, "W"));
             IsVertical = RunsDown(store, encoding, _encoding);
-            IsPlaced = encoding is PdfName name ? IsIdentity(name) || (_ucs2Encoding && !HasMetrics(store, descendant)) : _encoding.HasCodeSpaces;
+            IsPlaced = Places(store, encoding, descendant);
             if (IsVertical)
             {
                 _defaultVertical = DefaultVertical(store, descendant);
@@ -99,13 +99,18 @@ internal sealed class PdfFontDecoder
             }
 
             _isSymbol = SymbolFonts.Any(name => BaseFont.Contains(name, StringComparison.OrdinalIgnoreCase));
-            _isGuessed = !_isSymbol && !IsType3 && (isUnknown || HasCodesOfItsOwn(store, font, Descriptor));
+            _isGuessed = isUnknown || HasCodesOfItsOwn(store, font, Descriptor);
         }
 
-        _isEmbedded = store.Get(Descriptor, "FontFile") is PdfStream || store.Get(Descriptor, "FontFile2") is PdfStream || store.Get(Descriptor, "FontFile3") is PdfStream;
+        _isEmbedded = Array.Exists(ProgramKeys, key => store.Get(Descriptor, key) is PdfStream);
         Ascent = Math.Clamp(store.Number(Descriptor, "Ascent", 750) / 1000, 0.3, 1.5);
         Descent = Math.Clamp(store.Number(Descriptor, "Descent", -250) / 1000, -0.8, 0);
     }
+
+    private static readonly string[] ProgramKeys = ["FontFile", "FontFile2", "FontFile3"];
+
+    private bool Places(PdfObjectStore store, PdfObject? encoding, PdfDictionary? descendant) =>
+        encoding is PdfName name ? IsIdentity(name) || (_ucs2Encoding && !HasMetrics(store, descendant)) : _encoding is { HasCodeSpaces: true };
 
     private static PdfCMap? Map(PdfObjectStore store, PdfObject? value) => value is PdfStream stream ? Safe(() => PdfCMap.Parse(store.DecodeBytes(stream))) : null;
 
@@ -274,8 +279,11 @@ internal sealed class PdfFontDecoder
             return !_isSymbol && GlyphNames.ToUnicode(name) is null && !Array.Exists(SignNames, sign => name.StartsWith(sign, StringComparison.Ordinal));
         }
 
-        return _isGuessed || (_isEmbedded && !_isSymbol && code < 256 && _simpleTable?[code] is null);
+        return !_isSymbol && ((_isGuessed && !IsType3) || IsAbsent(code));
     }
+
+    // A code that the encoding of an embedded font leaves out.
+    private bool IsAbsent(uint code) => _isEmbedded && code < 256 && _simpleTable?[code] is null;
 
     private bool IsNoCharacter(char c) => c is '\uFFFD' or (>= '\uE000' and <= '\uF8FF')
         ? !(IsSymbolic && c is >= '\uF000' and <= '\uF0FF')
