@@ -4,7 +4,7 @@ using LyraEuropa.Documents.Pdf.Reading;
 
 namespace LyraEuropa.Documents.Pdf.Text;
 
-/// <summary>An operator of a content stream with its operands; inline images carry their dictionary and data.</summary>
+/// <summary>An operator of a content stream with the operands it takes; inline images carry their dictionary and data.</summary>
 internal readonly record struct ContentOperation(string Operator, IReadOnlyList<PdfObject> Operands, byte[]? InlineData = null)
 {
     /// <summary>Where the operation starts in the content it was read from.</summary>
@@ -40,9 +40,28 @@ internal readonly record struct Matrix(double A, double B, double C, double D, d
     private static double Value(PdfObject value) => value is PdfNumber n ? n.Value : 0;
 }
 
-/// <summary>Reads the operations of a content stream; never throws on malformed content.</summary>
+/// <summary>Reads the operations of a content stream; never throws on malformed content. An operator takes its last
+/// operands, as viewers read it: those left over before them are dropped here, so that whoever extracts, draws or
+/// rewrites the content sees the same thing.</summary>
 internal static class ContentStreamReader
 {
+    // How many operands each operator takes (ISO 32000-1 annex A). Missing here: sc, SC, scn and SCN, whose count is that
+    // of the colour space in force, and the operators nobody knows, which keep all they are given.
+    private static readonly Dictionary<string, int> Taken = new(StringComparer.Ordinal)
+    {
+        ["q"] = 0, ["Q"] = 0, ["h"] = 0, ["S"] = 0, ["s"] = 0, ["f"] = 0, ["F"] = 0, ["f*"] = 0, ["B"] = 0, ["B*"] = 0, ["b"] = 0, ["b*"] = 0,
+        ["n"] = 0, ["W"] = 0, ["W*"] = 0, ["BT"] = 0, ["ET"] = 0, ["T*"] = 0, ["EMC"] = 0, ["BX"] = 0, ["EX"] = 0,
+        ["w"] = 1, ["J"] = 1, ["j"] = 1, ["M"] = 1, ["ri"] = 1, ["i"] = 1, ["gs"] = 1, ["Tc"] = 1, ["Tw"] = 1, ["Tz"] = 1, ["TL"] = 1, ["Tr"] = 1, ["Ts"] = 1,
+        ["Tj"] = 1, ["TJ"] = 1, ["'"] = 1, ["CS"] = 1, ["cs"] = 1, ["G"] = 1, ["g"] = 1, ["sh"] = 1, ["Do"] = 1, ["MP"] = 1, ["BMC"] = 1,
+        ["d"] = 2, ["m"] = 2, ["l"] = 2, ["Tf"] = 2, ["Td"] = 2, ["TD"] = 2, ["d0"] = 2, ["DP"] = 2, ["BDC"] = 2,
+        ["\""] = 3, ["RG"] = 3, ["rg"] = 3,
+        ["v"] = 4, ["y"] = 4, ["re"] = 4, ["K"] = 4, ["k"] = 4,
+        ["cm"] = 6, ["c"] = 6, ["Tm"] = 6, ["d1"] = 6,
+    };
+
+    private static PdfObject[] Last(List<PdfObject> operands, string op) =>
+        Taken.TryGetValue(op, out var count) && count < operands.Count ? [.. operands.Skip(operands.Count - count)] : [.. operands];
+
     public static IEnumerable<ContentOperation> Read(byte[] content)
     {
         var lexer = new PdfLexer(content);
@@ -60,7 +79,7 @@ internal static class ContentStreamReader
 
             if (token.Kind == PdfTokenKind.Keyword && token.Text is not ("true" or "false" or "null"))
             {
-                var operation = token.Text == "BI" ? ReadInlineImage(lexer, parser) : new ContentOperation(token.Text, operands.ToArray());
+                var operation = token.Text == "BI" ? ReadInlineImage(lexer, parser) : new ContentOperation(token.Text, Last(operands, token.Text));
                 yield return operation with { Start = start, End = lexer.Position };
                 operands.Clear();
                 first = null;

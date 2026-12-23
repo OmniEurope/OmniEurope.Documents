@@ -76,12 +76,24 @@ internal static class PdfLeakScan
         }
 
         var shown = new StringBuilder();
-        foreach (var operand in ContentStreamReader.Read(data).SelectMany(o => o.Operands))
+        var everyOperand = new StringBuilder();
+        foreach (var operation in ContentStreamReader.Read(data))
         {
-            Append(operand, shown);
+            foreach (var operand in operation.Operands)
+            {
+                Append(operand, shown);
+            }
+
+            // The operands no operator takes are stored all the same.
+            var lexer = new PdfLexer(data, operation.Start);
+            while (operation.InlineData is null && lexer.Position < operation.End && lexer.Next() is { Kind: not PdfTokenKind.End } token)
+            {
+                everyOperand.Append(token.Value is PdfString text ? Encoding.Latin1.GetString(text.Bytes) : string.Empty);
+            }
         }
 
         look(where + " (content strings)", shown.ToString());
+        look(where + " (strings before every operator)", everyOperand.ToString());
     }
 
     private static void Append(PdfObject operand, StringBuilder shown)

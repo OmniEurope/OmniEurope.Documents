@@ -2,6 +2,14 @@
 
 Notable changes to this project are documented here, following the Keep a Changelog format.
 
+## [Unreleased]
+
+### Security
+
+- An operator of a page given one operand too many (`(x) 1 0 0 1 72 700 Tm`, `9 72 700 Td`, `/Other /Drawing Do`) was read with its first operands, while viewers take the last ones.
+  `PdfRedactor` then looked for the text or the drawing in the wrong place and left it under the area, only covered, without a gap. Text extraction and rendering were wrong in the same
+  way. Every operator now takes its last operands, wherever the content is read. Redact such files again, from the original.
+
 ## [1.1.0] - 2026-12-23
 
 ### Security
