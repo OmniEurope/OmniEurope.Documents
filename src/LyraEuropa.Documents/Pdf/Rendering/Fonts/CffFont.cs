@@ -73,6 +73,9 @@ internal sealed class CffFont
     /// <summary>Glyph names by code, when the font carries its own encoding.</summary>
     public Dictionary<int, string>? BuiltInEncoding { get; }
 
+    /// <summary>Whether the program of a glyph asked for was given up before its end.</summary>
+    public bool HasUnfinishedGlyph { get; private set; }
+
     public GlyphShape? Outline(int glyph)
     {
         if (glyph < 0 || glyph >= _charStrings.Count)
@@ -91,6 +94,7 @@ internal sealed class CffFont
         var (start, end) = _charStrings[glyph];
         var program = new Type2CharString(_data, _globalSubrs, local.Subrs);
         var commands = program.Run(start, end, local.NominalWidth);
+        HasUnfinishedGlyph |= program.IsUnfinished;
         if (program.Parts is not { } parts || IsCid || depth >= MaxParts)
         {
             return commands;

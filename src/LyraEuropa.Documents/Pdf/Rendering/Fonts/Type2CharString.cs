@@ -29,6 +29,9 @@ internal sealed class Type2CharString(byte[] data, List<(int Start, int End)> gl
     /// <summary>The glyphs the program asks for beside what it draws: null for most.</summary>
     public AccentedLetter? Parts { get; private set; }
 
+    /// <summary>Whether the program asked for more steps than a glyph takes: it was given up, and draws nothing.</summary>
+    public bool IsUnfinished => _steps > MostSteps;
+
     public List<GlyphCommand> Run(int start, int end, double nominalWidth)
     {
         _ = nominalWidth;
@@ -40,7 +43,7 @@ internal sealed class Type2CharString(byte[] data, List<(int Start, int End)> gl
         }
 
         Close();
-        if (_steps > MostSteps)
+        if (IsUnfinished)
         {
             // Part of a letter would pass for another one: it draws nothing.
             _commands.Clear();

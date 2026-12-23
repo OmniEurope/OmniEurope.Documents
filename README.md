@@ -135,7 +135,10 @@ Not reported, so read the pages before you send the document:
   removed text and reported when they repeat it, letters of a ligature put together (`Z_u_r_k`, `uni005A00750072006B`,
   `u005A_u0075_u0072_u006B`, `Zu_rk.liga`); those of a Type 3 font that repeat it are replaced. Not recognised: the name of one letter or sign that is
   also a word (`seven`, `minute`), the usual endings after a dot (`.case`, `.sc`), a word spelled by the names of several glyphs, and a ligature of
-  letters whose names the package does not know (`afii57664`, `Acyrillic`);
+  letters whose names the package does not know (`afii57664`, `Acyrillic`). A Type 1 font is read
+  in all its segments, without trusting the lengths the document gives; when its list of glyphs cannot be followed to its end (a wrong length in the
+  font itself, for one), or when something other than the usual zeros comes after it, `RedactUnreadableContentKept` says so. The names of its own
+  encoding are those written `dup 65 /A put`;
 - a date followed by an amount, read as one number against another date and amount: the last eight digits of `15/04/2026  11 400,91` up to
   the thousands (`04202611`) are not looked for in `16/04/2026  11 999,00`. The date and the amount are each looked for, and
   the eight digits written any other way are found.

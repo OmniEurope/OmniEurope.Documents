@@ -223,13 +223,14 @@ internal static class DisplayedPrograms
         var limit = font.AsSpan().IndexOf("eexec"u8);
         limit = limit < 0 ? font.Length : limit;
 
-        // A font cut in segments starts with the length of the first one, which any byte may write.
-        var first = font is [0x80, _, _, _, _, _, ..] ? 6 : 0;
+        // A font cut in segments has the length of each one before it, which any byte may write.
+        var headers = Type1Program.Segments(font).Select(s => s.Start - Type1Program.HeaderLength).ToHashSet();
+        var first = font is [0x80, _, _, _, _, _, ..] ? Type1Program.HeaderLength : 0;
         for (var at = EndOfComment(font, first); at < limit;)
         {
             var start = at;
-            at = font[at] switch { (byte)'%' => EndOfComment(font, at), (byte)'(' => EndOfString(font, at), _ => at + 1 };
-            if (at - start > 1 && at <= limit)
+            at = headers.Contains(at) ? at + Type1Program.HeaderLength : font[at] switch { (byte)'%' => EndOfComment(font, at), (byte)'(' => EndOfString(font, at), _ => at + 1 };
+            if (at - start > 1 && at <= limit && !headers.Contains(start))
             {
                 clean.AsSpan(start, at - start).Fill((byte)' ');
                 if (font[start] == '(')
@@ -237,6 +238,12 @@ internal static class DisplayedPrograms
                     (clean[start], clean[at - 1]) = ((byte)'(', (byte)')');
                 }
             }
+        }
+
+        // A comment or a text may go on in the next segment.
+        foreach (var header in headers.Where(h => h < limit))
+        {
+            font.AsSpan(header, Type1Program.HeaderLength).CopyTo(clean.AsSpan(header));
         }
 
         BlankHeading(clean.AsSpan(first..Math.Max(first, Math.Min(EndOfComment(font, first), limit))));

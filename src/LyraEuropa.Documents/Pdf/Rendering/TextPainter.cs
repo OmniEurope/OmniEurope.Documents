@@ -144,7 +144,13 @@ internal sealed class TextPainter(IPaintHost page)
             return;
         }
 
-        if (font.Shape(glyph) is not { } shape)
+        var drawn = font.Shape(glyph);
+        if (font.HasMissingGlyph)
+        {
+            page.Context.Gap(DocumentGap.Of(RenderGapCodes.RenderOperationSkipped));
+        }
+
+        if (drawn is not { } shape)
         {
             return;
         }

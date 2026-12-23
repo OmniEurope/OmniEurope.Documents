@@ -26,11 +26,14 @@ internal sealed class Type1CharString(IReadOnlyList<byte[]> subrs, IReadOnlyDict
     private bool _ended;
     private int _steps;
 
+    /// <summary>Whether the program asked for more steps than a glyph takes: it was given up, and draws nothing.</summary>
+    public bool IsUnfinished => _steps > MostSteps;
+
     public List<GlyphCommand> Run(byte[] program)
     {
         Execute(program, 0);
         Close();
-        if (_steps > MostSteps)
+        if (IsUnfinished)
         {
             // Part of a letter would pass for another one: it draws nothing.
             _commands.Clear();

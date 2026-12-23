@@ -78,7 +78,7 @@ internal static class RenderFonts
 
             if (store.Get(descriptor, "FontFile") is PdfStream type1)
             {
-                return Type1RenderFont.Create(decoder, store.DecodeBytes(type1), (int)store.Number(type1, "Length1"), (int)store.Number(type1, "Length2"));
+                return Type1RenderFont.Create(decoder, store.DecodeBytes(type1), (int)store.Number(type1, "Length1"));
             }
         }
         catch (Exception exception) when (exception is InvalidDataException or NotSupportedException or FormatException or IndexOutOfRangeException or ArgumentException)
@@ -140,6 +140,9 @@ internal abstract class RenderFont(PdfFontDecoder decoder)
 
         return shape;
     }
+
+    /// <summary>Whether a glyph asked for draws nothing because the font program could not be followed or read to its end.</summary>
+    public virtual bool HasMissingGlyph => false;
 
     public virtual Type3Glyph? Procedure(DecodedGlyph glyph) => null;
 

@@ -24,7 +24,7 @@ internal static class EmbeddedEncoding
         try
         {
             var data = store.DecodeBytes(program);
-            return store.Get(descriptor, "FontFile") is PdfStream ? Type1(data, (int)store.Number(program, "Length1", data.Length), out isUnknown) : Compact(Unwrapped(data), out isUnknown);
+            return store.Get(descriptor, "FontFile") is PdfStream ? Type1(data, (int)store.Number(program, "Length1"), out isUnknown) : Compact(Unwrapped(data), out isUnknown);
         }
         catch (Exception exception) when (exception is InvalidDataException or NotSupportedException or IndexOutOfRangeException or ArgumentException or OverflowException or System.Text.RegularExpressions.RegexMatchTimeoutException)
         {
@@ -36,7 +36,7 @@ internal static class EmbeddedEncoding
     // "dup 65 /A put" lines of the clear-text part.
     private static Dictionary<int, string>? Type1(byte[] program, int length, out bool isUnknown)
     {
-        var clear = Encoding.Latin1.GetString(program, 0, Math.Clamp(length, 0, Math.Min(64 * 1024, program.Length)));
+        var clear = Encoding.Latin1.GetString(Type1Program.ReadClear(program, length));
         var names = new Dictionary<int, string>();
         foreach (System.Text.RegularExpressions.Match match in Type1Encoding.Pattern.Matches(clear))
         {

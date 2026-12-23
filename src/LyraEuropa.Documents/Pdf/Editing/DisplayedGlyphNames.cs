@@ -40,7 +40,8 @@ internal sealed class DisplayedGlyphNames(DisplayedObjects objects)
         }
     }
 
-    /// <summary>The names a Type 1 font gives its glyphs, and those of its encoding; it is reported when it has none that can be read.</summary>
+    /// <summary>The names a Type 1 font gives its glyphs, and those of its encoding; it is reported when it has none that can be
+    /// read, or when a part of it that could give others cannot.</summary>
     public void CheckType1(byte[] font)
     {
         if (objects.Context.Removed.IsEmpty)
@@ -48,8 +49,8 @@ internal sealed class DisplayedGlyphNames(DisplayedObjects objects)
             return;
         }
 
-        var names = Type1Font.Names(font);
-        if (names.Count == 0)
+        var names = Type1Font.Names(font, out var isWhole);
+        if (!isWhole)
         {
             objects.Context.Gaps.Add(RedactGapCodes.RedactUnreadableContentKept, objects.Page);
         }

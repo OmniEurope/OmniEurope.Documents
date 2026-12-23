@@ -127,13 +127,13 @@ public sealed class CharStringTests
     public void Type1_fonts_are_read_from_every_packaging(int lenIV, string packaging)
     {
         var square = CharStringAssembler.Type1("0 700 hsbw 100 0 rmoveto 500 0 rlineto 0 600 rlineto closepath 1 callsubr endchar");
-        var (program, length1, length2) = FontPrograms.Type1(
+        var (program, length1, _) = FontPrograms.Type1(
             [CharStringAssembler.Type1("return"), CharStringAssembler.Type1("return")],
             [(".notdef", CharStringAssembler.Type1("0 500 hsbw endchar")), ("A", square)],
             lenIV,
             packaging);
 
-        var font = Type1Font.Parse(program, length1, length2);
+        var font = Type1Font.Parse(program, length1);
 
         Assert.Equal(2, font.Subrs.Count);
         Assert.Equal(square, font.CharStrings["A"]);
@@ -145,13 +145,13 @@ public sealed class CharStringTests
     {
         // "dup 2147483647 1 RD" would grow the table to two billion entries before anything is drawn.
         var ret = CharStringAssembler.Type1("return");
-        var (program, length1, length2) = FontPrograms.Type1(
+        var (program, length1, _) = FontPrograms.Type1(
             [ret, ret, ret, ret],
             [(".notdef", CharStringAssembler.Type1("0 500 hsbw endchar"))],
             lenIV: -1,
             numbers: [0, 2147483647, 99999999999, 65535]);
 
-        var font = Type1Font.Parse(program, length1, length2);
+        var font = Type1Font.Parse(program, length1);
 
         Assert.Equal(65536, font.Subrs.Count);
         Assert.Equal(ret, font.Subrs[0]);
@@ -166,10 +166,10 @@ public sealed class CharStringTests
         var square = CharStringAssembler.Type1("0 700 hsbw 100 0 rmoveto 500 0 rlineto 0 600 rlineto -500 0 rlineto closepath 0 callsubr endchar");
         var acute = CharStringAssembler.Type1("0 0 300 0 sbw 0 0 rmoveto 50 50 rlineto closepath endchar");
         var ret = CharStringAssembler.Type1("return");
-        var (program, length1, length2) = FontPrograms.Type1(
+        var (program, length1, _) = FontPrograms.Type1(
             [ret, CharStringAssembler.Type1("300 0 rlineto return"), ret, ret],
             [(".notdef", CharStringAssembler.Type1("0 500 hsbw endchar")), ("A", square), ("acute", acute), ("test", glyph)]);
-        return Type1Font.Parse(program, length1, length2);
+        return Type1Font.Parse(program, length1);
     }
 
     // A width may come before the four operands, and the end of the program stands for its last operator.

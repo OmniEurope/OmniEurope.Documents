@@ -46,17 +46,17 @@ public sealed class PdfRedactionGlyphNameTests
         "TOPuni0053ECRET",
     ];
 
-    private static List<string> Codes(PdfRedactionResult result) => [.. result.GapDetails.Select(g => g.Code)];
+    internal static List<string> Codes(PdfRedactionResult result) => [.. result.GapDetails.Select(g => g.Code)];
 
     private static string[] With(string name) => [.. Names[..(Named - 1)], name, .. Names[Named..]];
 
-    private static string Simple(string kind, string names) =>
+    internal static string Simple(string kind, string names) =>
         $"<< /Type /Font /Subtype /{kind} /BaseFont /Test {names} /FirstChar 1 /LastChar 2 /Widths [500 500] /FontDescriptor 10 0 R {Letters} >>";
 
-    private static string Described(string file) => $"<< /Type /FontDescriptor /FontName /Test /Flags 4 /{file} 11 0 R >>";
+    internal static string Described(string file) => $"<< /Type /FontDescriptor /FontName /Test /Flags 4 /{file} 11 0 R >>";
 
     // The removed line, then a page that shows the code 1 of the font.
-    private static byte[] Source(string removed, string font, string descriptor, byte[] program, string entries, string shown = "01") =>
+    internal static byte[] Source(string removed, string font, string descriptor, byte[] program, string entries, string shown = "01") =>
         TwoPages($"BT /F1 5 Tf 10 20 Td ({removed}) Tj ET", $"BT /F3 20 Tf 60 150 Td <{shown}> Tj ET", PdfRedactionLetterShapeTests.Fonts, [font, NoFont, descriptor, RawPdf.Stream(entries, program), Map]);
 
     private static byte[] CompactSource(string removed, string name) => Source(removed, Type0("/UniJIS-UTF16-H"), Descendant("CIDFontType0", "FontFile3", "/DW 500"), GeneratedFonts.Compact(With(name), false), "/Subtype /CIDFontType0C", "0008");
