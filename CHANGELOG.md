@@ -9,6 +9,22 @@ Notable changes to this project are documented here, following the Keep a Change
 - An operator of a page given one operand too many (`(x) 1 0 0 1 72 700 Tm`, `9 72 700 Td`, `/Other /Drawing Do`) was read with its first operands, while viewers take the last ones.
   `PdfRedactor` then looked for the text or the drawing in the wrong place and left it under the area, only covered, without a gap. Text extraction and rendering were wrong in the same
   way. Every operator now takes its last operands, wherever the content is read. Redact such files again, from the original.
+- `PdfEditor.ExtractPages`, `RemovePages`, `Split` and `SplitByRanges` left in the new file, unseen, content of the pages left out. **Make again, from the original, the files these methods
+  made with an earlier version when the pages left out were confidential**: a file already made keeps what it holds.
+  - The form fields of the pages left out, with their names, values and appearances, came along as soon as a page kept had a field of the same tree. A field now keeps only its widgets
+    on the pages kept, and a field with none there leaves. A field shown on several pages keeps its name and value on those kept.
+  - A link, an action, a note or a signature of a page kept could bring back a note or a field of another page, the structure tree, an article thread, the document parts, or the whole
+    catalog with its attached files and outline. The private data that applications store in pages and forms no longer comes along either.
+
+
+### Changed
+
+- The fields shown on the pages kept by `PdfEditor.ExtractPages`, `RemovePages`, `Split` and `SplitByRanges` are again part of a form: they can be read and filled, and a field shown
+  several times, which some viewers did not draw at all in these files, is drawn.
+
+### Fixed
+
+- A page extracted twice, with a link to another page, no longer adds hidden copies of that other page: both copies of the link lead to the page extracted.
 
 ## [1.1.0] - 2026-12-23
 
