@@ -52,7 +52,11 @@ To be dated at publication.
   - The name of a glyph that stays could spell the removed text without a word, as it is or letter by letter (`Z_u_r_k`,
     `uni005A00750072006B`, `Zu_rk`). The names kept in compact (CFF), Type 1 and TrueType fonts and in encodings are now compared with
     the removed text and reported; a Type 3 font loses such a name. A Type 1 font is read in all its segments, and is
-    reported (`RedactUnreadableContentKept`) when its list of glyphs cannot be read to its end or when something unknown follows it.
+    reported (`RedactUnreadableContentKept`) when its list of glyphs cannot be read to its end or when something that may give other glyphs
+    follows it; the usual ends of fonts are not reported, and the names they hold are compared too.
+  - The comments and strings in the encrypted part of a Type 1 font could repeat the removed text without a word. They are compared with it and
+    reported. Those of its clear text are cleared in every segment, up to the encrypted part, which stays as it is even when the word `eexec`
+    before it is cut in two or missing.
 
 ### Fixed
 
@@ -60,9 +64,12 @@ To be dated at publication.
 - A glyph of a compact (CFF) or Type 1 font whose subroutines call one another without end no longer keeps the renderer busy for minutes: past a
   million steps it draws nothing, and the page says so in its gaps.
 - A Type 1 font cut in several encrypted segments, whose lengths in the document are wrong, or that has its own word for reading a glyph is drawn
-  whole: letters were left out without a word. A letter missing from a font that cannot be read to its end is reported, and a font without a glyph
-  that can be read is drawn with a bundled look-alike and reported. A number too large in such a font no longer stops the rendering.
-- The text of a page is read with the whole encoding of its Type 1 font, even when the length the document gives for the clear text is wrong.
+  whole: letters were left out without a word. When a font that is not cut in segments has the word `eexec` earlier in its clear text, the length the
+  document gives must be right; otherwise the font is drawn with a look-alike and reported. A letter missing from a font that cannot be read to its
+  end is reported, and a font without a glyph that can be read is drawn with a bundled look-alike and reported. A number too large in such a font no
+  longer stops the rendering.
+- The text of a page is read with the whole encoding of its Type 1 font, even when the length the document gives for the clear text is wrong, with the
+  same exception.
 
 ### Added
 

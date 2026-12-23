@@ -15,6 +15,8 @@ internal sealed class Type1Font
     private const ushort CharStringKey = 4330;
     private const int MaxSubroutine = 0xFFFF;
     private const string GlyphList = "/CharStrings";
+    private const string SubroutineList = "/Subrs";
+
     // A font program is untrusted input: the patterns match in linear time and give up after a fixed delay.
     private static readonly TimeSpan MatchTimeout = Internal.RegexLimits.MatchTimeout;
     private static readonly Regex MatrixPattern = Pattern(@"/FontMatrix\s*\[([^\]]*)\]");
@@ -71,13 +73,19 @@ internal sealed class Type1Font
         return new Type1Font(matrix, encoding, subrs, charStrings, isWhole);
     }
 
-    /// <summary>The names a program gives its glyphs and those of its encoding, whether the glyphs can be drawn or not; none when it has no
-    /// list of glyphs or cannot be read. Its parts are found by what they hold: nothing outside says where they are.</summary>
-    /// <param name="program">The bytes of the program.</param>
-    /// <param name="isWhole">Whether the list of glyphs was read to its end, with nothing after it that could name others.</param>
-    public static IReadOnlyCollection<string> Names(byte[] program, out bool isWhole)
+    /// <summary>What a program says beside the drawing of its glyphs.</summary>
+    /// <param name="Names">The names of its glyphs and of its encoding, and those that follow the list of glyphs.</param>
+    /// <param name="Outside">The text of its private part that stands outside the glyphs and the subroutines.</param>
+    /// <param name="IsWhole">Whether the list of glyphs was read to its end, with nothing after it that could give others.</param>
+    public sealed record Contents(IReadOnlyCollection<string> Names, string Outside, bool IsWhole)
     {
-        isWhole = false;
+        public static readonly Contents Unread = new([], string.Empty, false);
+    }
+
+    /// <summary>What a program says, whether its glyphs can be drawn or not; nothing when it has no list of glyphs or cannot be read. Its
+    /// parts are found by what they hold: nothing outside says where they are.</summary>
+    public static Contents ReadContents(byte[] program)
+    {
         try
         {
             var parts = Type1Program.Read(program, 0);
@@ -85,19 +93,23 @@ internal sealed class Type1Font
             var start = text.IndexOf(GlyphList, StringComparison.Ordinal);
             if (start < 0)
             {
-                return [];
+                return Contents.Unread;
             }
 
             // Also what looks like a name inside the glyphs, in case their lengths are wrong.
             var glyphs = CharStringPattern.Matches(text, start + GlyphList.Length).Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
-            isWhole = glyphs.Count > 0 && ReadGlyphs(parts, text, start, (_, _) => { });
-            glyphs.UnionWith(glyphs.Count == 0 ? [] : Type1Encoding.Pattern.Matches(System.Text.Encoding.Latin1.GetString(parts.Clear)).Select(m => m.Groups[2].Value));
-            return glyphs;
+            if (glyphs.Count == 0)
+            {
+                return Contents.Unread;
+            }
+
+            glyphs.UnionWith(Type1Encoding.Pattern.Matches(System.Text.Encoding.Latin1.GetString(parts.Clear)).Select(m => m.Groups[2].Value));
+            var isWhole = ReadGlyphs(parts, text, start, (_, _) => { }, glyphs, out var outside);
+            return new Contents(glyphs, BeforeGlyphs(parts, text, start) + "\n" + outside, isWhole);
         }
         catch (RegexMatchTimeoutException)
         {
-            isWhole = false;
-            return [];
+            return Contents.Unread;
         }
     }
 
@@ -117,7 +129,7 @@ internal sealed class Type1Font
         var charStrings = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         var text = System.Text.Encoding.Latin1.GetString(plain);
         var charStart = text.IndexOf(GlyphList, StringComparison.Ordinal);
-        var subrStart = text.IndexOf("/Subrs", StringComparison.Ordinal);
+        var subrStart = text.IndexOf(SubroutineList, StringComparison.Ordinal);
         if (subrStart >= 0)
         {
             ReadBinaries(plain, text, subrStart, charStart < 0 ? text.Length : charStart, SubroutinePattern, (key, data) =>
@@ -138,40 +150,53 @@ internal sealed class Type1Font
             });
         }
 
-        var isWhole = charStart >= 0 && ReadGlyphs(parts, text, charStart, (key, data) => charStrings[key] = Charstring(data, lenIV));
+        var isWhole = charStart >= 0 && ReadGlyphs(parts, text, charStart, (key, data) => charStrings[key] = Charstring(data, lenIV), [], out _);
         return (subrs, charStrings, isWhole);
     }
 
     private static Regex Pattern(string pattern) => new(pattern, RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, MatchTimeout);
 
-    // Whether every glyph of the list was read, and nothing but text that names none stands between them and after the last one.
-    private static bool ReadGlyphs(Type1Program parts, string text, int list, Action<string, byte[]> add)
+    // Whether every glyph of the list was read, and nothing that gives another stands between them and after the last one.
+    private static bool ReadGlyphs(Type1Program parts, string text, int list, Action<string, byte[]> add, ICollection<string> names, out string outside)
     {
-        var (end, isWhole) = ReadBinaries(parts.Private, text, list + GlyphList.Length, text.Length, CharStringPattern, add);
-        var stop = parts.EndOfText(end);
-        var rest = text[end..stop];
-        var close = rest.IndexOf("closefile", StringComparison.Ordinal);
-        return isWhole && !(close < 0 ? rest : rest[..close]).Replace("/FontName", string.Empty, StringComparison.Ordinal).Contains('/') && parts.EndsAt(stop);
+        var (end, isWhole, between) = ReadBinaries(parts.Private, text, list + GlyphList.Length, text.Length, CharStringPattern, add);
+        isWhole &= Type1Ending.Read(parts, text, end, names, out var stop);
+        outside = between + text[end..stop];
+        return isWhole;
     }
 
-    // Where the last entry stops, and whether they follow one another.
-    private static (int End, bool IsWhole) ReadBinaries(byte[] plain, string text, int start, int end, Regex regex, Action<string, byte[]> add)
+    // What stands before the list of glyphs, without the subroutines.
+    private static string BeforeGlyphs(Type1Program parts, string text, int list)
     {
-        var (position, isWhole) = (start, true);
+        var start = text.IndexOf(SubroutineList, 0, list, StringComparison.Ordinal);
+        if (start < 0)
+        {
+            return text[..list];
+        }
+
+        var (end, _, between) = ReadBinaries(parts.Private, text, start, list, SubroutinePattern, (_, _) => { });
+        return text[..start] + between + text[Math.Min(end, list)..list];
+    }
+
+    // Where the last entry stops, whether they follow one another, and what stands between them.
+    private static (int End, bool IsWhole, string Between) ReadBinaries(byte[] plain, string text, int start, int end, Regex regex, Action<string, byte[]> add)
+    {
+        var (position, isWhole, between) = (start, true, new System.Text.StringBuilder());
         while (position < end && regex.Match(text, position) is { Success: true } match && match.Index < end)
         {
             var dataStart = match.Index + match.Length;
             if (!int.TryParse(match.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var length) || length > plain.Length - dataStart)
             {
-                return (position, false);
+                return (position, false, between.ToString());
             }
 
             isWhole &= IsBetweenEntries(plain.AsSpan(position..match.Index));
+            between.Append(text, position, match.Index - position).Append('\n');
             add(match.Groups[1].Value, plain[dataStart..(dataStart + length)]);
             position = dataStart + length;
         }
 
-        return (position, isWhole);
+        return (position, isWhole, between.ToString());
     }
 
     private static bool IsBetweenEntries(ReadOnlySpan<byte> bytes)

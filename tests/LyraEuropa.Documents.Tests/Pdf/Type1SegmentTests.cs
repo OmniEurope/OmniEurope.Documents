@@ -292,4 +292,123 @@ public sealed class Type1SegmentTests
 
         Assert.Equal(["unreadable drawing operation skipped"], Rendered(source).Gaps);
     }
+
+    private const string Closed = "mark currentfile closefile\n";
+    private const string Defined = "end\nend\nreadonly put\nnoaccess put\ndup/FontName get exch definefont pop\n";
+
+    // How fonts end; the page draws a code that no glyph has, which says whether the font was read to its end.
+    [Theory]
+    [InlineData(Defined + "dup/CharStrings /Courier findfont/CharStrings get put\ndup/FontName get exch definefont pop\n" + Closed, "\n0000\ncleartomark\n")]
+    [InlineData("end end\nreadonly put\nput\ndup/FontName get exch definefont pop\n " + Closed, "\n0000\ncleartomark\n{restore}if\n")]
+    [InlineData(Defined + Closed, "\n0000\ncleartomark\r{restore}if")]
+    [InlineData(Defined + Closed, "cleartomark\n")]
+    [InlineData(Defined + Closed, "")]
+    [InlineData(Defined + "mark currentfile closefile", "0000cleartomark")]
+    [InlineData(Defined, "")]
+    public void A_usual_end_of_a_font_is_not_reported(string end, string trailer)
+    {
+        var (cipher, after) = (Cipher(List(Entry(".notdef"), Entry("A", Square)) + end), Encoding.ASCII.GetBytes(trailer));
+        byte[] pfb = [.. FontPrograms.Segment(1, Clear), .. FontPrograms.Segment(2, cipher), .. FontPrograms.Segment(1, after), 0x80, 3];
+        byte[] hex = [.. Clear, .. Encoding.ASCII.GetBytes(Convert.ToHexString(cipher)), .. after];
+
+        foreach (var program in new[] { pfb, hex, [.. Clear, .. cipher, .. after] })
+        {
+            var source = PdfRedactionGlyphNameTests.Source(Secret, Simple("Type1", "/Encoding << /Differences [1 /A /missing] >>"), Described("FontFile"), program, "", "0102");
+            var codes = Codes(Redacted(source));
+            Assert.DoesNotContain(Unreadable, codes);
+            Assert.DoesNotContain(TextRemains, codes);
+            Assert.Empty(Rendered(source).Gaps);
+        }
+    }
+
+    // What follows the list of glyphs is compared with the removed text, and reported when it may give a glyph without showing its name.
+    [Theory]
+    [InlineData(Defined + "dup/" + Secret + " get pop\n" + Closed, true, false)]
+    [InlineData(Defined + "/T_O_P_S_E_C_R_E_T exch def\n" + Closed, true, false)]
+    [InlineData("end\n2 index /CharStrings 1 dict dup begin\n/" + Secret + " 5 RD xxxxx ND\n" + Defined + Closed, true, false)]
+    [InlineData("/" + Secret + " 8#5 RD xxxxx ND\n" + Defined + Closed, true, true)]
+    [InlineData(Defined + "% " + Secret + "\n" + Closed, true, false)]
+    [InlineData(Defined + Closed + "% " + Secret + "\n", true, false)]
+    [InlineData(Defined + "(" + Secret + ") cvn pop\n" + Closed, true, true)]
+    [InlineData(Defined + "<544F50534543524554> cvn pop\n" + Closed, false, true)]
+    [InlineData(Defined + "currentfile eexec\n0a1b2c3d4e5f\n" + Closed, false, true)]
+    [InlineData(Defined + Secret + "\n" + Closed, false, true)]
+    [InlineData(Defined + "mark currentfile closefile" + Secret, false, true)]
+    public void What_follows_the_list_of_glyphs_is_compared_or_reported(string end, bool isCompared, bool isUnread)
+    {
+        var cipher = Cipher(List(Entry(".notdef"), Entry("A", Square)) + end);
+
+        foreach (var program in new byte[][] { [.. Clear, .. cipher, .. Zeros], [.. FontPrograms.Segment(1, Clear), .. FontPrograms.Segment(2, cipher), .. FontPrograms.Segment(1, Zeros), 0x80, 3] })
+        {
+            var codes = Codes(Redacted(Source(program)));
+            Assert.Equal(isCompared, codes.Contains(TextRemains));
+            Assert.Equal(isUnread, codes.Contains(Unreadable));
+        }
+    }
+
+    [Fact]
+    public void An_end_without_end_is_reported()
+    {
+        var text = List(Entry(".notdef"), Entry("A", Square)) + string.Concat(Enumerable.Repeat("dup pop ", 200_000)) + Closed;
+
+        AssertUnread([.. Clear, .. Cipher(text), .. Zeros]);
+    }
+
+    [Theory]
+    [InlineData("% " + Secret + "\n", "", "")]
+    [InlineData("/Notice (a (b) " + Secret + ") def\n", "", "")]
+    [InlineData("/Subrs 1 array\ndup 0 4 RD (((( NP\n% " + Secret + "\n", "", "")]
+    [InlineData("", "% " + Secret + "\n", "")]
+    [InlineData("", "", "% " + Secret + "\n")]
+    public void The_comments_and_strings_of_the_encrypted_part_are_compared(string before, string between, string after)
+    {
+        var codes = Codes(Redacted(Source([.. Clear, .. Cipher(before + List(Entry(".notdef"), between, Entry("A", Square)) + after + Close), .. Zeros])));
+
+        Assert.Contains(TextRemains, codes);
+        Assert.DoesNotContain(Unreadable, codes);
+    }
+
+    // The word that starts the encrypted part may be cut, missing, or stand earlier in the clear text.
+    [Theory]
+    [InlineData("currentfile ee", "xec\n")]
+    [InlineData("/Notice (TOPSECRET) def\n", "")]
+    [InlineData("% for eexec\n/Notice (TOPSECRET) def\n", "currentfile eexec\n")]
+    [InlineData("systemdict /eexec known not {stop} if\n/Notice (TOP", "SECRET) def\ncurrentfile eexec\n")]
+    [InlineData("/Font", "Name /TOPSECRET def\ncurrentfile eexec\n")]
+    [InlineData("/FontName /TOP", "SECRET def\ncurrentfile eexec\n")]
+    public void The_encrypted_part_of_a_font_cut_in_segments_is_kept_as_it_is(string first, string second)
+    {
+        // The encrypted part looks like it has comments and texts.
+        var encrypted = FontPrograms.Segment(2, Cipher(Glyphs("other")));
+        Assert.True(encrypted.Contains((byte)'%') || encrypted.Contains((byte)'('));
+        byte[] program = [.. FontPrograms.Segment(1, Encoding.ASCII.GetBytes(Header.Replace("currentfile eexec\n", first, StringComparison.Ordinal))), .. FontPrograms.Segment(1, Encoding.ASCII.GetBytes(second)), .. encrypted, .. FontPrograms.Segment(1, Zeros), 0x80, 3];
+        var source = Source(program);
+        var clean = DisplayedPrograms.Type1(program);
+        var result = Redacted(source);
+
+        Assert.True(clean.AsSpan().IndexOf(encrypted) > 0);
+        Assert.Equal(-1, clean.AsSpan().IndexOf("SECRET"u8));
+        Assert.Equal(program.Length, clean.Length);
+        Assert.DoesNotContain(Unreadable, Codes(result));
+        Assert.DoesNotContain(TextRemains, Codes(result));
+        Assert.Contains(Pixels(source), b => b < 128);
+        Assert.Equal(Pixels(source), Pixels(result.Pdf));
+    }
+
+    [Fact]
+    public void An_encrypted_part_without_a_clear_text_is_kept_as_it_is()
+    {
+        byte[] program = [.. FontPrograms.Segment(2, Cipher()), .. FontPrograms.Segment(1, Zeros), 0x80, 3];
+
+        Assert.Equal(program[..^2], DisplayedPrograms.Type1(program)[..^2]);
+        AssertRead(program);
+    }
+
+    [Fact]
+    public void A_length_that_stops_inside_the_end_of_the_line_is_read()
+    {
+        var clear = Encoding.ASCII.GetBytes(Header.Replace("eexec\n", "eexec\r\n", StringComparison.Ordinal));
+
+        AssertRead([.. clear, .. Cipher(), .. Zeros], $"/Length1 {clear.Length - 1} /Length2 {Cipher().Length + 1} /Length3 {Zeros.Length}");
+    }
 }

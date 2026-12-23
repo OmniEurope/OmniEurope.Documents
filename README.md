@@ -125,9 +125,11 @@ Not reported, so read the pages before you send the document:
   opacity again;
 - bytes hidden in data that is drawn and has no room for a check: after the pixels of a fax (CCITT) image, inside the compressed data of a
   JPEG, JPEG 2000 or JBIG2 image, after the last point of a mesh shading;
-- bytes hidden in an embedded font: the end of the tables of a TrueType font and the gaps of its `glyf` table, and what a Type 1 font holds
-  other than its name, notices, comments and glyph names; the name of a font that is not embedded stays because viewers look for it, and
-  is compared with the removed text;
+- bytes hidden in an embedded font: the end of the tables of a TrueType font and the gaps of its `glyf` table, and what a Type 1 font holds other than
+  its name, notices, comments and glyph names. Its name, comments and strings are cleared in its clear text; in its encrypted part, the comments and
+  strings that stand outside the glyphs and subroutines are compared with the removed text and reported. Not looked at there: a string in hexadecimal,
+  a name or a word before the list of glyphs, a word between two glyphs, the inside of the glyphs and subroutines. The name of a font that is not
+  embedded stays because viewers look for it, and is compared with the removed text;
 - bytes hidden in a compact (CFF) font: after the end of the program of a glyph, in a subroutine that no glyph calls, in the unused operators of its
   dictionaries or the values of its hints. What stands between its parts or after the last one is cleared, and so are its texts, except
   the names of the glyphs it keeps;
@@ -137,8 +139,10 @@ Not reported, so read the pages before you send the document:
   also a word (`seven`, `minute`), the usual endings after a dot (`.case`, `.sc`), a word spelled by the names of several glyphs, and a ligature of
   letters whose names the package does not know (`afii57664`, `Acyrillic`). A Type 1 font is read
   in all its segments, without trusting the lengths the document gives; when its list of glyphs cannot be followed to its end (a wrong length in the
-  font itself, for one), or when something other than the usual zeros comes after it, `RedactUnreadableContentKept` says so. The names of its own
-  encoding are those written `dup 65 /A put`;
+  font itself, for one), or when something may give other glyphs after it, `RedactUnreadableContentKept` says so. What may follow without that gap, in
+  10,000 characters at most: zeros, the PostScript words fonts end with (`definefont`, `cleartomark`, `{restore}if`), comments, numbers, and names
+  (`/Courier findfont`), which are compared with the removed text too. A font that is not cut in segments and has the word `eexec` earlier in its
+  clear text, in a comment for one, gives that gap: its encrypted part is not found. The names of its own encoding are those written `dup 65 /A put`;
 - a date followed by an amount, read as one number against another date and amount: the last eight digits of `15/04/2026  11 400,91` up to
   the thousands (`04202611`) are not looked for in `16/04/2026  11 999,00`. The date and the amount are each looked for, and
   the eight digits written any other way are found.
