@@ -205,19 +205,109 @@
     <value>flux de contenu de page indécodables non dessinés</value>
   </data>
   <data name="RedactVectorsPaintedOver" xml:space="preserve">
-    <value>les graphismes vectoriels et les dégradés sous une zone sont recouverts, non supprimés</value>
+    <value>les traits et les formes sous une zone, et les dégradés de la même page, sont au mieux recouverts, non supprimés : ce qu'ils dessinent peut être découvert (page(s) {0})</value>
   </data>
   <data name="RedactTilingPatternsRemoved" xml:space="preserve">
-    <value>motifs en mosaïque affichant du texte ou des images sous une zone supprimés en entier</value>
+    <value>un fond répété qui montre du texte ou des images sous une zone a été supprimé de toute la page (page(s) {0})</value>
   </data>
   <data name="RedactGlyphsMayMove" xml:space="preserve">
-    <value>les glyphes qui suivent un glyphe expurgé dessiné à la taille 0 peuvent se déplacer</value>
+    <value>le texte qui suit une lettre supprimée de taille 0 peut s'être déplacé (page(s) {0})</value>
   </data>
   <data name="RedactFormsNestedTooDeep" xml:space="preserve">
-    <value>formulaires imbriqués trop profondément ou se dessinant eux-mêmes sous une zone supprimés en entier</value>
+    <value>un dessin sous une zone est trop imbriqué pour être expurgé en partie et a été supprimé en entier (page(s) {0})</value>
   </data>
   <data name="RedactUndecodableForms" xml:space="preserve">
-    <value>formulaires indécodables sous une zone supprimés en entier</value>
+    <value>un dessin endommagé sous une zone ne peut pas être expurgé en partie et a été supprimé en entier (page(s) {0})</value>
+  </data>
+  <data name="RedactContentStillDrawnElsewhere" xml:space="preserve">
+    <value>un contenu supprimé sous une zone est aussi affiché hors des zones, où il reste présent (page(s) {0})</value>
+  </data>
+  <data name="RedactTextRemainsElsewhere" xml:space="preserve">
+    <value>du texte supprimé reste présent hors des zones : dans une note, un champ de formulaire, un lien, un script, une description cachée ou un autre texte non expurgé (page(s) {0})</value>
+  </data>
+  <data name="RedactSimilarTextKept" xml:space="preserve">
+    <value>un texte conservé hors des zones ressemble à du texte supprimé, par exemple un mot court ou un mot contenu dans un plus long : à vérifier (page(s) {0})</value>
+  </data>
+  <data name="RedactSimilarMetadataKept" xml:space="preserve">
+    <value>le titre ou d'autres informations du document ont été conservés mais ressemblent à du texte supprimé : à vérifier</value>
+  </data>
+  <data name="RedactRemovedTextUnreadable" xml:space="preserve">
+    <value>une partie du texte supprimé utilise des lettres impossibles à identifier : on n'a pas pu vérifier si le titre, les notes ou les liens le répètent (page(s) {0})</value>
+  </data>
+  <data name="RedactTextUnreadable" xml:space="preserve">
+    <value>une partie du texte utilise des lettres impossibles à identifier et n'a pas pu être examinée (page(s) {0})</value>
+  </data>
+  <data name="RedactTextMayRemainUnderArea" xml:space="preserve">
+    <value>la place exacte d'une partie du texte ne peut pas être calculée : des lettres peuvent rester sous une zone (page(s) {0})</value>
+  </data>
+  <data name="RedactUncheckedContent" xml:space="preserve">
+    <value>un contenu a été conservé sans qu'on puisse y chercher entièrement le texte supprimé (page(s) {0})</value>
+  </data>
+  <data name="RedactSignatureKept" xml:space="preserve">
+    <value>une signature électronique a été conservée : elle n'est plus valide et peut contenir le nom du signataire (page(s) {0})</value>
+  </data>
+  <data name="RedactMetadataRemoved" xml:space="preserve">
+    <value>des informations du document (titre, auteur, mots-clés...) qui répétaient du texte supprimé ont été effacées</value>
+  </data>
+  <data name="RedactEmbeddedFilesKept" xml:space="preserve">
+    <value>des fichiers joints, des sons ou des vidéos sont conservés sans être lus (page(s) {0})</value>
+  </data>
+  <data name="RedactUnreadableContentLeftOut" xml:space="preserve">
+    <value>une partie endommagée d'une page expurgée a été écartée (page(s) {0})</value>
+  </data>
+  <data name="RedactUnreadableContentKept" xml:space="preserve">
+    <value>un contenu endommagé a été conservé sans qu'on ait pu y chercher le texte supprimé (page(s) {0})</value>
+  </data>
+  <data name="RedactInformationRemoved" xml:space="preserve">
+    <value>le titre, l'auteur et les autres informations du document ont été supprimés</value>
+  </data>
+  <data name="RedactBookmarksRemoved" xml:space="preserve">
+    <value>les signets ont été supprimés</value>
+  </data>
+  <data name="RedactNotesRemoved" xml:space="preserve">
+    <value>les notes, surlignages et tampons ne sont plus modifiables : ce que la page en montre en fait maintenant partie, leur texte et leur auteur ont été supprimés</value>
+  </data>
+  <data name="RedactUndrawnNotesRemoved" xml:space="preserve">
+    <value>une note ou un champ de formulaire sans dessin propre a été supprimé : certains logiciels l'affichaient (page(s) {0})</value>
+  </data>
+  <data name="RedactLinksRemoved" xml:space="preserve">
+    <value>les liens ont été supprimés : leur texte reste, il n'est plus cliquable</value>
+  </data>
+  <data name="RedactFormFieldsRemoved" xml:space="preserve">
+    <value>les champs de formulaire ont été supprimés : ce qu'ils affichent reste, ils ne peuvent plus être remplis</value>
+  </data>
+  <data name="RedactSignaturesRemoved" xml:space="preserve">
+    <value>les signatures électroniques ont été supprimées : seul leur dessin reste, sans aucune valeur</value>
+  </data>
+  <data name="RedactAccessibilityRemoved" xml:space="preserve">
+    <value>les balises d'accessibilité, la langue et les descriptions d'images ont été supprimées : un lecteur d'écran n'a plus que le texte des pages</value>
+  </data>
+  <data name="RedactAttachedFilesRemoved" xml:space="preserve">
+    <value>les fichiers joints, les sons et les vidéos ont été supprimés</value>
+  </data>
+  <data name="RedactPageNamesRemoved" xml:space="preserve">
+    <value>les étiquettes de page, les emplacements nommés et les fils d'article ont été supprimés</value>
+  </data>
+  <data name="RedactScriptsRemoved" xml:space="preserve">
+    <value>les scripts et les actions automatiques ont été supprimés</value>
+  </data>
+  <data name="RedactApplicationDataRemoved" xml:space="preserve">
+    <value>des données privées du logiciel qui a créé le document ont été supprimées</value>
+  </data>
+  <data name="RedactLayersRemoved" xml:space="preserve">
+    <value>les calques ont été supprimés : ce qu'ils affichent à l'ouverture reste, ce qu'ils masquent a disparu</value>
+  </data>
+  <data name="RedactHiddenTextRemoved" xml:space="preserve">
+    <value>du texte invisible a été supprimé, comme celui d'un document numérisé rendu interrogeable : ce texte ne peut plus être cherché ni copié (page(s) {0})</value>
+  </data>
+  <data name="RedactImageMetadataRemoved" xml:space="preserve">
+    <value>les commentaires, les données d'appareil photo et les vignettes contenus dans les images ont été supprimés</value>
+  </data>
+  <data name="RedactResourceNamesRemoved" xml:space="preserve">
+    <value>des encres spéciales et des polices incorporées peu courantes ont perdu leur nom</value>
+  </data>
+  <data name="RedactUnusedContentRemoved" xml:space="preserve">
+    <value>du contenu qu'aucune page n'affiche a été supprimé, comme des versions antérieures du document</value>
   </data>
   <!-- end of Word and Excel to PDF, PDF rendering and redaction -->
 

@@ -78,7 +78,7 @@ internal static class RenderFonts
 
             if (store.Get(descriptor, "FontFile") is PdfStream type1)
             {
-                return Type1RenderFont.Create(decoder, store.DecodeBytes(type1), (int)store.Number(type1, "Length1"), (int)store.Number(type1, "Length2"));
+                return Type1RenderFont.Create(decoder, store.DecodeBytes(type1), (int)store.Number(type1, "Length1"));
             }
         }
         catch (Exception exception) when (exception is InvalidDataException or NotSupportedException or FormatException or IndexOutOfRangeException or ArgumentException)
@@ -126,20 +126,23 @@ internal sealed record Type3Glyph(PdfStream Procedure, Matrix FontMatrix, PdfDic
 /// </summary>
 internal abstract class RenderFont(PdfFontDecoder decoder)
 {
-    private readonly Dictionary<uint, GlyphShape?> _cache = [];
+    private readonly Dictionary<(uint Code, int Length), GlyphShape?> _cache = [];
 
     public PdfFontDecoder Decoder { get; } = decoder;
 
     public GlyphShape? Shape(DecodedGlyph glyph)
     {
-        if (!_cache.TryGetValue(glyph.Code, out var shape))
+        if (!_cache.TryGetValue((glyph.Code, glyph.Length), out var shape))
         {
             shape = Outline(glyph);
-            _cache[glyph.Code] = shape;
+            _cache[(glyph.Code, glyph.Length)] = shape;
         }
 
         return shape;
     }
+
+    /// <summary>Whether a glyph asked for draws nothing because the font program could not be followed or read to its end.</summary>
+    public virtual bool HasMissingGlyph => false;
 
     public virtual Type3Glyph? Procedure(DecodedGlyph glyph) => null;
 
@@ -168,7 +171,7 @@ internal sealed class TrueTypeRenderFont(PdfFontDecoder decoder, TrueTypeFont fo
     {
         if (Decoder.IsComposite)
         {
-            var cid = Decoder.Cid(glyph.Code);
+            var cid = Decoder.Cid(glyph.Code, glyph.Length);
             return cidToGid is null ? cid : cid < cidToGid.Length ? cidToGid[cid] : 0;
         }
 

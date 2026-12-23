@@ -45,9 +45,152 @@ bold and italic.
 `PdfRedactor.Redact` truly redacts (the text and image pixels under an area are removed from the new file, not covered), and refuses (`PdfRedactionException`, no
 document produced) a page whose text is shown with a font it cannot resolve, since it could not tell whether that text
 lies under an area. What it cannot rewrite under an area is removed whole and reported in its gaps (forms nested too
-deep or undecodable, tiling patterns whose cell shows text or images); vector graphics and shadings under an area are
-painted over, not removed. `PdfRedactor.FindText` lists the areas of a string or a regular expression on every page
-and `PdfRedactor.RedactText` redacts them the same way.
+deep, repeated without end or undecodable, tiling patterns whose cell shows text or images); lines, shapes and gradients under an area are
+painted over, not removed, and the gaps say so. `PdfRedactor.FindText` lists the areas of a string or a regular expression on every page
+and `PdfRedactor.RedactText` redacts them the same way (ligatures, decomposed accents and the different spaces are
+compared as the characters they stand for; the case is compared unless you ask otherwise). Text that runs over two
+lines, or whose letters are drawn far apart, is not redacted by `RedactText` but reported: draw areas over it. (A
+regular expression finds spaced-out letters only as they are written.) A text that differs from the one asked for by its
+accents, or by its case when you do not ignore it, is reported, not redacted. Give `Redact` the areas `FindText` found with
+the same `PdfDocument`: a page too large to be read whole is then reported.
+
+By default (`PdfRedactionOptions.KeepOnlyDisplayedContent`), the new file is made again from what drawing the pages takes,
+and nothing else is copied, whether it resembles the removed text or not. The pages look the same outside the areas.
+The reader loses, each kind with a gap whose code ends in `Removed`:
+
+| Lost | Code of the gap |
+| --- | --- |
+| Title, author and the other document information | `RedactInformationRemoved` |
+| Bookmarks | `RedactBookmarksRemoved` |
+| Links (their text stays, without the link) | `RedactLinksRemoved` |
+| Notes, highlights, stamps: what is seen becomes part of the page | `RedactNotesRemoved` |
+| Notes and fields that have no drawing of their own | `RedactUndrawnNotesRemoved` |
+| Form fields: what they show stays, they cannot be filled in | `RedactFormFieldsRemoved` |
+| Electronic signatures: only their drawing stays | `RedactSignaturesRemoved` |
+| Accessibility tags, language, descriptions of images | `RedactAccessibilityRemoved` |
+| Attached files, sounds, videos | `RedactAttachedFilesRemoved` |
+| Page labels, named destinations, article threads | `RedactPageNamesRemoved` |
+| Scripts and automatic actions | `RedactScriptsRemoved` |
+| Private data of the program that made the document | `RedactApplicationDataRemoved` |
+| Layers: what shows when the document opens stays, the rest goes | `RedactLayersRemoved` |
+| Invisible text, such as that of a scan made searchable | `RedactHiddenTextRemoved` |
+| Comments, camera data and thumbnails held in images | `RedactImageMetadataRemoved` |
+| Names of special inks and of uncommon embedded fonts | `RedactResourceNamesRemoved` |
+| Content no page shows, such as earlier versions | `RedactUnusedContentRemoved` |
+
+Text that is painted with nothing is left out like invisible text: letters of size 0 or fully transparent (`ca`, `CA`), and text a form
+hides with the state it is drawn in. The visible layers are those a viewer shows on opening, a layer that says itself how it
+is seen on screen (`/AS`) included.
+
+What stays can then only be on the pages. Reported, page by page:
+
+- content also drawn outside the areas, and what `RedactText` was asked for and did not redact;
+- removed words that a page still shows: words of four letters or more with a capital, or with letters and digits, except very common
+  ones, and lines of eight characters or more;
+- removed numbers that a page still shows, alone, in a sentence or beside other numbers (a table), whatever separates their digits (up to
+  three spaces, points, commas, hyphens, apostrophes, slashes, brackets or plus signs; a colon is not accepted between digits: `4829:3178`
+  is not `48293178`) and with or without their decimals: a number of five
+  digits or more, decimals included; when spaces cut it, of eight digits or more (a telephone, an account), or of five when three
+  digits follow each space (`142 500`). Its last eight digits are enough when it has more. A number of four digits counts when no other
+  number stands right beside it in what was removed, when only spaces set it apart from others on the page, and when it is not a year from
+  1900 to 2099. Numbers side by side can be read in several ways, and the page is searched for all of them but those told below: `2` then
+  `142 500` shows `142 500`, but two cells can also make a removed number by chance;
+- text whose letters nobody can identify: their font does not say what they are, or the document does not give the font (some
+  viewers draw it all the same; under an area, the redaction is refused);
+- damaged or doubtful data that a page draws and that is kept: an image whose colours, and so whose length, are unknown, a JPEG image without
+  its end mark, a function with words that compute nothing.
+
+Not reported, so read the pages before you send the document:
+
+- numbers of one to three digits, years, and numbers of four digits beside others: they are on most pages, and the gap would say
+  nothing any more;
+- a date with its digits in another order, or with its year in two digits: `31/07/1985` is neither `1985-07-31` nor `31/07/85`;
+- a part of a number: `77421` in `774215`, `250,00` in `1.250,00`. In what was removed, `1 500,00` is not read as `500,00`, so a quantity of
+  one to three digits right before a price of three digits and decimals hides it: removed `2 848,53` does not find `848,53`. It is found when
+  a sign stands between them (`2 -848,53`) or when the quantity starts with 0 and so cannot be thousands (`0 848,53`). A number that a sign
+  joins to others is looked for by itself only when it has five digits in one piece: `77421` of `2026/77421`, not `482.931` of
+  `2026/482.931`;
+- the start of a telephone. In what was removed, a number of less than eight digits cut by spaces and without decimals, that starts with 0 or
+  follows a plus sign and has another number after it, is taken for one and is not looked for by itself: `02 555` of `02 555 12 34`, but also
+  `012 345` of `012 345 12` and `12 500` of `+12 500 3`. With decimals it is an amount and is looked for: `1 250,00` of
+  `+1 250,00 3 480,00`;
+- a number of less than eight digits cut by spaces, or drawn in several pieces, unless three digits follow each space or start each new piece;
+- digits other than 0 to 9 (Arabic ones, for example), unless they are part of a whole removed line of eight characters or more;
+- words of one to three letters, lower-case and very common words, a removed word inside a longer one, spelled otherwise, or drawn in
+  several pieces (a whole removed line of eight characters or more is found all the same): search each name with `RedactText`;
+- words inside images or drawn as outlines;
+- text that a page draws and nobody sees for another reason than those above, which stays in the file: outside the edges of the page, of
+  a form, of a pattern or of a clipping path, behind something else, in the colour of the paper, at a tiny size, used only as a clipping
+  path (rendering mode 7), with a glyph of a Type 3 font that has no drawing, or in a fully transparent group when the text sets its own
+  opacity again;
+- bytes hidden in data that is drawn and has no room for a check: after the pixels of a fax (CCITT) image, inside the compressed data of a
+  JPEG, JPEG 2000 or JBIG2 image, after the last point of a mesh shading;
+- bytes hidden in an embedded font: the end of the tables of a TrueType font and the gaps of its `glyf` table, and what a Type 1 font holds other than
+  its name, notices, comments and glyph names. Its name, comments and strings are cleared in its clear text; in its encrypted part, the comments and
+  strings that stand outside the glyphs and subroutines are compared with the removed text and reported. Not looked at there: a string in hexadecimal,
+  a name or a word before the list of glyphs, a word between two glyphs, the inside of the glyphs and subroutines. The name of a font that is not
+  embedded stays because viewers look for it, and is compared with the removed text;
+- bytes hidden in a compact (CFF) font: after the end of the program of a glyph, in a subroutine that no glyph calls, in the unused operators of its
+  dictionaries or the values of its hints. What stands between its parts or after the last one is cleared, and so are its texts, except
+  the names of the glyphs it keeps;
+- some names of glyphs. Those a font keeps (compact, Type 1 and TrueType fonts, and the list of an `Encoding`) are compared with the
+  removed text and reported when they repeat it, letters of a ligature put together (`Z_u_r_k`, `uni005A00750072006B`,
+  `u005A_u0075_u0072_u006B`, `Zu_rk.liga`); those of a Type 3 font that repeat it are replaced. Not recognised: the name of one letter or sign that is
+  also a word (`seven`, `minute`), the usual endings after a dot (`.case`, `.sc`), a word spelled by the names of several glyphs, and a ligature of
+  letters whose names the package does not know (`afii57664`, `Acyrillic`). A Type 1 font is read
+  in all its segments, without trusting the lengths the document gives; when its list of glyphs cannot be followed to its end (a wrong length in the
+  font itself, for one), or when something may give other glyphs after it, `RedactUnreadableContentKept` says so. What may follow without that gap, in
+  10,000 characters at most: zeros, the PostScript words fonts end with (`definefont`, `cleartomark`, `{restore}if`), comments, numbers, and names
+  (`/Courier findfont`), which are compared with the removed text too. A font that is not cut in segments and has the word `eexec` earlier in its
+  clear text, in a comment for one, gives that gap: its encrypted part is not found. The names of its own encoding are those written `dup 65 /A put`;
+- a date followed by an amount, read as one number against another date and amount: the last eight digits of `15/04/2026  11 400,91` up to
+  the thousands (`04202611`) are not looked for in `16/04/2026  11 999,00`. The date and the amount are each looked for, and
+  the eight digits written any other way are found.
+
+Not removed: the width of the gap a removed text leaves, which hints at its length. The letters that no page uses any more lose
+their shape in compact (CFF) and composite TrueType fonts, but only when the file tells for certain which shape each letter still shown has.
+A letter that draws others (an accented letter made of two) keeps them too. Otherwise the font keeps every shape, and what it says of
+the removed letters stays without a gap of its own: their shapes, their names in a compact font, their widths and vertical metrics (`W`, `W2`), the ranges of
+codes of its character map and its list of glyphs (`CIDToGIDMap`). The widths, the metrics, the ranges and the list are written again from the
+values read, so that no other byte passes; numbers chosen there to spell a text are only recognised in the list of glyphs, which is
+reported, as is the name of a glyph that repeats removed text, ligatures included. The letters of the text (`ToUnicode`) are still limited to those of the
+codes shown. This is so for:
+
+- a Type 1 font and a simple TrueType font;
+- a font read through a predefined character map other than `Identity-H` and `Identity-V` (`UniJIS-UTF16-H`, `90ms-RKSJ-H`...), or through a map
+  of its own that completes one of those, gives a code two meanings or none, or cannot be read; its widths stay too;
+- a compact font whose encoding, list of glyphs or glyph names do not lead to one shape for each code, or a font that shares its program with one of these;
+- a font where a glyph shown may draw others in a way that cannot be followed for certain: a calculation, a missing subroutine or part, a cut list of parts,
+  or an accent made of two glyphs in a font whose glyphs have no names.
+
+Two limits of the renderer of the package, not of the redaction, when a redacted file is compared with its source:
+
+- a compact (CFF) font stored under `FontFile2` is not drawn with its own letters; the redaction does read it, and treats it like any other;
+- an accent that is itself made of a letter and an accent is drawn in full, where some viewers draw only a part of it; the redaction keeps every part.
+
+A Type 3 font without resources of its own draws with those of the page: when two places give the same name to two things, the first is
+kept for both and `RedactUnreadableContentLeftOut` says so.
+
+With `KeepOnlyDisplayedContent = false`, notes, links and fields stay as they are and are only compared with the removed
+text. A comparison cannot recognise every way of writing a text again: read the document before sending it. Reported:
+
+- content also drawn outside the areas, and removed text that notes, links, fields, scripts, hidden descriptions
+  (`ActualText`, `Alt`), comments or private entries repeat, percent, script and character escapes decoded, whatever the case;
+- text that only resembles removed text, to check: a removed word inside a longer one (from five letters, or four with a
+  capital or a digit), a word of two or three letters or digits that is a line of its own, has a capital or is a number of
+  three digits, the same words without their accents, the last eight digits of a longer number, letters written from the
+  end, or a text that left with a removed note, link or description;
+- metadata dropped because it repeated removed text;
+- attached files, media and electronic signatures, kept as they are;
+- removed words and numbers that a page still shows, seen or not, by the same rules as above;
+- what could not be checked: damaged content, data of an unknown kind, letters whose font does not say what they are
+  or where they are, or whose font the document does not give.
+
+Not detected in that mode: the words and numbers of a page that the rules above leave out (use `RedactText`); words inside images or drawn as outlines; names in the file's syntax (resources, glyphs, tags,
+fonts); text inside fonts, colour profiles, functions, character maps, image data, and after the end of compressed data; text in another encoding (Base64,
+hexadecimal, shifted letters); initials and other hints a person would understand; the author of a removed note named as the
+author of other notes; and the least telling words of a removed line (one or two digits, common words, words of two or three
+small letters). Not removed: the letter shapes and character map of an embedded font.
 
 `PdfStamper.AddText` writes text at a position, `PdfStamper.StampImage` places an image and
 `PdfStamper.Watermark` writes text across the chosen pages (angle, opacity, in front of or behind the content). `PdfForm.SetFormat` writes the

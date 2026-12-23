@@ -85,7 +85,9 @@ internal sealed class PdfObjectStore
         Get(dictionary, key) is PdfNumber n ? n.Value : fallback;
 
     /// <summary>The stream data with every general filter applied (image filters are left in place and reported).</summary>
-    public (byte[] Data, string? ImageFilter, PdfDictionary? ImageParameters) Decode(PdfStream stream)
+    public (byte[] Data, string? ImageFilter, PdfDictionary? ImageParameters) Decode(PdfStream stream) => Decode(stream, out _);
+
+    private (byte[] Data, string? ImageFilter, PdfDictionary? ImageParameters) Decode(PdfStream stream, out bool damaged)
     {
         var parameters = PdfStreams.FilterParameters(stream).Select(p => p).ToList();
         var resolvedParameters = Get(stream, "DecodeParms") switch
@@ -100,11 +102,28 @@ internal sealed class PdfObjectStore
             PdfArray array => array.Items.Select(Resolve).OfType<PdfName>().Select(n => n.Value).ToList(),
             _ => new List<string>(),
         };
-        return PdfFilters.Decode(stream.Data, filters, resolvedParameters);
+        return PdfFilters.Decode(stream.Data, filters, resolvedParameters, out damaged);
     }
 
     /// <summary>Fully decoded bytes of a stream that has no image filter (content streams, CMaps, fonts).</summary>
     public byte[] DecodeBytes(PdfStream stream) => Decode(stream).Data;
+
+    /// <summary>The bytes of a stream as far as they can be read, null when they cannot;
+    /// <paramref name="whole"/> is false when some are missing.</summary>
+    public byte[]? ReadBytes(PdfStream stream, out bool whole)
+    {
+        try
+        {
+            var data = Decode(stream, out var damaged).Data;
+            whole = !damaged;
+            return data;
+        }
+        catch (Exception exception) when (exception is InvalidDataException or NotSupportedException)
+        {
+            whole = false;
+            return null;
+        }
+    }
 
     private PdfObject? Load(PdfReference reference)
     {

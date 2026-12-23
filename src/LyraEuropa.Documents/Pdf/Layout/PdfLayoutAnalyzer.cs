@@ -75,6 +75,14 @@ public static class PdfLayoutAnalyzer
 
     internal static List<PdfTextLine> Lines(IReadOnlyList<PdfLetter> letters) => LinesByDirection(letters).SelectMany(d => d.Lines).ToList();
 
+    /// <summary>The line segments as <see cref="Lines(IReadOnlyList{PdfLetter})"/> gives them, and the same ones
+    /// gathered into blocks.</summary>
+    internal static (List<PdfTextLine> Lines, List<PdfTextBlock> Blocks) LinesAndBlocks(IReadOnlyList<PdfLetter> letters)
+    {
+        var directions = LinesByDirection(letters).ToList();
+        return (directions.SelectMany(d => d.Lines).ToList(), directions.SelectMany(d => BlockBuilder.Build(d.Lines, d.Direction)).ToList());
+    }
+
     // The line segments of each direction, top to bottom along it; clipping-only text (mode 7) is not drawn.
     private static IEnumerable<(TextDirection Direction, List<PdfTextLine> Lines)> LinesByDirection(IReadOnlyList<PdfLetter> letters) =>
         TextDirection.Group(letters.Where(l => l.RenderingMode != 7)).Select(d => (d.Direction, LineGrouping.Group(d.Placed).SelectMany(Segments).ToList()));

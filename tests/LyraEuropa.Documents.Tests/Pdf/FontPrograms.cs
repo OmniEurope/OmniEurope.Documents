@@ -153,12 +153,12 @@ internal static class FontPrograms
         };
     }
 
-    // A PFB segment: 0x80, its type, its length (little-endian), then its bytes.
-    private static byte[] Segment(byte type, byte[] data) =>
-        [0x80, type, (byte)data.Length, (byte)(data.Length >> 8), (byte)(data.Length >> 16), (byte)(data.Length >> 24), .. data];
+    /// <summary>A PFB segment: 0x80, its type, its length (little-endian, another one than its own when given), then its bytes.</summary>
+    public static byte[] Segment(byte type, byte[] data, uint? length = null) =>
+        [0x80, type, .. BitConverter.GetBytes(length ?? (uint)data.Length), .. data];
 
     // Type 1 encryption: four leading bytes, each cipher byte feeding the key (Adobe Type 1 Font Format, chapter 7).
-    private static byte[] Encrypt(byte[] plain, ushort key)
+    public static byte[] Encrypt(byte[] plain, ushort key)
     {
         var r = key;
         var input = new byte[] { 1, 2, 3, 4 }.Concat(plain).ToArray();

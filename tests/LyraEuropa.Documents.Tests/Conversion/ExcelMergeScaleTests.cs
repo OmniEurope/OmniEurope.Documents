@@ -34,18 +34,29 @@ public sealed class ExcelMergeScaleTests
         Assert.Equal(WordVerticalMerge.Continue, table.Rows[2].Cells[0].Properties.VerticalMerge);
     }
 
+    // The work is counted by the memory it asks for, the same on every machine: a merge that stops with the printed range
+    // costs what the printed rows cost, and one that goes far beyond costs no more.
     [Theory]
     [InlineData("A1:XFD1048576")]
     [InlineData("A1:Z100000")]
     public void Excel_to_pdf_with_a_huge_merge_and_a_tall_printed_range_costs_the_printed_rows(string merge)
     {
-        var workbook = XlsxWorkbook.Load(Workbook(merge, "E5000").ToArray());
-        var options = new ExcelPdfOptions { SheetTitles = false };
+        const string corner = "E5000";
+        Allocated("A1:" + corner, corner);
 
-        var (pdf, time) = ThreadCpuTime.Measure(() => ExcelToPdf.Convert(workbook, options, TestContext.Current.CancellationToken));
+        var (printed, huge) = (Allocated("A1:" + corner, corner), Allocated(merge, corner));
 
+        Assert.True(huge < printed * 1.02, $"{huge} bytes for the huge merge, {printed} for the printed range");
+    }
+
+    private static long Allocated(string merge, string corner)
+    {
+        var workbook = XlsxWorkbook.Load(Workbook(merge, corner).ToArray());
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var pdf = ExcelToPdf.Convert(workbook, new ExcelPdfOptions { SheetTitles = false }, TestContext.Current.CancellationToken);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         Assert.True(pdf.PageCount >= 1);
-        Assert.True(time < Limit, $"took {time}");
+        return allocated;
     }
 
     [Theory]

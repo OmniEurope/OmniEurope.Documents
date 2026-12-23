@@ -205,19 +205,109 @@
     <value>page content streams that cannot be decoded are not drawn</value>
   </data>
   <data name="RedactVectorsPaintedOver" xml:space="preserve">
-    <value>vector graphics and shadings under an area are painted over, not removed</value>
+    <value>lines and shapes under an area, and gradients of the same page, are covered at most, not removed: what they draw can be uncovered (page(s) {0})</value>
   </data>
   <data name="RedactTilingPatternsRemoved" xml:space="preserve">
-    <value>tiling patterns showing text or images under an area removed whole</value>
+    <value>a repeated background that shows text or pictures under an area was removed from the whole page (page(s) {0})</value>
   </data>
   <data name="RedactGlyphsMayMove" xml:space="preserve">
-    <value>glyphs after a redacted glyph drawn at size 0 may move</value>
+    <value>the text after a removed letter of size 0 may have moved (page(s) {0})</value>
   </data>
   <data name="RedactFormsNestedTooDeep" xml:space="preserve">
-    <value>forms nested too deep or drawing themselves under an area removed whole</value>
+    <value>a drawing under an area is too intricate to be redacted in part and was removed whole (page(s) {0})</value>
   </data>
   <data name="RedactUndecodableForms" xml:space="preserve">
-    <value>undecodable forms under an area removed whole</value>
+    <value>a damaged drawing under an area cannot be redacted in part and was removed whole (page(s) {0})</value>
+  </data>
+  <data name="RedactContentStillDrawnElsewhere" xml:space="preserve">
+    <value>content removed under an area is also shown outside the areas, where it remains (page(s) {0})</value>
+  </data>
+  <data name="RedactTextRemainsElsewhere" xml:space="preserve">
+    <value>removed text remains outside the areas: in a note, a form field, a link, a script, a hidden description or other text that is not redacted (page(s) {0})</value>
+  </data>
+  <data name="RedactSimilarTextKept" xml:space="preserve">
+    <value>a text kept outside the areas resembles removed text, such as a short word or a word inside a longer one: check it (page(s) {0})</value>
+  </data>
+  <data name="RedactSimilarMetadataKept" xml:space="preserve">
+    <value>the title or other information of the document was kept but resembles removed text: check it</value>
+  </data>
+  <data name="RedactRemovedTextUnreadable" xml:space="preserve">
+    <value>some removed text uses letters that cannot be identified: whether the title, the notes or the links repeat it could not be checked (page(s) {0})</value>
+  </data>
+  <data name="RedactTextUnreadable" xml:space="preserve">
+    <value>some text uses letters that cannot be identified and could not be searched (page(s) {0})</value>
+  </data>
+  <data name="RedactTextMayRemainUnderArea" xml:space="preserve">
+    <value>the exact place of some text cannot be computed: letters may remain under an area (page(s) {0})</value>
+  </data>
+  <data name="RedactUncheckedContent" xml:space="preserve">
+    <value>some content was kept that could not be fully checked for the removed text (page(s) {0})</value>
+  </data>
+  <data name="RedactSignatureKept" xml:space="preserve">
+    <value>an electronic signature was kept: it is no longer valid and may hold the name of the signer (page(s) {0})</value>
+  </data>
+  <data name="RedactMetadataRemoved" xml:space="preserve">
+    <value>information of the document (title, author, keywords...) that repeated removed text was erased</value>
+  </data>
+  <data name="RedactEmbeddedFilesKept" xml:space="preserve">
+    <value>attached files, sounds or videos are kept without being read (page(s) {0})</value>
+  </data>
+  <data name="RedactUnreadableContentLeftOut" xml:space="preserve">
+    <value>a damaged part of a redacted page was left out (page(s) {0})</value>
+  </data>
+  <data name="RedactUnreadableContentKept" xml:space="preserve">
+    <value>damaged content was kept without being checked for the removed text (page(s) {0})</value>
+  </data>
+  <data name="RedactInformationRemoved" xml:space="preserve">
+    <value>the title, the author and the other information of the document were removed</value>
+  </data>
+  <data name="RedactBookmarksRemoved" xml:space="preserve">
+    <value>the bookmarks were removed</value>
+  </data>
+  <data name="RedactNotesRemoved" xml:space="preserve">
+    <value>notes, highlights and stamps can no longer be edited: what the page shows of them is now part of it, their text and author were removed</value>
+  </data>
+  <data name="RedactUndrawnNotesRemoved" xml:space="preserve">
+    <value>a note or a form field without a drawing of its own was removed: some programs showed it (page(s) {0})</value>
+  </data>
+  <data name="RedactLinksRemoved" xml:space="preserve">
+    <value>the links were removed: their text stays, it can no longer be clicked</value>
+  </data>
+  <data name="RedactFormFieldsRemoved" xml:space="preserve">
+    <value>the form fields were removed: what they show stays, it can no longer be filled in</value>
+  </data>
+  <data name="RedactSignaturesRemoved" xml:space="preserve">
+    <value>the electronic signatures were removed: only their drawing stays, without any value</value>
+  </data>
+  <data name="RedactAccessibilityRemoved" xml:space="preserve">
+    <value>the accessibility tags, the language and the descriptions of images were removed: a screen reader has only the text of the pages</value>
+  </data>
+  <data name="RedactAttachedFilesRemoved" xml:space="preserve">
+    <value>the attached files, sounds and videos were removed</value>
+  </data>
+  <data name="RedactPageNamesRemoved" xml:space="preserve">
+    <value>the page labels, the named places and the article threads were removed</value>
+  </data>
+  <data name="RedactScriptsRemoved" xml:space="preserve">
+    <value>the scripts and automatic actions were removed</value>
+  </data>
+  <data name="RedactApplicationDataRemoved" xml:space="preserve">
+    <value>private data of the program that made the document was removed</value>
+  </data>
+  <data name="RedactLayersRemoved" xml:space="preserve">
+    <value>the layers were removed: what they show when the document opens stays, what they hide is gone</value>
+  </data>
+  <data name="RedactHiddenTextRemoved" xml:space="preserve">
+    <value>invisible text was removed, such as that of a scan made searchable: this text can no longer be searched or copied (page(s) {0})</value>
+  </data>
+  <data name="RedactImageMetadataRemoved" xml:space="preserve">
+    <value>the comments, camera data and thumbnails held in images were removed</value>
+  </data>
+  <data name="RedactResourceNamesRemoved" xml:space="preserve">
+    <value>special inks and uncommon embedded fonts lost their names</value>
+  </data>
+  <data name="RedactUnusedContentRemoved" xml:space="preserve">
+    <value>content that no page shows was removed, such as earlier versions of the document</value>
   </data>
   <!-- end of Word and Excel to PDF, PDF rendering and redaction -->
 

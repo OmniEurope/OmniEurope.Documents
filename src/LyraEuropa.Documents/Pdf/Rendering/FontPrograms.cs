@@ -98,11 +98,13 @@ internal sealed class CompactRenderFont : RenderFont
         return null;
     }
 
+    public override bool HasMissingGlyph => _font.HasUnfinishedGlyph;
+
     protected override GlyphShape? Outline(DecodedGlyph glyph)
     {
         if (Decoder.IsComposite || _font.IsCid)
         {
-            var cid = Decoder.Cid(glyph.Code);
+            var cid = Decoder.Cid(glyph.Code, glyph.Length);
             var gid = _cidToGid is not null && cid < _cidToGid.Length ? _cidToGid[cid] : _font.IsCid && _byName.TryGetValue(cid.ToString(System.Globalization.CultureInfo.InvariantCulture), out var byCid) ? byCid : cid;
             return _font.Outline(gid);
         }
@@ -117,6 +119,7 @@ internal sealed class Type1RenderFont : RenderFont
 {
     private readonly Type1Font _font;
     private readonly Dictionary<string, string> _byUnicode;
+    private bool _isGlyphUnread;
 
     private Type1RenderFont(PdfFontDecoder decoder, Type1Font font)
         : base(decoder)
@@ -125,12 +128,16 @@ internal sealed class Type1RenderFont : RenderFont
         _byUnicode = GlyphNameLookup.ByUnicode(font.CharStrings.Keys);
     }
 
-    public static RenderFont Create(PdfFontDecoder decoder, byte[] program, int length1, int length2) =>
-        new Type1RenderFont(decoder, Type1Font.Parse(program, length1, length2));
+    public override bool HasMissingGlyph => _isGlyphUnread || _font.HasUnfinishedGlyph;
+
+    /// <exception cref="InvalidDataException">No glyph can be read from the program.</exception>
+    public static RenderFont Create(PdfFontDecoder decoder, byte[] program, int length1) =>
+        Type1Font.Parse(program, length1) is { CharStrings.Count: > 0 } font ? new Type1RenderFont(decoder, font) : throw new InvalidDataException("A Type 1 font program has no glyph that can be read.");
 
     protected override GlyphShape? Outline(DecodedGlyph glyph)
     {
         var name = GlyphNameLookup.Find(Decoder, glyph, _font.Encoding.Count > 0 ? _font.Encoding : null, _byUnicode, _font.CharStrings.ContainsKey);
+        _isGlyphUnread |= name is null && !_font.IsWhole;
         return name is null ? null : _font.Outline(name);
     }
 }

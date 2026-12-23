@@ -108,7 +108,7 @@ internal sealed class TextPainter(IPaintHost page)
         {
             if (item is PdfNumber adjustment)
             {
-                Advance(-adjustment.Value / 1000 * State.FontSize * State.HorizontalScale);
+                Advance(-adjustment.Value / 1000 * State.FontSize * (State.Font?.Decoder.IsVertical == true ? 1 : State.HorizontalScale));
             }
             else
             {
@@ -126,13 +126,13 @@ internal sealed class TextPainter(IPaintHost page)
 
         foreach (var glyph in font.Decoder.Decode(s.Bytes))
         {
-            var trm = new Matrix(State.FontSize * State.HorizontalScale, 0, 0, State.FontSize, 0, State.Rise).Multiply(_tm).Multiply(State.Ctm);
+            var (trm, advance) = glyph.Place(State.FontSize, State.CharSpacing, State.WordSpacing, State.HorizontalScale, State.Rise, _tm, State.Ctm);
             if (State.RenderMode != 3)
             {
                 Draw(font, glyph, trm, resources);
             }
 
-            Advance(((glyph.Advance * State.FontSize) + State.CharSpacing + (glyph.IsWordSpace ? State.WordSpacing : 0)) * State.HorizontalScale);
+            Advance(advance);
         }
     }
 
@@ -144,7 +144,13 @@ internal sealed class TextPainter(IPaintHost page)
             return;
         }
 
-        if (font.Shape(glyph) is not { } shape)
+        var drawn = font.Shape(glyph);
+        if (font.HasMissingGlyph)
+        {
+            page.Context.Gap(DocumentGap.Of(RenderGapCodes.RenderOperationSkipped));
+        }
+
+        if (drawn is not { } shape)
         {
             return;
         }
@@ -169,7 +175,8 @@ internal sealed class TextPainter(IPaintHost page)
         }
     }
 
-    private void Advance(double tx) => _tm = new Matrix(1, 0, 0, 1, tx, 0).Multiply(_tm);
+    // Along the line: across the page, or down it in a vertical font.
+    private void Advance(double t) => _tm = (State.Font?.Decoder.IsVertical == true ? new Matrix(1, 0, 0, 1, 0, t) : new Matrix(1, 0, 0, 1, t, 0)).Multiply(_tm);
 
     // Clipping text modes intersect the clip with every glyph shown in the text object.
     private void EndText()

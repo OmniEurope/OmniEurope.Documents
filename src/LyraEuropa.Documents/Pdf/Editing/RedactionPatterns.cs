@@ -46,6 +46,9 @@ internal sealed class RedactionPatterns(RedactionContext context)
         }
     }
 
+    /// <summary>Whether the path the last operator ended was painted under an area.</summary>
+    public bool PaintedUnderArea { get; private set; }
+
     /// <summary>The patterns a painting operator uses under an area; ends the path.</summary>
     public IEnumerable<string> Painted(string op, RedactionState state)
     {
@@ -55,18 +58,16 @@ internal sealed class RedactionPatterns(RedactionContext context)
             _points.Clear();
         }
 
+        var filled = points.Count > 0 && Fills.Contains(op) && Meets(points, 0);
+        var stroked = points.Count > 0 && Strokes.Contains(op) && Meets(points, StrokeMargin(state));
+        PaintedUnderArea = filled || stroked;
         var exposed = new List<string>();
-        if (points.Count == 0)
-        {
-            return exposed;
-        }
-
-        if (Fills.Contains(op) && state.FillPattern is { } fill && Meets(points, 0))
+        if (filled && state.FillPattern is { } fill)
         {
             exposed.Add(fill);
         }
 
-        if (Strokes.Contains(op) && state.StrokePattern is { } stroke && Meets(points, StrokeMargin(state)))
+        if (stroked && state.StrokePattern is { } stroke)
         {
             exposed.Add(stroke);
         }
@@ -84,19 +85,12 @@ internal sealed class RedactionPatterns(RedactionContext context)
             return false;
         }
 
-        try
-        {
-            // A stored cell that decodes to nothing may still be drawn, in part, by a more forgiving viewer.
-            var cell = store.DecodeBytes(pattern);
-            return (cell.Length == 0 && pattern.Data.Length > 0) || ContentStreamReader.Read(cell).Any(o => Shows.Contains(o.Operator) || (o.Operator is "scn" or "SCN" && o.Operands.Count > 0 && o.Operands[^1] is PdfName));
-        }
-        catch (Exception exception) when (exception is InvalidDataException or NotSupportedException)
-        {
-            return true;
-        }
+        // A stored cell that decodes to nothing, or not to its end, may still be drawn by a more forgiving viewer.
+        return store.ReadBytes(pattern, out var whole) is not { } cell || !whole || (cell.Length == 0 && pattern.Data.Length > 0)
+            || ContentStreamReader.Read(cell).Any(o => Shows.Contains(o.Operator) || (o.Operator is "scn" or "SCN" && o.Operands.Count > 0 && o.Operands[^1] is PdfName));
     }
 
-    /// <summary>Takes the line width (LW) and miter limit (ML) of the ExtGState <paramref name="name"/> into the state.</summary>
+    /// <summary>Takes the line width (LW), miter limit (ML) and font (Font) of the ExtGState <paramref name="name"/> into the state.</summary>
     public void ApplyExtGState(PdfDictionary? resources, PdfName? name, RedactionState state)
     {
         var store = context.Store;
@@ -107,6 +101,11 @@ internal sealed class RedactionPatterns(RedactionContext context)
 
         state.LineWidth = store.Get(gs, "LW") is PdfNumber width ? width.Value : state.LineWidth;
         state.MiterLimit = store.Get(gs, "ML") is PdfNumber limit ? limit.Value : state.MiterLimit;
+        if (store.Get<PdfArray>(gs, "Font") is { Count: 2 } font)
+        {
+            state.Font = store.Resolve(font[0]) is PdfDictionary dictionary ? context.Font(dictionary) : null;
+            state.FontSize = PdfNumber.ValueOf(store.Resolve(font[1]));
+        }
     }
 
     // Half the line width, widened for a miter join or a square cap, in the larger scale of the current matrix.

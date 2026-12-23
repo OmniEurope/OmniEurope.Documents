@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: EUPL-1.2
-namespace LyraEuropa.Documents.Pdf.Rendering.Fonts;
+namespace LyraEuropa.Documents.Pdf.Text;
 
 /// <summary>The 391 predefined strings of the Compact Font Format (string identifiers 0 to 390).</summary>
 internal static class CffStandardStrings
@@ -9,6 +9,11 @@ internal static class CffStandardStrings
     public static string? Get(int sid) => sid >= 0 && sid < Names.Length ? Names[sid] : null;
 
     public static int Count => Names.Length;
+
+    /// <summary>The name of the glyph a code of the standard encoding has: the strings follow the order of the codes. Null for
+    /// a code without a glyph.</summary>
+    public static string? OfCode(double code) =>
+        code is >= 0 and < 256 && code == (int)code && StandardEncodings.Standard[(int)code] is not null ? Names[1 + StandardEncodings.Standard.Take((int)code).Count(t => t is not null)] : null;
 
     private static string[] Build()
     {

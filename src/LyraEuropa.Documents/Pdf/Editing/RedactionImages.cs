@@ -51,7 +51,7 @@ internal static class RedactionImages
         var result = Sampled(RedactionContext.Compressed(rgb), width, height, "DeviceRGB");
         if (transparent)
         {
-            result.Set("SMask", context.Register(Sampled(RedactionContext.Compressed(alpha), width, height, "DeviceGray")));
+            result.Set("SMask", context.Traces.Add(Sampled(RedactionContext.Compressed(alpha), width, height, "DeviceGray")));
         }
 
         if (store.Get(image, "Interpolate") is PdfBoolean interpolate)

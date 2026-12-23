@@ -12,6 +12,9 @@ namespace LyraEuropa.Documents.Pdf.Rendering.Fonts;
 /// </summary>
 internal sealed class CffFont
 {
+    // A letter made of letters made of letters.
+    private const int MaxParts = 4;
+
     private readonly byte[] _data;
     private readonly List<(int Start, int End)> _charStrings;
     private readonly List<(int Start, int End)> _globalSubrs;
@@ -70,6 +73,9 @@ internal sealed class CffFont
     /// <summary>Glyph names by code, when the font carries its own encoding.</summary>
     public Dictionary<int, string>? BuiltInEncoding { get; }
 
+    /// <summary>Whether the program of a glyph asked for was given up before its end.</summary>
+    public bool HasUnfinishedGlyph { get; private set; }
+
     public GlyphShape? Outline(int glyph)
     {
         if (glyph < 0 || glyph >= _charStrings.Count)
@@ -77,10 +83,30 @@ internal sealed class CffFont
             return null;
         }
 
+        return new GlyphShape(Commands(glyph, 0)).Transform(FontMatrix);
+    }
+
+    // What the program of a glyph draws, then the two glyphs it names, the second one moved. In a font whose glyphs have no names, there
+    // is nothing to find those with.
+    private List<GlyphCommand> Commands(int glyph, int depth)
+    {
         var local = _privates.Count == 0 ? new PrivateData([], 0, 0) : _privates[_fdSelect is not null && glyph < _fdSelect.Length ? Math.Min(_fdSelect[glyph], _privates.Count - 1) : 0];
         var (start, end) = _charStrings[glyph];
-        var commands = new Type2CharString(_data, _globalSubrs, local.Subrs).Run(start, end, local.NominalWidth);
-        return new GlyphShape(commands).Transform(FontMatrix);
+        var program = new Type2CharString(_data, _globalSubrs, local.Subrs);
+        var commands = program.Run(start, end, local.NominalWidth);
+        HasUnfinishedGlyph |= program.IsUnfinished;
+        if (program.Parts is not { } parts || IsCid || depth >= MaxParts)
+        {
+            return commands;
+        }
+
+        return [.. commands, .. Part(parts.Letter, depth), .. new GlyphShape(Part(parts.Accent, depth)).Transform(new Matrix(1, 0, 0, 1, parts.AccentX, parts.AccentY)).Commands];
+    }
+
+    private List<GlyphCommand> Part(double code, int depth)
+    {
+        var glyph = CffStandardStrings.OfCode(code) is { } name ? Array.IndexOf(GlyphNames, name) : -1;
+        return glyph < 0 ? [] : Commands(glyph, depth + 1);
     }
 
     private PrivateData Private(Dictionary<int, List<double>> dict)

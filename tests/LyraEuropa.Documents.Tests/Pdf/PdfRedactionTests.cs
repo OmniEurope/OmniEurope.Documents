@@ -24,7 +24,7 @@ public sealed class PdfRedactionTests
     {
         const string content = """
             BT /F1 12 Tf 10 170 Td (Public line) Tj ET
-            0.5 g 150 150 20 20 re f 0 g
+            0.5 g 150 150 20 20 re f 60 98 20 8 re f 0 g
             BT /F1 12 Tf 10 100 Td (Name: ) Tj (SECRET42) Tj ( end) Tj ET
             /Span << /ActualText (SECRET42 spoken) >> BDC BT /F1 12 Tf 10 80 Td [(Tag) -200 (SECRET42)] TJ ET EMC
             q 40 0 0 40 120 20 cm /Im1 Do Q
@@ -55,9 +55,9 @@ public sealed class PdfRedactionTests
         var result = Redact(Source());
 
         var gap = Assert.Single(result.GapDetails, g => g.Code == "RedactVectorsPaintedOver");
-        Assert.Equal("vector graphics and shadings under an area are painted over, not removed", gap.Message);
+        Assert.Equal("lines and shapes under an area, and gradients of the same page, are covered at most, not removed: what they draw can be uncovered (page(s) 1)", gap.Message);
         Assert.Equal(result.Gaps, result.GapDetails.Select(g => g.Message));
-        Assert.Equal("les graphismes vectoriels et les dégradés sous une zone sont recouverts, non supprimés", gap.Describe(System.Globalization.CultureInfo.GetCultureInfo("fr-FR")));
+        Assert.Equal("les traits et les formes sous une zone, et les dégradés de la même page, sont au mieux recouverts, non supprimés : ce qu'ils dessinent peut être découvert (page(s) 1)", gap.Describe(System.Globalization.CultureInfo.GetCultureInfo("fr-FR")));
     }
 
     // Every string and every decoded stream of the file, as Latin-1 text.
@@ -180,14 +180,14 @@ public sealed class PdfRedactionTests
     [Fact]
     public void Annotations_in_an_area_marked_content_texts_and_metadata_on_request_are_removed()
     {
-        var result = Redact(Source(), new PdfRedactionOptions { RemoveMetadata = true });
+        var result = Redact(Source(), RedactionPdf.Comparing with { RemoveMetadata = true });
 
         Assert.Equal(1, result.RemovedAnnotations);
         var everything = Everything(result.Pdf);
         Assert.Contains("kept note", everything, StringComparison.Ordinal);
         Assert.DoesNotContain("ANNOTSECRET", everything, StringComparison.Ordinal);
         Assert.DoesNotContain("spoken", everything, StringComparison.Ordinal);
-        Assert.Contains("vector graphics and shadings under an area are painted over, not removed", result.Gaps);
+        Assert.Contains("lines and shapes under an area, and gradients of the same page, are covered at most, not removed: what they draw can be uncovered (page(s) 1)", result.Gaps);
     }
 
     [Fact]
@@ -220,8 +220,8 @@ public sealed class PdfRedactionTests
         var globex = document.GetPage(1).Letters.SkipWhile(l => l.Value != "G").Take(6).Select(l => l.BoundingBox).Aggregate((a, b) => a.Union(b));
         Assert.NotEmpty(word);
 
-        var kept = PdfRedactor.Redact(document, [new PdfRedaction(1, globex)]);
-        var cleaned = PdfRedactor.Redact(document, [new PdfRedaction(1, globex)], new PdfRedactionOptions { RemoveMetadata = true });
+        var kept = PdfRedactor.Redact(document, [new PdfRedaction(1, globex)], RedactionPdf.Comparing);
+        var cleaned = PdfRedactor.Redact(document, [new PdfRedaction(1, globex)], RedactionPdf.Comparing with { RemoveMetadata = true });
 
         var redacted = PdfDocument.Open(kept.Pdf);
         Assert.Equal("Globex", kept.RemovedText);
@@ -364,7 +364,7 @@ public sealed class PdfRedactionTests
         Assert.Throws<PdfRedactionException>(() => PdfRedactor.Redact(PdfDocument.Open(source), [new PdfRedaction(1, SecretArea)]));
     }
 
-    private const string PatternGap = "tiling patterns showing text or images under an area removed whole";
+    private const string PatternGap = "a repeated background that shows text or pictures under an area was removed from the whole page (page(s) 1)";
 
     private const string TilingHead = "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 100 20] /XStep 100 /YStep 20";
 

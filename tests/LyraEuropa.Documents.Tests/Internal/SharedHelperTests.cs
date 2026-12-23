@@ -48,7 +48,7 @@ public sealed class SharedHelperTests
     public void A_gap_log_keeps_the_texts_a_caller_adds_as_gaps_without_a_code_beside_the_recorded_ones()
     {
         var log = new GapLog();
-        log.Add(DocumentGap.Of(new GapCode("RedactVectorsPaintedOver")));
+        log.Add(DocumentGap.Of(new GapCode("RedactVectorsPaintedOver"), "1"));
         log.Messages.Add("a text of the caller");
 
         var details = log.Details;

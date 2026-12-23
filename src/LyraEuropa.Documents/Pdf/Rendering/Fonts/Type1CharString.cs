@@ -11,6 +11,9 @@ namespace LyraEuropa.Documents.Pdf.Rendering.Fonts;
 internal sealed class Type1CharString(IReadOnlyList<byte[]> subrs, IReadOnlyDictionary<string, byte[]> charStrings)
 {
     private const int MaxDepth = 10;
+
+    // Far more than any letter takes, those it is made of included; subroutines that call others again and again would go on for ever.
+    private const int MostSteps = 1_000_000;
     private readonly List<GlyphCommand> _commands = [];
     private readonly List<double> _stack = [];
     private readonly Stack<double> _results = new();
@@ -21,11 +24,21 @@ internal sealed class Type1CharString(IReadOnlyList<byte[]> subrs, IReadOnlyDict
     private double _offsetY;
     private bool _open;
     private bool _ended;
+    private int _steps;
+
+    /// <summary>Whether the program asked for more steps than a glyph takes: it was given up, and draws nothing.</summary>
+    public bool IsUnfinished => _steps > MostSteps;
 
     public List<GlyphCommand> Run(byte[] program)
     {
         Execute(program, 0);
         Close();
+        if (IsUnfinished)
+        {
+            // Part of a letter would pass for another one: it draws nothing.
+            _commands.Clear();
+        }
+
         return _commands;
     }
 
@@ -34,6 +47,12 @@ internal sealed class Type1CharString(IReadOnlyList<byte[]> subrs, IReadOnlyDict
         var position = 0;
         while (position < program.Length && !_ended && depth <= MaxDepth)
         {
+            if (++_steps > MostSteps)
+            {
+                _ended = true;
+                return;
+            }
+
             var b0 = program[position++];
             if (b0 >= 32)
             {
@@ -219,8 +238,9 @@ internal sealed class Type1CharString(IReadOnlyList<byte[]> subrs, IReadOnlyDict
 
     private void Part(byte[] program, double dx, double dy, int depth)
     {
-        var part = new Type1CharString(subrs, charStrings) { _offsetX = dx, _offsetY = dy };
+        var part = new Type1CharString(subrs, charStrings) { _offsetX = dx, _offsetY = dy, _steps = _steps };
         part.Execute(program, depth + 1);
+        _steps = part._steps;
         part.Close();
         _commands.AddRange(part._commands);
     }

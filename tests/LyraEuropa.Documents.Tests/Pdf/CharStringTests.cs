@@ -127,13 +127,13 @@ public sealed class CharStringTests
     public void Type1_fonts_are_read_from_every_packaging(int lenIV, string packaging)
     {
         var square = CharStringAssembler.Type1("0 700 hsbw 100 0 rmoveto 500 0 rlineto 0 600 rlineto closepath 1 callsubr endchar");
-        var (program, length1, length2) = FontPrograms.Type1(
+        var (program, length1, _) = FontPrograms.Type1(
             [CharStringAssembler.Type1("return"), CharStringAssembler.Type1("return")],
             [(".notdef", CharStringAssembler.Type1("0 500 hsbw endchar")), ("A", square)],
             lenIV,
             packaging);
 
-        var font = Type1Font.Parse(program, length1, length2);
+        var font = Type1Font.Parse(program, length1);
 
         Assert.Equal(2, font.Subrs.Count);
         Assert.Equal(square, font.CharStrings["A"]);
@@ -145,13 +145,13 @@ public sealed class CharStringTests
     {
         // "dup 2147483647 1 RD" would grow the table to two billion entries before anything is drawn.
         var ret = CharStringAssembler.Type1("return");
-        var (program, length1, length2) = FontPrograms.Type1(
+        var (program, length1, _) = FontPrograms.Type1(
             [ret, ret, ret, ret],
             [(".notdef", CharStringAssembler.Type1("0 500 hsbw endchar"))],
             lenIV: -1,
             numbers: [0, 2147483647, 99999999999, 65535]);
 
-        var font = Type1Font.Parse(program, length1, length2);
+        var font = Type1Font.Parse(program, length1);
 
         Assert.Equal(65536, font.Subrs.Count);
         Assert.Equal(ret, font.Subrs[0]);
@@ -166,9 +166,90 @@ public sealed class CharStringTests
         var square = CharStringAssembler.Type1("0 700 hsbw 100 0 rmoveto 500 0 rlineto 0 600 rlineto -500 0 rlineto closepath 0 callsubr endchar");
         var acute = CharStringAssembler.Type1("0 0 300 0 sbw 0 0 rmoveto 50 50 rlineto closepath endchar");
         var ret = CharStringAssembler.Type1("return");
-        var (program, length1, length2) = FontPrograms.Type1(
+        var (program, length1, _) = FontPrograms.Type1(
             [ret, CharStringAssembler.Type1("300 0 rlineto return"), ret, ret],
             [(".notdef", CharStringAssembler.Type1("0 500 hsbw endchar")), ("A", square), ("acute", acute), ("test", glyph)]);
-        return Type1Font.Parse(program, length1, length2);
+        return Type1Font.Parse(program, length1);
+    }
+
+    // A width may come before the four operands, and the end of the program stands for its last operator.
+    [Theory]
+    [InlineData("120 60 65 194 endchar")]
+    [InlineData("120 60 65 194")]
+    [InlineData("25 120 60 65 194 endchar")]
+    [InlineData("10 hmoveto 120 60 65 194 endchar")]
+    [InlineData("25 10 hmoveto 120 60 65 194 endchar")]
+    public void Type2_ends_with_the_two_glyphs_of_an_accented_letter(string text)
+    {
+        var data = CharStringAssembler.Type2(text);
+        var program = new Type2CharString(data, [], []);
+
+        program.Run(0, data.Length, 700);
+
+        Assert.Equal(new AccentedLetter(120, 60, 65, 194), program.Parts);
+    }
+
+    [Theory]
+    [InlineData("endchar")]
+    [InlineData("25 endchar")]
+    [InlineData("1 2 3 endchar")]
+    public void Type2_ends_without_another_glyph(string text)
+    {
+        var data = CharStringAssembler.Type2(text);
+        var program = new Type2CharString(data, [], []);
+
+        Assert.Empty(program.Run(0, data.Length, 700));
+
+        Assert.Null(program.Parts);
+    }
+
+    // Each subroutine calls the next one 20 times, 9 levels deep: 20 to the power of 9 calls.
+    private const int Levels = 9;
+
+    private static string Calls(string target) => string.Concat(Enumerable.Repeat(target, 20));
+
+    [Fact]
+    public void Type2_subroutines_that_multiply_without_end_draw_nothing_and_stop()
+    {
+        var data = CharStringAssembler.Type2("10 20 rmoveto 30 hlineto -107 callsubr 120 60 65 194 endchar");
+        var (main, subrs) = (data.Length, new List<(int Start, int End)>());
+        for (var level = 1; level <= Levels; level++)
+        {
+            var part = CharStringAssembler.Type2(level == Levels ? "return" : Calls($"{level - 107} callsubr ") + "return");
+            subrs.Add((data.Length, data.Length + part.Length));
+            data = [.. data, .. part];
+        }
+
+        var program = new Type2CharString(data, [], subrs);
+        var (commands, time) = ThreadCpuTime.Measure(() => program.Run(0, main, 0));
+
+        Assert.Empty(commands);
+        Assert.Null(program.Parts);
+        Assert.True(time < TimeSpan.FromSeconds(10), $"{time.TotalSeconds:0.0} s");
+
+        // The same program without so many calls draws.
+        subrs[1] = (subrs[^1].Start, subrs[^1].End);
+        var plain = new Type2CharString(data, [], subrs);
+        Assert.Equal([M(10, 20), L(40, 20), Z], plain.Run(0, main, 0));
+        Assert.NotNull(plain.Parts);
+    }
+
+    [Fact]
+    public void Type1_subroutines_that_multiply_without_end_draw_nothing_and_stop()
+    {
+        var subrs = Enumerable.Range(1, Levels).Select(level => CharStringAssembler.Type1(level == Levels ? "return" : Calls($"{level} callsubr ") + "return")).ToList();
+        var letter = CharStringAssembler.Type1("0 500 hsbw 10 20 rmoveto 30 hlineto 0 callsubr endchar");
+        var programs = new Dictionary<string, byte[]> { ["A"] = letter, ["acute"] = letter };
+
+        foreach (var program in new[] { letter, CharStringAssembler.Type1("0 500 hsbw 0 40 20 65 194 seac") })
+        {
+            var (commands, time) = ThreadCpuTime.Measure(() => new Type1CharString(subrs, programs).Run(program));
+
+            Assert.Empty(commands);
+            Assert.True(time < TimeSpan.FromSeconds(10), $"{time.TotalSeconds:0.0} s");
+        }
+
+        subrs[1] = subrs[^1];
+        Assert.Equal([M(10, 20), L(40, 20), Z], new Type1CharString(subrs, programs).Run(letter));
     }
 }

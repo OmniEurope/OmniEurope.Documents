@@ -5,7 +5,14 @@ using LyraEuropa.Documents.Pdf.Reading;
 namespace LyraEuropa.Documents.Pdf.Text;
 
 /// <summary>An operator of a content stream with its operands; inline images carry their dictionary and data.</summary>
-internal readonly record struct ContentOperation(string Operator, IReadOnlyList<PdfObject> Operands, byte[]? InlineData = null);
+internal readonly record struct ContentOperation(string Operator, IReadOnlyList<PdfObject> Operands, byte[]? InlineData = null)
+{
+    /// <summary>Where the operation starts in the content it was read from.</summary>
+    public long Start { get; init; }
+
+    /// <summary>Where the operation ends in the content it was read from.</summary>
+    public long End { get; init; }
+}
 
 /// <summary>An affine matrix [a b c d e f] (ISO 32000-1 §8.3.3).</summary>
 internal readonly record struct Matrix(double A, double B, double C, double D, double E, double F)
@@ -41,9 +48,11 @@ internal static class ContentStreamReader
         var lexer = new PdfLexer(content);
         var parser = new PdfParser(lexer);
         var operands = new List<PdfObject>();
+        long? first = null;
         while (true)
         {
             var token = lexer.Next();
+            var start = first ??= token.Position;
             if (token.Kind == PdfTokenKind.End)
             {
                 yield break;
@@ -51,16 +60,10 @@ internal static class ContentStreamReader
 
             if (token.Kind == PdfTokenKind.Keyword && token.Text is not ("true" or "false" or "null"))
             {
-                if (token.Text == "BI")
-                {
-                    yield return ReadInlineImage(lexer, parser);
-                }
-                else
-                {
-                    yield return new ContentOperation(token.Text, operands.ToArray());
-                }
-
+                var operation = token.Text == "BI" ? ReadInlineImage(lexer, parser) : new ContentOperation(token.Text, operands.ToArray());
+                yield return operation with { Start = start, End = lexer.Position };
                 operands.Clear();
+                first = null;
                 continue;
             }
 

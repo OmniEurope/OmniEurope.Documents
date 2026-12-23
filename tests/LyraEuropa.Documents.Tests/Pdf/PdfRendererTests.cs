@@ -4,6 +4,7 @@ using LyraEuropa.Documents.Pdf;
 using LyraEuropa.Documents.Pdf.Editing;
 using LyraEuropa.Documents.Pdf.Rendering;
 using LyraEuropa.Documents.Pdf.Rendering.Fonts;
+using LyraEuropa.Documents.Pdf.Text;
 using LyraEuropa.Documents.Pdf.Writing;
 using static LyraEuropa.Documents.Tests.Pdf.RenderedPixels;
 

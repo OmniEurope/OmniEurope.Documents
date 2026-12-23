@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: EUPL-1.2
 namespace LyraEuropa.Documents.Pdf.Rendering.Fonts;
 
+/// <summary>The two glyphs an accented letter is drawn with, by their codes in the standard encoding, and where the accent goes.</summary>
+internal readonly record struct AccentedLetter(double AccentX, double AccentY, double Letter, double Accent);
+
 /// <summary>
 /// Interprets Type 2 charstrings (CFF glyph programs) into outline commands in font units: moves, lines,
 /// curves (including the flex forms), subroutine calls with their biases, and hint operators skipped.
@@ -9,6 +12,10 @@ namespace LyraEuropa.Documents.Pdf.Rendering.Fonts;
 internal sealed class Type2CharString(byte[] data, List<(int Start, int End)> globalSubrs, List<(int Start, int End)> localSubrs)
 {
     private const int MaxDepth = 10;
+    private const int AccentOperands = 4;
+
+    // Far more than any letter takes; subroutines that call others again and again would go on for ever.
+    private const int MostSteps = 1_000_000;
     private readonly List<GlyphCommand> _commands = [];
     private readonly List<double> _stack = [];
     private double _x;
@@ -17,12 +24,32 @@ internal sealed class Type2CharString(byte[] data, List<(int Start, int End)> gl
     private bool _widthDone;
     private bool _open;
     private bool _ended;
+    private int _steps;
+
+    /// <summary>The glyphs the program asks for beside what it draws: null for most.</summary>
+    public AccentedLetter? Parts { get; private set; }
+
+    /// <summary>Whether the program asked for more steps than a glyph takes: it was given up, and draws nothing.</summary>
+    public bool IsUnfinished => _steps > MostSteps;
 
     public List<GlyphCommand> Run(int start, int end, double nominalWidth)
     {
         _ = nominalWidth;
         Execute(start, end, 0);
+        if (!_ended)
+        {
+            // A program without an end stops there all the same.
+            End();
+        }
+
         Close();
+        if (IsUnfinished)
+        {
+            // Part of a letter would pass for another one: it draws nothing.
+            _commands.Clear();
+            Parts = null;
+        }
+
         return _commands;
     }
 
@@ -31,6 +58,12 @@ internal sealed class Type2CharString(byte[] data, List<(int Start, int End)> gl
         var position = start;
         while (position < end && !_ended && depth <= MaxDepth)
         {
+            if (++_steps > MostSteps)
+            {
+                _ended = true;
+                return;
+            }
+
             var b0 = data[position++];
             if (b0 >= 32 || b0 == 28)
             {
@@ -74,8 +107,7 @@ internal sealed class Type2CharString(byte[] data, List<(int Start, int End)> gl
             case 11:
                 return int.MaxValue;
             case 14:
-                Width(0);
-                _ended = true;
+                End();
                 break;
             default:
                 Drawing(op);
@@ -83,6 +115,14 @@ internal sealed class Type2CharString(byte[] data, List<(int Start, int End)> gl
         }
 
         return position;
+    }
+
+    // The operands left, after the width, name two other glyphs.
+    private void End()
+    {
+        Width(_stack.Count > AccentOperands ? AccentOperands : _stack.Count == AccentOperands ? _stack.Count : 0);
+        Parts = _stack.Count == AccentOperands ? new AccentedLetter(_stack[0], _stack[1], _stack[2], _stack[3]) : null;
+        _ended = true;
     }
 
     private void Drawing(byte op)

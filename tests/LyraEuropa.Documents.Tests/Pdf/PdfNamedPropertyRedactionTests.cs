@@ -25,7 +25,7 @@ public sealed class PdfNamedPropertyRedactionTests
             RawPdf.Stream("/Type /XObject /Subtype /Form /BBox [0 0 200 200]", RawPdf.Ascii(text)));
         var document = PdfDocument.Open(source);
 
-        var result = PdfRedactor.Redact(document, [new PdfRedaction(1, new PdfRectangle(0, 30, 200, 70))]);
+        var result = PdfRedactor.Redact(document, [new PdfRedaction(1, new PdfRectangle(0, 30, 200, 70))], RedactionPdf.Comparing);
         var reopened = PdfDocument.Open(result.Pdf);
         var bytes = AllContents(reopened, result.Pdf);
 
@@ -55,7 +55,7 @@ public sealed class PdfNamedPropertyRedactionTests
             "<< /Font << /F1 7 0 R >> /Properties << /P1 8 0 R >> >>");
         var document = PdfDocument.Open(source);
 
-        var result = PdfRedactor.Redact(document, [new PdfRedaction(publicFirst ? 2 : 1, new PdfRectangle(0, 30, 200, 70))]);
+        var result = PdfRedactor.Redact(document, [new PdfRedaction(publicFirst ? 2 : 1, new PdfRectangle(0, 30, 200, 70))], RedactionPdf.Comparing);
 
         Assert.DoesNotContain("SECRET", AllContents(PdfDocument.Open(result.Pdf), result.Pdf), StringComparison.Ordinal);
         Assert.Contains("PUBLIC", PdfDocument.Open(result.Pdf).GetPage(publicFirst ? 1 : 2).Text, StringComparison.Ordinal);
