@@ -2,9 +2,7 @@
 
 Notable changes to this project are documented here, following the Keep a Changelog format.
 
-## [1.1.0] - unreleased
-
-To be dated at publication.
+## [1.1.0] - 2026-12-23
 
 ### Security
 
