@@ -16,11 +16,15 @@ Notable changes to this project are documented here, following the Keep a Change
   - A link, an action, a note or a signature of a page kept could bring back a note or a field of another page, the structure tree, an article thread, the document parts, or the whole
     catalog with its attached files and outline. The private data that applications store in pages and forms no longer comes along either.
 
+  - When pages share their resources, the images, forms, patterns, fonts, colour spaces and Type 3 drawings used only by the pages left out came along. The new file now holds only what its
+    pages use, so it is smaller too. Two things stay whole: a font a page kept uses (it tells which letters the document uses, not its texts), and the resources of a content that cannot
+    be read to its end.
 
 ### Changed
 
 - The fields shown on the pages kept by `PdfEditor.ExtractPages`, `RemovePages`, `Split` and `SplitByRanges` are again part of a form: they can be read and filled, and a field shown
   several times, which some viewers did not draw at all in these files, is drawn.
+- `PdfEditor.ExtractPages`, `RemovePages`, `Split` and `SplitByRanges` throw `InvalidDataException` for a file made so that the resources of its pages cannot be followed within bounds.
 
 ### Fixed
 

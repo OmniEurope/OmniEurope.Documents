@@ -16,6 +16,7 @@
   <ItemGroup>
     <Using Include="Xunit" />
     <Compile Include="..\Shared\*.cs" LinkBase="Shared" />
+    <Compile Include="..\LyraEuropa.Documents.Tests\Pdf\RawPdf.cs" LinkBase="Shared" />
     <None Include="..\LyraEuropa.Documents.Tests\Fixtures\**\*" Exclude="..\LyraEuropa.Documents.Tests\Fixtures\**\*.ps1" LinkBase="Fixtures" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

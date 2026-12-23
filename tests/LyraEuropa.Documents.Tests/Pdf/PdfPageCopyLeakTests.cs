@@ -27,6 +27,10 @@ public sealed class PdfPageCopyLeakTests
 
     private static byte[] SecretLook => Raw(Form(), "BT /F1 12 Tf 2 4 Td (TOPSECRET) Tj ET");
 
+    private static byte[] Image(string pixels = "TOPSECRETpublicrow", string extra = "") =>
+        Raw("/Type /XObject /Subtype /Image /Width 9 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 " + extra, pixels);
+
+    // The same resources for both pages, inherited from the page tree or not.
     private static byte[] Drawn(string first, string second, string resources, params object[] extra) => TwoPages(Public + first, second, resources, extra);
 
     // A note or a widget on each page (9 on the first, 10 on the second), object 8 being the field above them if any.
@@ -62,6 +66,26 @@ public sealed class PdfPageCopyLeakTests
         ["document parts"] = () => TwoPages(Public, "0 g", FontOnly, ["<< /Type /DPart /Parent 9 0 R /Start 3 0 R >>", "<< /DParts [[8 0 R 10 0 R]] >>", "<< /DPM << /Name (TOPSECRET) >> /Parent 9 0 R >>"], page1: "/DPart 8 0 R", catalog: "/DPartRoot 9 0 R"),
         ["metadata of the document"] = () => TwoPages(Public, "0 g", FontOnly, [Raw("/Type /Metadata /Subtype /XML", "<x>TOPSECRET</x>")], page1: "/Metadata 8 0 R", catalog: "/Metadata 8 0 R"),
         ["private data of a form"] = () => Drawn("/X1 Do", "0 g", WithForm, Raw(Form("/PieceInfo << /App << /Private 9 0 R >> >>"), Marked), Raw("", "TOPSECRET")),
+        ["image"] = () => Drawn("", DrawImage, WithForm, Image()),
+        ["image inherited from the page tree"] = () => TwoPages(Public, DrawImage, WithForm, [Image()], inherited: true),
+        ["image each page names"] = () => Drawn("q 50 0 0 50 100 100 cm /X2 Do Q", DrawImage, "<< /Font << /F1 7 0 R >> /XObject << /X1 8 0 R /X2 9 0 R >> >>", Image(), Image("abcdefghiabcdefghi")),
+        ["image one page names, the category shared"] = () => TwoPages(Public, "0 g", "", [Image(), "<< /X1 8 0 R >>"], page1: "<< /Font << /F1 7 0 R >> /XObject 9 0 R >>", page2: "<< /XObject 9 0 R >>"),
+        ["image nobody draws"] = () => Drawn("", "0 g", WithForm, Image()),
+        ["form"] = () => Drawn("", "/X1 Do", WithForm, SecretForm()),
+        ["pattern"] = () => Drawn("", FillPattern, "<< /Font << /F1 7 0 R >> /Pattern << /P1 8 0 R >> >>", Raw(TilingHead + OwnFont, "BT /F1 12 Tf 5 5 Td (TOPSECRET) Tj ET")),
+        ["soft mask"] = () => Drawn("", "/G1 gs", "<< /Font << /F1 7 0 R >> /ExtGState << /G1 << /SMask << /S /Luminosity /G 8 0 R >> >> >> >>", Raw(FormHead + OwnFont + MaskGroup, SecretText)),
+        ["font"] = () => Drawn("", "BT /F2 9 Tf (a) Tj ET", "<< /Font << /F1 7 0 R /F2 8 0 R >> >>", "<< /Type /Font /Subtype /Type1 /BaseFont /TOPSECRET+Font >>"),
+        ["properties"] = () => Drawn("", "/Span /M1 BDC EMC", "<< /Font << /F1 7 0 R >> /Properties << /M1 << /ActualText (TOPSECRET) >> >> >>"),
+        ["palette"] = () => Drawn("", "/C1 cs 0 sc 0 0 9 9 re f", "<< /Font << /F1 7 0 R >> /ColorSpace << /C1 [/Indexed /DeviceRGB 2 (TOPSECRET)] >> >>"),
+        ["shading"] = () => Drawn("", "/S1 sh", "<< /Font << /F1 7 0 R >> /Shading << /S1 8 0 R >> >>", Raw("/ShadingType 4 /ColorSpace /DeviceGray /BitsPerCoordinate 8 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [0 1 0 1 0 1]", "TOPSECRET123")),
+        ["private entry of the resources"] = () => Drawn("", "0 g", "<< /Font << /F1 7 0 R >> /XX 8 0 R >>", Raw("", "TOPSECRET")),
+        ["glyph of a font both pages use"] = () => Drawn("BT /T3 20 Tf 20 60 Td (b) Tj ET", "BT /T3 20 Tf (a) Tj ET", "<< /Font << /F1 7 0 R /T3 10 0 R >> >>",
+            Raw("", GlyphOfText), Raw("", "1000 0 0 0 700 700 d1 0 0 700 700 re f"),
+            Type3("8 0 R").Replace("/CharProcs <<", "/CharProcs << /b 9 0 R", StringComparison.Ordinal).Replace("[97 /a]", "[97 /a /b]", StringComparison.Ordinal).Replace("/LastChar 97 /Widths [1000]", "/LastChar 98 /Widths [1000 1000]", StringComparison.Ordinal)),
+        ["resources a form of the page shares"] = () => Drawn("/X1 Do", "/X2 Do", "<< /Font << /F1 7 0 R >> /XObject << /X1 8 0 R /X2 9 0 R >> >>",
+            Raw(FormHead + "/Resources 10 0 R", "BT /F1 12 Tf 10 60 Td (Inner) Tj ET"), Image(), "<< /Font << /F1 7 0 R >> /XObject << /X2 9 0 R >> >>"),
+        ["resources an appearance shares"] = () => TwoPages(Public, "/X2 Do", "<< /XObject << /X2 9 0 R >> /Font << /F1 7 0 R >> >>",
+            [Annotation("Stamp", "10 60 90 80", "/AP << /N 10 0 R >>"), Image(), Raw("/Type /XObject /Subtype /Form /BBox [0 0 80 20] /Resources 11 0 R", Marked), "<< /Font << /F1 7 0 R >> /XObject << /X2 9 0 R >> >>"], page1: "/Annots [8 0 R]"),
     };
 
     public static TheoryData<string> Names => [.. Documents.Keys];
@@ -113,6 +137,25 @@ public sealed class PdfPageCopyLeakTests
     }
 
     [Fact]
+    public void A_page_taken_twice_leads_to_the_pages_kept_and_to_nothing_else()
+    {
+        const string resources = "/Resources << /Font << /F1 5 0 R >> /XObject << /X1 6 0 R >> >>";
+        string Page(int content, string extra = "") => $"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents {content} 0 R {resources} {extra} >>";
+        var source = RawPdf.Objects("<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R 4 0 R 9 0 R] /Count 3 >>", Page(7, "/Annots [10 0 R]"), Page(8), Helvetica, Image(),
+            Raw("", Public), Raw("", "BT /F1 12 Tf 10 20 Td (Second) Tj ET"), Page(11), Annotation("Link", "1 1 9 9", "/Dest [4 0 R /Fit]"), Raw("", DrawImage));
+
+        var result = PdfDocument.Open(PdfEditor.ExtractPages(PdfDocument.Open(source), [1, 1, 2]));
+
+        Assert.Equal([], PdfLeakScan.Find(PdfEditor.ExtractPages(PdfDocument.Open(source), [1, 1, 2]), Secret));
+        Assert.Equal(["Public", "Public", "Second"], result.Pages.Select(p => p.Text.Trim()));
+        Assert.All(result.Pages.Take(2), p => Assert.Equal(result.GetPage(3).Reference, Target(result.Store, p)));
+        Assert.Equal(3, result.Store.ObjectNumbers.Count(n => result.Store.Resolve(new PdfReference(n, 0)) is PdfDictionary d && d["Type"] is PdfName { Value: "Page" }));
+
+        static PdfObject Target(PdfObjectStore store, PdfPage page) =>
+            store.Get<PdfArray>((PdfDictionary)store.Resolve(store.Get<PdfArray>(page.Dictionary, "Annots")![0])!, "Dest")![0];
+    }
+
+    [Fact]
     public void A_field_shown_on_a_page_kept_and_on_another_keeps_its_name_value_and_look()
     {
         var source = Noted("<< /T (root) /FT /Tx /V (Kept) /DA (/F1 9 Tf) /Kids [9 0 R 10 0 R] >>", $"<< {Widget} /Parent 8 0 R /AP << /N 11 0 R >> >>", $"<< {Widget} /Parent 8 0 R /AP << /N 12 0 R >> >>", Fields, KeptLook, SecretLook);
@@ -141,6 +184,60 @@ public sealed class PdfPageCopyLeakTests
         Assert.Contains(PdfForm.Read(PdfDocument.Open(filled)), f => f is { Name: "root.kept", Value: "Written" });
         Assert.DoesNotContain(PdfForm.Read(PdfDocument.Open(filled)), f => f.Name == "root.gone");
         Assert.Equal([], PdfLeakScan.Find(filled, Secret));
+    }
+
+    // What the page reaches stays, however far: the drawing is compared pixel by pixel, and each shows something.
+    public static TheoryData<string, string, object[]> Kept => new()
+    {
+        { "/X1 Do", "/XObject << /X1 8 0 R >>", [Raw(FormHead, "0 0 1 rg 20 20 50 50 re f")] },
+        { "/X1 Do", "/XObject << /X1 9 0 R /X2 10 0 R >> /ColorSpace << /C1 /C2 /C2 [/Separation /Ink /DeviceRGB 11 0 R] >>", ["null", Raw(FormHead, "q 60 0 0 60 20 20 cm /X2 Do Q /C1 cs 1 sc 100 20 20 20 re f"), Image("abcdefghiabcdefghi"), "<< /FunctionType 2 /Domain [0 1] /C0 [1 1 1] /C1 [1 0 0] /N 1 >>"] },
+        { "/Pattern cs /P1 scn 20 20 90 90 re f", "/Pattern << /P1 9 0 R >> /XObject << /X2 10 0 R >>", ["null", Raw(TilingHead, "q 60 0 0 30 0 0 cm /X2 Do Q"), Image("abcdefghiabcdefghi")] },
+        { "/G1 gs 1 0 0 rg 0 0 200 200 re f", "/ExtGState << /G1 << /SMask << /S /Luminosity /G 9 0 R >> >> >> /XObject << /X2 10 0 R >>", ["null", Raw(FormHead + MaskGroup, "q 60 0 0 60 20 20 cm /X2 Do Q"), Image("abcdefghiabcdefghi")] },
+        { "BT /T3 40 Tf 20 20 Td /X3 Do ET", "/Font << /T3 9 0 R >> /XObject << /X2 11 0 R /X3 12 0 R >>",
+            ["null", Type3("10 0 R").Replace("/Resources << /Font << /F1 7 0 R >> >>", "", StringComparison.Ordinal), Raw("", "1000 0 d0 q 900 0 0 900 0 0 cm /X2 Do Q"), Image("abcdefghiabcdefghi"), Raw(FormHead, "BT 20 20 Td (a) Tj ET")] },
+        { "BT /T3 40 Tf 20 20 Td (A) Tj ET", "/Font << /T3 9 0 R >>", ["null", Type3("10 0 R").Replace("/CharProcs << /a", "/CharProcs << /A", StringComparison.Ordinal).Replace("/Encoding << /Type /Encoding /Differences [97 /a] >>", "/Encoding /WinAnsiEncoding", StringComparison.Ordinal), Raw("", "1000 0 d0 0 0 900 900 re f")] },
+        { "0 1 0 1 k 20 20 50 50 re f 0 g q 60 0 0 60 100 100 cm BI /W 1 /H 1 /BPC 8 /CS /C1 ID a EI Q", "/ColorSpace << /C1 [/Indexed /DeviceRGB 1 <FF000000FF00>] >>", [] },
+        { "/S1 sh", "/Shading << /S1 << /ShadingType 2 /ColorSpace /C1 /Coords [0 0 200 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >> >> /ColorSpace << /C1 /DeviceRGB >>", [] },
+    };
+
+    [Theory]
+    [MemberData(nameof(Kept))]
+    public void A_page_kept_is_drawn_as_before(string content, string resources, object[] extra)
+    {
+        var source = TwoPages(content, "0 g", "<< " + resources + " >>", extra);
+        var before = Render(source);
+
+        var after = PdfEditor.ExtractPages(PdfDocument.Open(source), [1]);
+
+        Assert.Contains(before, b => b != 255);
+        Assert.Equal(before, Render(after));
+        Assert.Equal(PdfDocument.Open(source).GetPage(1).Text, PdfDocument.Open(after).GetPage(1).Text);
+    }
+
+    // Some viewers take the font of a graphics state; the page is not drawn with it here.
+    [Theory]
+    [InlineData("BT /G1 gs 20 20 Td (a) Tj ET")]
+    [InlineData("/G1 gs /X1 Do")]
+    public void The_glyphs_shown_with_the_font_of_a_graphics_state_stay(string content)
+    {
+        var source = TwoPages(content, "0 g", "<< /ExtGState << /G1 << /Font [9 0 R 40] >> >> /XObject << /X1 8 0 R >> >>",
+            [Raw(FormHead, "BT 20 20 Td (a) Tj ET"), Type3("10 0 R").Replace("/CharProcs <<", "/CharProcs << /b 11 0 R", StringComparison.Ordinal), Raw("", "1000 0 d0 0 0 900 900 re f"), Raw("", "1000 0 d0 1 1 800 800 re f")]);
+
+        var result = PdfEditor.ExtractPages(PdfDocument.Open(source), [1]);
+
+        Assert.NotEmpty(PdfLeakScan.Find(result, "0 0 900 900 re f"));
+        Assert.Equal([], PdfLeakScan.Find(result, "1 1 800 800 re f"));
+    }
+
+    [Fact]
+    public void A_content_that_cannot_be_read_to_its_end_keeps_its_resources()
+    {
+        var damaged = Deflated(Public + "/X1 Do")[..^12];
+        var source = RawPdf.Objects("<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 5 0 R /Resources 6 0 R >>", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources 6 0 R >>",
+            RawPdf.Stream("/Filter /FlateDecode", damaged), "<< /Font << /F1 7 0 R >> /XObject << /X1 8 0 R >> >>", Helvetica, Image("abcdefghiabcdefghi"));
+
+        Assert.NotEmpty(PdfLeakScan.Find(PdfEditor.ExtractPages(PdfDocument.Open(source), [1]), "abcdefghi"));
     }
 
     // Reads the first page alone through every way to leave the second out.
