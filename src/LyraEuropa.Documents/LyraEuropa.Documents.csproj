@@ -100,9 +100,12 @@
   </ItemGroup>
 
   <!-- Unicode compatibility decompositions, derived from the runtime's normalization: the NFKC of SASLprep where the
-       platform has none (the browser). Format and use in Internal/UnicodeCompatibility.cs. -->
+       platform has none (the browser). Format and use in Internal/UnicodeCompatibility.cs, made by
+       .github/scripts/unicode-compatibility.cs. Unicode data, always with its licence. -->
   <ItemGroup>
     <EmbeddedResource Include="Resources\CompatibilityDecompositions.bin" LogicalName="LyraEuropa.Documents.Resources.CompatibilityDecompositions.bin" />
+    <EmbeddedResource Include="Resources\LICENSE-Unicode.txt" LogicalName="LyraEuropa.Documents.Resources.LICENSE-Unicode.txt" />
+    <None Include="Resources\LICENSE-Unicode.txt" Pack="true" PackagePath="unicode/" />
   </ItemGroup>
 
 </Project>

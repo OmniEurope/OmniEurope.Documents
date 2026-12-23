@@ -11,8 +11,9 @@ namespace LyraEuropa.Documents.Internal;
 /// text in which every code point that has a compatibility decomposition is replaced by its full NFKD expansion:
 /// the canonical decomposition of NFC then completes the NFKD of the whole text, canonical ordering included.
 /// <para>
-/// The mappings are Unicode compatibility-decomposition data derived once from the runtime's normalization on a
-/// desktop (every scalar value whose NFKD differs from its NFD) and embedded as
+/// The mappings are Unicode compatibility-decomposition data (version 17.0, licence in <c>Resources/LICENSE-Unicode.txt</c>)
+/// that <c>.github/scripts/unicode-compatibility.cs</c> derives from the normalization of a runtime that has it (every scalar value
+/// whose NFKD differs from its NFD), embedded as
 /// <c>Resources/CompatibilityDecompositions.bin</c>: a deflated sequence of records, each the code point in 3
 /// big-endian bytes, the number of code points of its NFKD in 1 byte, then those code points in 3 bytes each. It is
 /// loaded on first use only.

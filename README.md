@@ -370,7 +370,10 @@ Third-party data shipped in the package:
   schemas of Part 2 (December 2021), only those a Word package needs, unmodified, under Ecma's default copyright
   notice (copies and implementing works allowed, files unmodified, notice kept), in
   `src/LyraEuropa.Documents/Word/Schemas/` with their notice `NOTICE-Ecma.txt` (sources, archive hashes, the one
-  in-memory workaround), embedded in the assembly and the notice packed under `schemas/`.
+  in-memory workaround), embedded in the assembly and the notice packed under `schemas/`;
+- the compatibility decompositions of Unicode 17.0, in a form of our own that `.github/scripts/unicode-compatibility.cs` writes from the
+  normalization of a runtime that has them, under the Unicode License V3 (free commercial use, notice kept;
+  `src/LyraEuropa.Documents/Resources/LICENSE-Unicode.txt`), embedded in the assembly and the licence packed under `unicode/`.
 
 ## Development
 

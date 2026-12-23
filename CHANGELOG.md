@@ -45,6 +45,11 @@ Notable changes to this project are documented here, following the Keep a Change
 - An inline image without a filter whose data holds the letters `EI` between spaces was cut there, and what followed it on the page could be misread. Its data now has the length its size
   gives, when `EI` follows it.
 
+### Changed
+
+- The passwords of encrypted PDF files are prepared in the browser with the compatibility characters of Unicode 16 and 17 too (outlined letters
+  and digits, U+A7F1), as a platform that has these versions does. The package now carries the licence of its Unicode data.
+
 ## [1.1.0] - 2026-12-23
 
 ### Security
