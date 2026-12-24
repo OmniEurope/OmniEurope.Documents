@@ -43,6 +43,10 @@ public sealed record PdfInformation(string? Title, string? Author, string? Subje
 /// document metadata. Damaged cross-reference tables are rebuilt; encrypted files open with the user or
 /// owner password (the empty password by default).
 /// </summary>
+/// <remarks>Several threads may use one document at the same time: read its pages, their text and images, render them, read its
+/// form, and give it to <c>PdfEditor</c>, <c>PdfRedactor</c> or <c>PdfCompressor</c>, which never change it. Each gets what it
+/// would get alone. The bytes given to <see cref="Open(byte[], string?)"/> are not copied: do not change them while the document
+/// is used.</remarks>
 public sealed class PdfDocument
 {
     private readonly List<PdfPage> _pages;

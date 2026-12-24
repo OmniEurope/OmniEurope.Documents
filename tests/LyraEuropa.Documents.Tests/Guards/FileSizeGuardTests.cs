@@ -101,7 +101,7 @@ public sealed class FileSizeGuardTests
             || name.EndsWith(".Designer.cs", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static string RepositoryRoot()
+    internal static string RepositoryRoot()
     {
         for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
         {

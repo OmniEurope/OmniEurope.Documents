@@ -114,6 +114,7 @@ internal sealed class PdfParser(PdfLexer lexer, Func<PdfReference, int?>? resolv
             if (ReadObject(token, depth + 1) is { } item)
             {
                 array.Items.Add(item);
+                lexer.WhenRead?.Invoke(8);
             }
             else
             {

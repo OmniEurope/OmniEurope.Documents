@@ -65,10 +65,10 @@ internal static class ContentStreamReader
         Taken.TryGetValue(op, out var count) && count < operands.Count ? [.. operands.Skip(operands.Count - count)] : [.. operands];
 
     /// <summary>The operations of <paramref name="content"/>; <paramref name="whenDoubtful"/> is called at the end when
-    /// one of them may have taken what follows it.</summary>
-    public static IEnumerable<ContentOperation> Read(byte[] content, Action? whenDoubtful = null)
+    /// one of them may have taken what follows it, and <paramref name="whenRead"/> as <see cref="PdfLexer.WhenRead"/>, with 4 more for an operand too many.</summary>
+    public static IEnumerable<ContentOperation> Read(byte[] content, Action? whenDoubtful = null, Action<long>? whenRead = null)
     {
-        var lexer = new PdfLexer(content);
+        var lexer = new PdfLexer(content) { WhenRead = whenRead };
         var parser = new PdfParser(lexer);
         var operands = new List<PdfObject>();
         long? first = null;
@@ -106,6 +106,7 @@ internal static class ContentStreamReader
                 if (operands.Count > 64)
                 {
                     operands.RemoveAt(0);
+                    whenRead?.Invoke(4);
                 }
             }
         }
@@ -126,6 +127,11 @@ internal static class ContentStreamReader
             if (token.Kind == PdfTokenKind.Name && parser.ReadObject() is { } value)
             {
                 dictionary.Set(((PdfName)token.Value!).Value, value);
+            }
+            else
+            {
+                // Not the start of an image, but data of the one before: the rest of the content may be taken for its entries.
+                lexer.IsDoubtful = true;
             }
         }
 

@@ -125,8 +125,11 @@ internal sealed class DisplayedObjects
 
         // Too many: what decides whether the text is seen is kept, not where the text after it goes, nor a font.
         Losses.Add(RedactGapCodes.RedactGlyphsMayMove, Page);
-        return new DisplayedText { RenderMode = start.RenderMode, FillAlpha = start.FillAlpha, StrokeAlpha = start.StrokeAlpha, HorizontalScale = start.HorizontalScale == 0 ? 0 : 1, FontSize = start.FontSize == 0 ? 0 : 1 };
+        return Seen(start);
     }
+
+    private static DisplayedText Seen(DisplayedText start) =>
+        new() { RenderMode = start.RenderMode, FillAlpha = start.FillAlpha, StrokeAlpha = start.StrokeAlpha, HorizontalScale = start.HorizontalScale == 0 ? 0 : 1, FontSize = start.FontSize == 0 ? 0 : 1 };
 
     /// <summary>A form drawn with <paramref name="resources"/> in force, which it uses when it has none, and with the text
     /// state <paramref name="text"/> (<see cref="Starting"/>).</summary>

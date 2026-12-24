@@ -31,6 +31,10 @@ public sealed class PdfPageCopyResourceTests
         ["form in a form"] = () => Document("/X1 Do", Raw(FormHead + "/Resources << /XObject << /In 11 0 R >> >>", "/In Do"), "", Raw(FormHead + "/Resources << >>", DrawsNeeded)),
         ["form in a form without resources"] = () => Document("/X1 Do", Raw(FormHead + "/Resources << /XObject << /In 11 0 R >> >>", "/In Do"), "",
             Raw(FormHead, "/In2 Do"), "null").Replacing("/X3 10 0 R >>", "/X3 10 0 R /In2 12 0 R >>").Replacing("12 0 obj\nnull", "12 0 obj\n<< /Length 6 /Subtype /Form /BBox [0 0 200 200] /Resources << >> >>\nstream\n/X2 Do\nendstream"),
+        ["form without resources, whose name other resources hold too"] = () => Document("/X1 Do", Raw(FormHead + "/Resources << /XObject << /In 11 0 R /X2 12 0 R >> >>", "/In Do"), "",
+            Raw(FormHead, DrawsNeeded), Image("nearer---")),
+        ["glyph of a font without resources"] = () => Document("BT /T3 40 Tf 20 20 Td (a) Tj ET", Raw("", "1000 0 d0 q 900 0 0 900 0 0 cm /X2 Do Q"), "", Type3("8 0 R").Replace("/Resources", "/Unknown", StringComparison.Ordinal)),
+        ["form a glyph without resources draws"] = () => Document("BT /T3 40 Tf 20 20 Td (a) Tj ET", Raw("", "1000 0 d0 /X1 Do"), "", Type3("8 0 R", "/XObject << /X1 12 0 R >>"), Raw(FormHead + "/Resources << >>", DrawsNeeded)),
         ["pattern"] = () => Document("/Pattern cs /P1 scn 0 0 90 90 re f", Raw(TilingHead + "/Resources << >>", DrawsNeeded)),
         ["soft mask"] = () => Document("/G1 gs 0 0 90 90 re f", Raw(FormHead + "/Resources << >> " + MaskGroup, DrawsNeeded)),
         ["appearance of a note"] = () => Document("0 g", Raw(FormHead + "/Resources << >>", DrawsNeeded), "/Annots [11 0 R]", Annotation("Stamp", "10 60 90 80", "/AP << /N 8 0 R >>")),
@@ -100,6 +104,11 @@ public sealed class PdfPageCopyResourceTests
     [InlineData(Pixels + "/CS /G /F /Fl ID a EI <<bc EI Q ", "/Span << /MCID 0 >> BDC EMC")]
     [InlineData(Pixels + "/CS /G /F /Fl ID a EI [bc EI Q ", "BT [(a)] TJ ET")]
     [InlineData(Pixels + "/CS /G /F /Fl ID a EI %bc EI Q ")]
+    [InlineData(Pixels + "/CS /G /F /Fl ID a EI %bcEI Q ")]
+    [InlineData(Pixels + "/CS /G /F /Fl ID a EI % BI bcEI Q ")]
+    [InlineData(Pixels + "/CS /G /F /Fl ID a EI (bcEI Q ", Pixels + "/CS /G /F /Fl ID a) EI Q")]
+    [InlineData(Pixels + "/CS /G /F /Fl ID a EI BI bcEI Q ", Pixels + "/CS /G /F /Fl ID a EI Q")]
+    [InlineData(Pixels + "/CS /G /F /Fl ID a EI BI /bcEI Q ", Pixels + "/CS /G /F /Fl ID a EI Q")]
     [InlineData(Pixels + "/CS /G /F /Fl ID abcEI Q ", Pixels + "/CS /G /F /Fl ID abc EI Q")]
     [InlineData(Pixels + "/CS /G ID abc EI (Q ")]
     [InlineData(Pixels + "/CS /G /F /Fl ID abc ")]
@@ -123,12 +132,26 @@ public sealed class PdfPageCopyResourceTests
         "/Span << /MCID 0 /ActualText <FEFF0041> /E null /A true >> BDC BT [(a\\)) -20 <41 4>] TJ (a(b)) Tj ET EMC",
         "q BI /W 1 /H 1 /BPC 8 /CS /G /F /AHx ID 41> EI Q q BI /W 1 /H 1 /BPC 8 /CS /C1 ID a EI Q",
         "BI /W 9 /H 1 /IM true ID ab\nEI",
+        "q BI /W 1 /H 1 /BPC 8 /CS /G /F /AHx ID 41> EI Q BT /FEI 9 Tf (5 LEI) Tj [(LEI) -20 (LEI )] TJ (LEI) ' ET /GEI gs /ImEI Do /SpanEI << /ActualText (LEI) /E true >> BDC EMC % five",
+        "BI /W 1 /H 1 /BPC 8 /I null /F [/AHx] ID 41> EI /CsEI cs 1 sc 0 0 9 9 re f",
         "] >> ) 1 0 0 rg",
     ];
 
     [Theory]
     [MemberData(nameof(Usual))]
     public void A_usual_content_is_read_without_doubt(string content) => Assert.False(ContentUse.Of(RawPdf.Ascii(content)).ReadsAll);
+
+    // What the data holds may have changed the font, or read as a name or a text that nothing takes.
+    [Theory]
+    [InlineData("bcEI Q")]
+    [InlineData("Q bcEI Q")]
+    [InlineData("/bcEI Q")]
+    [InlineData("(b) /bcEI\n1 0 0 rg")]
+    [InlineData("(bcEI ) Q")]
+    [InlineData("]EI Q")]
+    [InlineData("/bcEI")]
+    public void An_end_glued_to_the_data_of_an_inline_image_is_doubtful(string rest) =>
+        Assert.True(ContentUse.Of(RawPdf.Ascii("q BI /W 4 /H 2 /BPC 8 /CS /G /F /Fl ID a EI " + rest)).ReadsAll);
 
     [Fact]
     public void The_data_of_an_inline_image_is_whole()
@@ -191,6 +214,86 @@ public sealed class PdfPageCopyResourceTests
         Assert.All(fromTop ? numbers.Reverse() : numbers, n => Assert.False(survey.IsOfDocument(document.Store.Resolve(new PdfReference(n, 0))!)));
 
         Assert.InRange(survey.StructureSteps, count, 3 * count);
+    }
+
+    private const int Parts = 40;
+
+    // Pages 1 to 40, each with resources of its own, a text and an image; they share a form, a font of drawings and a content.
+    private static byte[] Sharing(string form, string formEntries)
+    {
+        var kids = string.Concat(Enumerable.Range(7, Parts).Select(i => $"{i} 0 R "));
+        return RawPdf.Objects(
+        [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            $"<< /Type /Pages /Kids [{kids}] /Count {Parts} >>",
+            Raw(FormHead + formEntries, form),
+            Type3("5 0 R").Replace("/Resources", "/Unknown", StringComparison.Ordinal),
+            Raw("", "1000 0 d0 /Own Do"),
+            Raw("", "/Form Do BT /T3 9 Tf (a) Tj ET"),
+            .. Enumerable.Range(0, Parts).Select(i => $"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents [6 0 R {7 + Parts + i} 0 R] /Resources << /Font << /T3 4 0 R >> /XObject << /Form 3 0 R /Own {7 + (2 * Parts) + i} 0 R /Unused {7 + (2 * Parts) + ((i + 1) % Parts)} 0 R >> >> >>"),
+            .. Enumerable.Range(0, Parts).Select(i => Raw("", $"{i} 0 0 1 re f")),
+            .. Enumerable.Range(0, Parts).Select(i => Image($"pixels-{i:00}")),
+        ]);
+    }
+
+    [Fact]
+    public void A_form_the_parts_of_a_document_share_is_read_once()
+    {
+        var document = PdfDocument.Open(Sharing("0 0 9 9 re f", "/Resources << >>"));
+
+        Assert.Equal(Parts, PdfEditor.Split(document).Count);
+
+        // The form, the glyph and the content the pages join to theirs once each, and for each page its own.
+        Assert.Equal(3 + Parts, document.Store.StreamReads);
+    }
+
+    // Many producers write /Contents as an array even of one stream.
+    [Theory]
+    [InlineData("[3 0 R]", 1)]
+    [InlineData("[3 0 R 4 0 R]", 2)]
+    public void Pages_that_list_the_same_contents_each_in_an_array_read_them_once(string contents, int streams)
+    {
+        var kids = string.Concat(Enumerable.Range(5, Parts).Select(i => $"{i} 0 R "));
+        var document = PdfDocument.Open(RawPdf.Objects(
+        [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            $"<< /Type /Pages /Kids [{kids}] /Count {Parts} >>",
+            Raw("", "/X1 Do"),
+            Raw("", "/X2 Do"),
+            .. Enumerable.Repeat($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents {contents} /Resources << >> >>", Parts),
+        ]));
+
+        Assert.Equal(Parts, PdfEditor.Split(document).Count);
+        Assert.Equal(streams, document.Store.StreamReads);
+    }
+
+    // The colour spaces of the images are looked up from each page that shares the content: once each, however many images.
+    [Fact]
+    public void A_content_names_the_colour_space_of_its_inline_images_once()
+    {
+        var images = string.Concat(Enumerable.Repeat("BI /W 1 /H 1 /BPC 8 /CS /G ID a EI BI /W 1 /H 1 /BPC 8 /CS [/I/C1 0<00>] ID a EI BI /W 1 /H 1 /BPC 8 /ColorSpace [/Indexed [/Separation /Ink /C2] 0 <00>] ID a EI\n", 500));
+
+        Assert.Equal([("ColorSpace", "C1"), ("ColorSpace", "C2"), ("ColorSpace", "G")], ContentUse.Of(RawPdf.Ascii(images)).Names.Order());
+    }
+
+    [Theory]
+    [InlineData("/Own Do", "", false)]
+    [InlineData("/Own Do", "/Resources << >>", false)]
+    [InlineData("BT (a) Tj ET", "/Resources << /ProcSet [/PDF] >>", false)]
+    [InlineData("BT (a Tj ET", "", true)]
+    public void A_part_holds_what_it_would_alone(string form, string formEntries, bool isDoubtful)
+    {
+        var source = Sharing(form, formEntries);
+
+        var parts = PdfEditor.Split(PdfDocument.Open(source));
+
+        Assert.All(parts.Index(), part =>
+        {
+            Assert.Equal(PdfEditor.ExtractPages(PdfDocument.Open(source), [part.Index + 1]), part.Item);
+            Assert.NotEmpty(PdfLeakScan.Find(part.Item, $"pixels-{part.Index:00}"));
+            Assert.Equal(isDoubtful, PdfLeakScan.Find(part.Item, $"pixels-{(part.Index + 1) % Parts:00}").Count > 0);
+            Assert.Equal([], PdfLeakScan.Find(part.Item, $"pixels-{(part.Index + 2) % Parts:00}"));
+        });
     }
 
     private static byte[] Extract(byte[] source) => PdfEditor.ExtractPages(PdfDocument.Open(source), [1]);

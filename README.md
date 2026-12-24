@@ -54,6 +54,10 @@ regular expression finds spaced-out letters only as they are written.) A text th
 accents, or by its case when you do not ignore it, is reported, not redacted. Give `Redact` the areas `FindText` found with
 the same `PdfDocument`: a page too large to be read whole is then reported.
 
+One `PdfDocument` can be used by several threads at the same time (text, images, rendering, form fields, `PdfEditor`,
+`PdfRedactor`, `PdfCompressor`): nothing changes it, and each thread gets what it would get alone. Do not change the byte
+array it was opened from meanwhile.
+
 By default (`PdfRedactionOptions.KeepOnlyDisplayedContent`), the new file is made again from what drawing the pages takes,
 and nothing else is copied, whether it resembles the removed text or not. The pages look the same outside the areas.
 The reader loses, each kind with a gap whose code ends in `Removed`:
@@ -315,6 +319,15 @@ Every reader is bounded by default, sized for real office documents rather than 
   of at most 200 for parts over 1 MiB. A service accepting uploads should pass lower limits, for example
   `XlsxWorkbook.Load(stream, new PackageLimits { MaxPartSize = 32L << 20, MaxTotalSize = 128L << 20 })`.
 - PDF: `PdfDocument.Open(stream)` reads at most 1 GiB; `PdfDocument.Open(stream, password, maxLength)` sets the limit.
+- PDF pages copied (`PdfEditor.ExtractPages`, `RemovePages`, `Split`, `SplitByRanges`): twenty million steps for a whole call,
+  and sixteen more for each byte of the document, a step being an item or an entry gone through or eight bytes decoded; two
+  million lookups in the resources of other contents for one new file (`InvalidDataException` beyond). Fewer pages at a time can
+  then work. The new files of a call are also limited to 512 MiB together, and four bytes more for each byte of the document, as
+  they are all returned in memory and each holds again the images and fonts its pages share: a 300 KB logo on every page passes in a
+  document of about 1,700 pages split page by page, and 3 MB of shared fonts in one of about 180 pages. Beyond, copy fewer pages at a
+  time, or put more pages in each file. A page asked for several times in one file is copied each time with all it shows, and
+  allows no more steps nor bytes: ask for it fewer times. `PdfEditor.Merge` has these limits only when a
+  document is given several times: for the steps of what it copies again, and for the size of the new file.
 - Excel to CSV: `maxCells` bounds the used range written.
 
 ## Requirements
@@ -362,7 +375,10 @@ Third-party data shipped in the package:
   schemas of Part 2 (December 2021), only those a Word package needs, unmodified, under Ecma's default copyright
   notice (copies and implementing works allowed, files unmodified, notice kept), in
   `src/LyraEuropa.Documents/Word/Schemas/` with their notice `NOTICE-Ecma.txt` (sources, archive hashes, the one
-  in-memory workaround), embedded in the assembly and the notice packed under `schemas/`.
+  in-memory workaround), embedded in the assembly and the notice packed under `schemas/`;
+- the compatibility decompositions of Unicode 17.0, in a form of our own that `.github/scripts/unicode-compatibility.cs` writes from the
+  normalization of a runtime that has them, under the Unicode License V3 (free commercial use, notice kept;
+  `src/LyraEuropa.Documents/Resources/LICENSE-Unicode.txt`), embedded in the assembly and the licence packed under `unicode/`.
 
 ## Development
 

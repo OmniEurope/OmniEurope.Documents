@@ -137,10 +137,10 @@ internal sealed class J2kBlockDecoder
         switch (pass == 0 ? 2 : (pass - 1) % 3)
         {
             case 0:
-                SignificancePass(plane);
+                StripePass(plane, refines: false);
                 break;
             case 1:
-                RefinementPass(plane);
+                StripePass(plane, refines: true);
                 break;
             default:
                 CleanupPass(plane, (style & J2kBlockStyle.Segmentation) != 0);
@@ -193,7 +193,8 @@ internal sealed class J2kBlockDecoder
         _planes[i] = (byte)plane;
     }
 
-    private void SignificancePass(int plane)
+    // The significance and refinement passes, which both go through the block by stripes of four rows, column by column.
+    private void StripePass(int plane, bool refines)
     {
         for (var y0 = 0; y0 < _height; y0 += 4)
         {
@@ -203,44 +204,37 @@ internal sealed class J2kBlockDecoder
                 for (var k = 0; k < rows; k++)
                 {
                     var i = ((y0 + k + 1) * _stride) + x + 1;
-                    if ((_flags[i] & Significant) != 0)
+                    if (!refines)
                     {
-                        continue;
+                        Discover(i, Causal(k), plane);
                     }
-
-                    var causal = Causal(k);
-                    var context = ZeroContext(i, causal);
-                    if (context == 0)
+                    else if ((_flags[i] & (Significant | Visited)) == Significant)
                     {
-                        continue;
-                    }
-
-                    _flags[i] |= Visited;
-                    if (Bit(context) == 1)
-                    {
-                        DecodeSign(i, causal, plane);
+                        Refine(i, Causal(k), plane);
                     }
                 }
             }
         }
     }
 
-    private void RefinementPass(int plane)
+    // A coefficient not yet significant is read in the significance pass only next to a significant one.
+    private void Discover(int i, bool causal, int plane)
     {
-        for (var y0 = 0; y0 < _height; y0 += 4)
+        if ((_flags[i] & Significant) != 0)
         {
-            var rows = Math.Min(4, _height - y0);
-            for (var x = 0; x < _width; x++)
-            {
-                for (var k = 0; k < rows; k++)
-                {
-                    var i = ((y0 + k + 1) * _stride) + x + 1;
-                    if ((_flags[i] & (Significant | Visited)) == Significant)
-                    {
-                        Refine(i, Causal(k), plane);
-                    }
-                }
-            }
+            return;
+        }
+
+        var context = ZeroContext(i, causal);
+        if (context == 0)
+        {
+            return;
+        }
+
+        _flags[i] |= Visited;
+        if (Bit(context) == 1)
+        {
+            DecodeSign(i, causal, plane);
         }
     }
 

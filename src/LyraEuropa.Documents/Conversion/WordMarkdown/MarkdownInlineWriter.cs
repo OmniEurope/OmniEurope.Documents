@@ -13,7 +13,7 @@ namespace LyraEuropa.Documents.Conversion;
 /// escaped, with the rules of a line start after the start of the paragraph and after a hard break. Under a
 /// baseline (the formatting a heading takes from its style), only bold and italic beyond it are marked.
 /// </summary>
-internal sealed class MarkdownInlineWriter(MarkdownContext context, WordParagraphProperties paragraph, string indent, bool singleLine, WordRunProperties? baseline = null)
+internal sealed class MarkdownInlineWriter(MarkdownContext context, WordParagraphProperties paragraph, string indent, bool singleLine, WordRunProperties? baseline = null) : WordInlineWriter
 {
     private static readonly string[] MarkerOrder = ["~~", "**", "*"];
 
@@ -46,30 +46,9 @@ internal sealed class MarkdownInlineWriter(MarkdownContext context, WordParagrap
         }
     }
 
-    private void Inline(WordInline inline)
-    {
-        switch (inline)
-        {
-            case WordText text:
-                Text(text.Value, inline.Properties, null);
-                break;
-            case WordTab:
-                context.Gaps.Add(DocumentGap.Of(MarkdownGapCodes.MarkdownTabsAsTabCharacters));
-                Text("\t", inline.Properties, null);
-                break;
-            case WordSymbol symbol:
-                Text(symbol.Character.ToString(), inline.Properties, symbol.Font);
-                break;
-            case WordBreak lineBreak:
-                Break(lineBreak);
-                break;
-            default:
-                Complex(inline);
-                break;
-        }
-    }
+    protected override void NoteTab() => context.Gaps.Add(DocumentGap.Of(MarkdownGapCodes.MarkdownTabsAsTabCharacters));
 
-    private void Complex(WordInline inline)
+    protected override void Complex(WordInline inline)
     {
         switch (inline)
         {
@@ -100,9 +79,9 @@ internal sealed class MarkdownInlineWriter(MarkdownContext context, WordParagrap
         }
     }
 
-    private void Text(string text, WordRunProperties direct, string? symbolFont)
+    protected override void Text(string text, WordInline inline, string? symbolFont)
     {
-        var properties = WordResolution.Run(context.Document.Styles, paragraph, direct, null);
+        var properties = WordResolution.Run(context.Document.Styles, paragraph, inline.Properties, null);
         if (properties.Hidden == true || text.Length == 0)
         {
             return;
@@ -235,7 +214,7 @@ internal sealed class MarkdownInlineWriter(MarkdownContext context, WordParagrap
         _lineStart = false;
     }
 
-    private void Break(WordBreak lineBreak)
+    protected override void Break(WordBreak lineBreak)
     {
         if (lineBreak.Kind == WordBreakKind.Page)
         {

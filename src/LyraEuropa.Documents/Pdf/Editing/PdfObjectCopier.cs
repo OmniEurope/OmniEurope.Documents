@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: EUPL-1.2
-using LyraEuropa.Documents.Pdf.Forms;
 using LyraEuropa.Documents.Pdf.Objects;
 using LyraEuropa.Documents.Pdf.Reading;
 using LyraEuropa.Documents.Pdf.Writing;
@@ -25,11 +24,30 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
     private PageSelection? _selection;
     private UsedResources? _used;
 
+    // Set with the selection, or for a page asked for again: what copies whole documents, once, is not counted.
+    private CountedObjects? _objects;
+
+    // Set for a page asked for again: the numbers of all the pages asked for, which all such copiers read, the one that is not to be
+    // read there, and what belongs to its notes.
+    private IReadOnlyDictionary<(PdfObjectStore, int), PdfReference>? _pages;
+    private (PdfObjectStore, int) _repeated;
+    private HashSet<PdfObject>? _ownNotes;
+
     /// <summary>Limits the pages copied from now on to what <paramref name="selection"/>, of their document, lets them carry.</summary>
     public void Limit(PageSelection selection)
     {
         _selection = selection;
-        _used = new UsedResources(selection.Store, target, value => Copy(selection.Store, value, NoPages, 0));
+        _objects = selection.Objects;
+        _used = new UsedResources(selection.Objects, selection.Uses, target, value => Copy(selection.Objects.Store, value, NoPages, 0));
+    }
+
+    /// <summary>Makes this copier that of <paramref name="page"/>, copied once more: what leads to another page leads to the one
+    /// <paramref name="pages"/> gives, and what leads to the page itself, <paramref name="number"/> there, to the new copy. The work
+    /// is counted by <paramref name="objects"/>.</summary>
+    public void Repeat(PdfPage page, (PdfObjectStore, int) number, IReadOnlyDictionary<(PdfObjectStore, int), PdfReference> pages, CountedObjects objects)
+    {
+        (_repeated, _pages, _objects) = (number, pages, objects);
+        _ownNotes = _selection?.AttachedTo(page);
     }
 
     // The pages copied have their numbers already: no other is copied from what the resources lead to.
@@ -62,15 +80,12 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
         var store = page.Store;
         var reference = page.Reference is { } r ? Map(store, r) : target.Reserve();
         var copy = new PdfDictionary();
-        foreach (var (key, value) in (entries ?? page.Dictionary).Entries)
+        foreach (var (key, value) in Entries(entries ?? page.Dictionary))
         {
-            // Resources are copied below (the inherited ones, or the replacement given): copying them here too would write unused objects.
-            if (key is "Parent" or "B" or "StructParents" or "PieceInfo" or "Resources" || (_selection is not null && !PageSelection.Carries(key)) || Omitted(store, page.Dictionary, key, value))
+            if (IsCarried(key) && !Omitted(store, page.Dictionary, key, value))
             {
-                continue;
+                copy.Set(key, Copy(store, value, copiedPageNumbers, 0));
             }
-
-            copy.Set(key, Copy(store, value, copiedPageNumbers, 0));
         }
 
         copy.SetName("Type", "Page").Set("Parent", parent);
@@ -82,6 +97,10 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
         Drain();
         return reference;
     }
+
+    // Resources are copied apart (the inherited ones, or the replacement given): copying them here too would write unused objects.
+    private bool IsCarried(string key) =>
+        key is not ("Parent" or "B" or "StructParents" or "PieceInfo" or "Resources") && (_selection is null || PageSelection.Carries(key));
 
     // The content of the page, and the appearances of its notes, which find what they lack in the resources of their field and
     // of the page.
@@ -96,8 +115,9 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
         foreach (var note in selection.NotesOf(page))
         {
             var outer = selection.ResourcesOf(note).Concat(page.Resources is { } resources ? [resources] : []).ToList();
-            foreach (var appearance in AnnotationAppearance.All(page.Store, note))
+            foreach (var appearance in selection.AppearancesOf(note))
             {
+                selection.Objects.Budget.Count(1 + outer.Count);
                 used.Draw(appearance, outer);
             }
         }
@@ -107,13 +127,13 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
     /// is needed to write in them. Null when they show none.</summary>
     public PdfDictionary? CopyForm()
     {
-        if (_selection is not { } selection || FormTree.AcroForm(selection.Store) is not { } source)
+        if (_selection is not { } selection || selection.Form is not { } source)
         {
             return null;
         }
 
-        var store = selection.Store;
-        var kept = store.Get<PdfArray>(source, "Fields") is { } fields ? ((PdfArray)Copy(store, fields, NoPages, 0)).Items.Where(f => f is not PdfNull).ToList() : [];
+        var (store, objects) = (selection.Objects.Store, selection.Objects);
+        var kept = CopyFields();
         if (kept.Count == 0)
         {
             return null;
@@ -125,11 +145,37 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
             form.Set(key, Copy(store, source[key]!, NoPages, 0));
         }
 
-        var fonts = store.Get<PdfDictionary>(store.Get<PdfDictionary>(source, "DR"), "Font") ?? new PdfDictionary();
-        var used = selection.FieldFonts(fonts).Where(name => store.Get(fonts, name) is PdfDictionary).Aggregate(new PdfDictionary(), (d, name) => d.Set(name, Copy(store, fonts[name]!, NoPages, 0)));
+        var fonts = objects.Get<PdfDictionary>(objects.Get<PdfDictionary>(source, "DR"), "Font") ?? new PdfDictionary();
+        objects.Budget.Count(selection.FieldUse.Names.Count);
+        var used = selection.FieldFonts(fonts).Where(name => objects.Get(fonts, name) is PdfDictionary).Aggregate(new PdfDictionary(), (d, name) => d.Set(name, Copy(store, fonts[name]!, NoPages, 0)));
         form.Set("DR", used.Entries.Count > 0 ? new PdfDictionary().Set("Font", used) : null);
         Drain();
         return form;
+    }
+
+    /// <summary>The fields a page copied once more shows, to be added to the form.</summary>
+    public List<PdfObject> CopyOwnFields()
+    {
+        var kept = CopyFields();
+        Drain();
+        return kept;
+    }
+
+    private List<PdfObject> CopyFields()
+    {
+        if (_selection is not { } selection)
+        {
+            return [];
+        }
+
+        var (store, objects) = (selection.Objects.Store, selection.Objects);
+        if (objects.Get<PdfArray>(selection.Form, "Fields") is not { } fields)
+        {
+            return [];
+        }
+
+        var items = _ownNotes is null ? selection.ItemsOf(fields) : selection.ItemsAmong(fields, _ownNotes);
+        return items.Where(f => f is not PdfNull && !Purged(store, f)).Select(f => Copy(store, f, NoPages, 1)).Where(f => f is not PdfNull).ToList();
     }
 
     /// <summary>Sets the boxes and the rotation of a page.</summary>
@@ -152,18 +198,13 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
     /// reference leads to.</summary>
     public PdfReference? Reserve(PdfPage page) => page.Reference is { } reference ? Map(page.Store, reference) : null;
 
-    /// <summary>Makes what is copied from now on lead to <paramref name="copy"/> where it led to <paramref name="page"/>.</summary>
-    public void Point(PdfPage page, PdfReference? copy)
-    {
-        if (page.Reference is { } reference && copy is not null)
-        {
-            _copied[(page.Store, reference.Number)] = copy;
-        }
-    }
+    // What an object already has as its number: that given here, or that of another page asked for.
+    private PdfReference? NumberOf(PdfObjectStore store, PdfReference source) =>
+        _copied.TryGetValue((store, source.Number), out var known) || (_pages?.TryGetValue((store, source.Number), out known) == true && _repeated != (store, source.Number)) ? known : null;
 
     private PdfReference Map(PdfObjectStore store, PdfReference source)
     {
-        if (!_copied.TryGetValue((store, source.Number), out var mapped))
+        if (NumberOf(store, source) is not { } mapped)
         {
             mapped = target.Reserve();
             _copied[(store, source.Number)] = mapped;
@@ -189,34 +230,50 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
             case PdfReference reference:
                 return CopyReference(store, reference, pages, depth);
             case PdfStream stream:
-                var source = transformStream?.Invoke(store, stream) ?? stream;
-                var streamCopy = new PdfStream(source.Data);
-                CopyEntries(store, source, streamCopy, pages, depth);
-                if (_used?.IsContent(stream) == true)
-                {
-                    _used.Draw(stream);
-                }
-
-                return streamCopy;
+                return CopyStream(store, stream, pages, depth);
             case PdfDictionary dictionary:
                 var dictionaryCopy = new PdfDictionary();
                 CopyEntries(store, dictionary, dictionaryCopy, pages, depth);
                 return dictionaryCopy;
             case PdfArray array:
-                return new PdfArray(array.Items.Where(item => !Purged(store, item)).Select(item => Copy(store, item, pages, depth + 1)));
+                return new PdfArray((_selection?.ItemsOf(array) ?? _objects?.Items(array) ?? array.Items).Where(item => !Purged(store, item)).Select(item => Copy(store, item, pages, depth + 1)));
+            case PdfString text:
+                _objects?.Budget.Write(text.Bytes.LongLength);
+                return text;
+            case PdfName name:
+                _objects?.Budget.Write(name.Value.Length);
+                return name;
             default:
                 return value;
         }
     }
 
+    private PdfStream CopyStream(PdfObjectStore store, PdfStream stream, ISet<int>? pages, int depth)
+    {
+        var source = transformStream?.Invoke(store, stream) ?? stream;
+        _objects?.Budget.Write(source.Data.LongLength);
+        var streamCopy = new PdfStream(source.Data);
+        CopyEntries(store, source, streamCopy, pages, depth);
+        if (_used?.IsContent(stream) == true)
+        {
+            _used.Draw(stream);
+        }
+
+        return streamCopy;
+    }
+
+    private IReadOnlyList<KeyValuePair<string, PdfObject>> Entries(PdfDictionary dictionary) => _objects?.Entries(dictionary) ?? dictionary.Entries;
+
+    private PdfObject? Resolve(PdfObjectStore store, PdfObject? value) => _objects is null ? store.Resolve(value) : _objects.Resolve(value);
+
     private PdfObject CopyReference(PdfObjectStore store, PdfReference reference, ISet<int>? pages, int depth)
     {
-        if (_copied.TryGetValue((store, reference.Number), out var existing))
+        if (NumberOf(store, reference) is { } existing)
         {
             return existing;
         }
 
-        var resolved = store.Resolve(reference);
+        var resolved = Resolve(store, reference);
         if (resolved is null || _purged.Contains(resolved) || _selection?.Excludes(resolved) == true)
         {
             return PdfNull.Instance;
@@ -240,27 +297,34 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
 
     private void CopyEntries(PdfObjectStore store, PdfDictionary source, PdfDictionary destination, ISet<int>? pages, int depth)
     {
-        foreach (var (key, value) in source.Entries)
+        foreach (var (key, value) in Entries(source))
         {
             if (Omitted(store, source, key, value))
             {
                 continue;
             }
 
-            if (pages is not null && key == "Parent" && value is PdfReference parent && store.Resolve(parent) is PdfDictionary { } p && p["Type"] is PdfName { Value: "Pages" })
+            if (pages is not null && key == "Parent" && value is PdfReference parent && Resolve(store, parent) is PdfDictionary { } p && p["Type"] is PdfName { Value: "Pages" })
             {
                 continue;
             }
 
-            destination.Set(key, Limited(store, source, key) ?? Copy(store, value, pages, depth + 1));
+            _objects?.Budget.Write(key.Length);
+            destination.Set(key, Limited(store, source, key) ?? Copy(store, OwnKids(source, key) ?? value, pages, depth + 1));
         }
     }
+
+    // A page copied once more has its own copy of the fields it shows, with its widgets alone: those of the other pages have theirs.
+    private PdfArray? OwnKids(PdfDictionary source, string key) =>
+        key == "Kids" && _ownNotes is not null && _selection is { } selection && selection.IsAttached(source) && selection.Objects.Get<PdfArray>(source, key) is { } kids
+            ? new PdfArray(selection.ItemsAmong(kids, _ownNotes))
+            : null;
 
     // The resources of a content or of a field, and the drawings of a font, take only what is used, once it is known.
     private PdfReference? Limited(PdfObjectStore store, PdfDictionary source, string key) => key switch
     {
-        "Resources" when _used?.IsModel(source) == false && store.Get(source, key) is PdfDictionary resources => _used.Copy(resources),
-        "DR" when _used is not null && _selection is not null && store.Get(source, key) is PdfDictionary resources => _used.Copy(resources, _selection.FieldUse),
+        "Resources" when _used?.IsModel(source) == false && Resolve(store, source[key]) is PdfDictionary resources => _used.Copy(resources),
+        "DR" when _used is not null && _selection is not null && Resolve(store, source[key]) is PdfDictionary resources => _used.Copy(resources, _selection.FieldUse),
         "CharProcs" when _used?.IsType3(source) == true => _used.Drawings(source),
         _ => null,
     };
@@ -269,11 +333,11 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
     private bool Omitted(PdfObjectStore store, PdfDictionary source, string key, PdfObject value) =>
         LeaveOut?.Invoke(source, key) == true || Purged(store, value) || (_selection is not null && (key == "PieceInfo" || IsExcluded(store, value)));
 
-    private bool IsExcluded(PdfObjectStore store, PdfObject value) => value is PdfReference or PdfDictionary && store.Resolve(value) is { } resolved && _selection!.Excludes(resolved);
+    private bool IsExcluded(PdfObjectStore store, PdfObject value) => value is PdfReference or PdfDictionary && Resolve(store, value) is { } resolved && _selection!.Excludes(resolved);
 
     private bool Purged(PdfObjectStore store, PdfObject value) =>
-        (_purged.Count > 0 && store.Resolve(value) is { } resolved && _purged.Contains(resolved))
-        || (_selection is not null && value is PdfReference or PdfDictionary && store.Resolve(value) is { } note && _selection!.IsLeftOutNote(note));
+        (_purged.Count > 0 && Resolve(store, value) is { } resolved && _purged.Contains(resolved))
+        || (_selection is not null && value is PdfReference or PdfDictionary && Resolve(store, value) is { } note && _selection!.IsLeftOutNote(note));
 
     private PdfReference Replaced(PdfObjectStore store, PdfObject source, PdfObject replacement, ISet<int>? pages)
     {

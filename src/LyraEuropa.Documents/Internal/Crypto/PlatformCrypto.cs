@@ -11,6 +11,8 @@ namespace LyraEuropa.Documents.Internal.Crypto;
 [UnsupportedOSPlatform("browser")]
 internal static class PlatformCrypto
 {
+    // Imposed by the PDF standard (ISO 32000-1 §7.6, security handler of revisions 2 to 4): the keys of a file protected with RC4 or
+    // AES-128 are derived with MD5, and it cannot be opened otherwise. Only read: the package protects new files with AES-256 alone.
     public static byte[] Md5(ReadOnlySpan<byte> data) => MD5.HashData(data);
 
     public static byte[] Sha256(ReadOnlySpan<byte> data) => SHA256.HashData(data);
@@ -19,6 +21,8 @@ internal static class PlatformCrypto
 
     public static byte[] Sha512(ReadOnlySpan<byte> data) => SHA512.HashData(data);
 
+    // Imposed by the PDF standard (ISO 32000-2 §7.6, algorithms 10 and 13): the /Perms entry of a file protected with AES-256 is one
+    // block of 16 bytes, encrypted in ECB mode without padding. One block repeats nothing; strings and streams use CBC mode.
     public static byte[] AesEcbEncrypt(byte[] key, ReadOnlySpan<byte> data)
     {
         using var aes = Create(key);

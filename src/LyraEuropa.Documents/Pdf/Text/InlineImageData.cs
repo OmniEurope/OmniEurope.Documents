@@ -6,7 +6,7 @@ namespace LyraEuropa.Documents.Pdf.Text;
 
 /// <summary>Finds where the data of an inline image ends (ISO 32000-1 §8.9.7). Without a filter, its size says it. With one, or
 /// in a colour space only the resources know, the first <c>EI</c> between white spaces ends it, though the data may hold these
-/// bytes by chance: the place is then doubtful when the content goes on as if the image was not over.</summary>
+/// bytes by chance: the place is then doubtful when the content goes on as if the image was not over, with another <c>EI</c>.</summary>
 internal static class InlineImageData
 {
     /// <summary>The data that starts at <paramref name="start"/>, the position after its <c>EI</c>, and whether they are doubtful.</summary>
@@ -79,24 +79,57 @@ internal static class InlineImageData
         return IsWord(content, position, "EI"u8) ? position + 2 : null;
     }
 
-    // Another EI before any other image: the one found was in the data.
+    // Another EI before any other image: the one found was in the data. Between white spaces it is one wherever it is. Glued to
+    // what comes before, it may be the end of the data, but also that of a name or of a text: those of an operator that takes
+    // a name or a text are not doubtful. No operator ends with these letters, and a comment may hide what follows them.
     private static bool IsStillOpen(byte[] content, int position)
     {
-        for (; position + 2 <= content.Length; position++)
+        var lexer = new PdfLexer(content, position);
+        var isOperandGlued = false;
+        while (true)
         {
-            if (!PdfLexer.IsWhiteSpace(content[position - 1]))
-            {
-                continue;
-            }
-
-            if (IsWord(content, position, "EI"u8))
+            var from = lexer.Position;
+            var token = lexer.Next();
+            if (HoldsWord(content, from, token.Position, isGluedToo: true) || HoldsWord(content, token.Position, lexer.Position, isGluedToo: false))
             {
                 return true;
             }
 
-            if (IsWord(content, position, "BI"u8))
+            if (token.Kind == PdfTokenKind.End || token.Text == "BI")
             {
-                return false;
+                return isOperandGlued;
+            }
+
+            var isGlued = HoldsWord(content, token.Position, lexer.Position, isGluedToo: true);
+            if (token.Kind != PdfTokenKind.Keyword)
+            {
+                isOperandGlued |= isGlued;
+            }
+            else if (token.Text is not ("true" or "false" or "null"))
+            {
+                if (isGlued || (isOperandGlued && !TakesNameOrText.Contains(token.Text)))
+                {
+                    return true;
+                }
+
+                isOperandGlued = false;
+            }
+        }
+    }
+
+    private static readonly HashSet<string> TakesNameOrText = new(StringComparer.Ordinal)
+    {
+        "Do", "gs", "cs", "CS", "scn", "SCN", "sh", "ri", "Tf", "BMC", "BDC", "MP", "DP", "Tj", "TJ", "'", "\"",
+    };
+
+    // Whether an EI starts in a part of the content, after a white space or, when asked, after anything.
+    private static bool HoldsWord(byte[] content, long from, long to, bool isGluedToo)
+    {
+        for (var position = (int)from; position < Math.Min(to, content.Length); position++)
+        {
+            if (IsWord(content, position, "EI"u8) && (isGluedToo || PdfLexer.IsWhiteSpace(content[position - 1])))
+            {
+                return true;
             }
         }
 

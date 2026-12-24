@@ -72,13 +72,6 @@ internal static class ManagedSha512
             (h, g, f, e, d, c, b, a) = (g, f, e, d + t1, c, b, a, t1 + t2);
         }
 
-        state[0] += a;
-        state[1] += b;
-        state[2] += c;
-        state[3] += d;
-        state[4] += e;
-        state[5] += f;
-        state[6] += g;
-        state[7] += h;
+        ShaState.Add(state, [a, b, c, d, e, f, g, h]);
     }
 }

@@ -1,24 +1,17 @@
 // SPDX-License-Identifier: EUPL-1.2
 using LyraEuropa.Documents.Pdf.Objects;
+using LyraEuropa.Documents.Pdf.Reading;
 using LyraEuropa.Documents.Pdf.Text;
 
 namespace LyraEuropa.Documents.Pdf.Editing;
 
-/// <summary>What a content stream uses of the resources it is drawn with, whichever they are: the names, and the codes
-/// it shows with each font.</summary>
+/// <summary>What a content uses of the resources it is drawn with, whichever they are: the names, and the codes
+/// it shows with each font. It never changes once read.</summary>
 internal sealed class ContentUse
 {
-    private readonly HashSet<(string Category, string Name)> _names = [];
-    private readonly Dictionary<string, HashSet<byte>> _codes = new(StringComparer.Ordinal);
-    private readonly HashSet<byte> _borrowed = [];
-    private readonly List<PdfObject> _spaces = [];
-
     private ContentUse()
     {
     }
-
-    /// <summary>All the codes of a font whose codes are bytes.</summary>
-    public static IReadOnlyCollection<byte> AllCodes { get; } = [.. Enumerable.Range(0, 256).Select(c => (byte)c)];
 
     /// <summary>The use of a content that cannot be read with certainty.</summary>
     public static ContentUse Everything { get; } = new() { ReadsAll = true };
@@ -26,103 +19,94 @@ internal sealed class ContentUse
     /// <summary>Whether everything the resources name counts as used.</summary>
     public bool ReadsAll { get; private init; }
 
-    /// <summary>The resources named, with their category.</summary>
-    public IReadOnlyCollection<(string Category, string Name)> Names => _names;
-
-    /// <summary>The colour spaces of the inline images.</summary>
-    public IReadOnlyList<PdfObject> Spaces => _spaces;
+    /// <summary>The resources named, with their category, each once: the colour spaces of the inline images too, by the name
+    /// they are or rest on. A content may hold a hundred thousand images, and be looked up from thousands of pages.</summary>
+    public IReadOnlyCollection<(string Category, string Name)> Names { get; private init; } = [];
 
     /// <summary>The codes shown while no font was named: those of the font of whatever draws the content.</summary>
-    public IReadOnlyCollection<byte> Borrowed => _borrowed;
+    public CodeSet Borrowed { get; private init; }
 
     /// <summary>The codes shown with each font, and with each graphics state, which may set one: a state counts for
     /// all the content shows.</summary>
-    public IEnumerable<(string Category, string Name, IReadOnlyCollection<byte> Codes)> Shown
-    {
-        get
-        {
-            var all = _codes.Values.SelectMany(c => c).Concat(_borrowed).ToHashSet();
-            return _codes.Select(c => ("Font", c.Key, (IReadOnlyCollection<byte>)c.Value))
-                .Concat(_names.Where(n => n.Category == "ExtGState").Select(n => (n.Category, n.Name, (IReadOnlyCollection<byte>)all)));
-        }
-    }
+    public IReadOnlyCollection<(string Category, string Name, CodeSet Codes)> Shown { get; private init; } = [];
 
     /// <summary>What a decoded content uses: <see cref="Everything"/> when where one of its strings, arrays, dictionaries or
-    /// inline images ends is doubtful, or when it is nested too deeply to be read.</summary>
-    public static ContentUse Of(byte[] content)
-    {
-        try
-        {
-            var isDoubtful = false;
-            var use = Read(ContentStreamReader.Read(content, () => isDoubtful = true));
-            return isDoubtful ? Everything : use;
-        }
-        catch (InvalidDataException)
-        {
-            return Everything;
-        }
-    }
+    /// inline images ends is doubtful, or when it is nested too deeply to be read. <paramref name="objects"/> holds the objects
+    /// an inline image refers to, and counts what is read.</summary>
+    public static ContentUse Of(byte[] content, CountedObjects? objects = null) => ContentPart.Read(content, objects) is { } part ? Of([part], objects) : Everything;
 
-    private static ContentUse Read(IEnumerable<ContentOperation> operations)
+    /// <summary>What contents that make one, read in this order, use.</summary>
+    public static ContentUse Of(IReadOnlyList<ContentPart> parts, CountedObjects? objects = null)
     {
-        var use = new ContentUse();
+        var names = new HashSet<(string Category, string Name)>();
+        var codes = new Dictionary<string, CodeSet>(StringComparer.Ordinal);
+        var borrowed = default(CodeSet);
         var saved = new Stack<string?>();
         string? font = null;
-        foreach (var operation in operations)
+        void Show(string? with, CodeSet shown)
         {
-            switch (operation.Operator)
+            if (with is null)
             {
-                case "q":
-                    saved.Push(font);
-                    break;
-                case "Q":
-                    font = saved.Count > 0 ? saved.Pop() : font;
-                    break;
-                case "Tf" when operation.Operands is [.., PdfName name, _]:
-                    font = name.Value;
-                    use._names.Add(("Font", font));
-                    break;
-                case "Tj" or "TJ" or "'" or "\"" when operation.Operands is [.., var text]:
-                    use.Show(font, text);
-                    break;
-                default:
-                    use.Name(operation);
-                    break;
+                borrowed |= shown;
+            }
+            else
+            {
+                codes[with] = codes.GetValueOrDefault(with) | shown;
             }
         }
 
-        return use;
+        foreach (var part in parts)
+        {
+            objects?.Budget.Count(part.Names.Count + part.Shown.Count + part.Spans.Count + part.Saved.Count);
+            names.UnionWith(part.Names);
+            foreach (var (name, shown) in part.Shown)
+            {
+                Show(name, shown);
+            }
+
+            foreach (var span in part.Spans)
+            {
+                Show(font, span.Borrowed);
+                font = span.Font ?? font;
+                for (var left = Math.Min(span.Restored, saved.Count); left > 0; left--)
+                {
+                    font = saved.Pop();
+                }
+            }
+
+            Show(font, part.Borrowed);
+            foreach (var state in part.Saved)
+            {
+                saved.Push(state ?? font);
+            }
+
+            font = part.Font ?? font;
+        }
+
+        var all = codes.Values.Aggregate(borrowed, (set, shown) => set | shown);
+        return new ContentUse
+        {
+            Names = [.. names],
+            Borrowed = borrowed,
+            Shown =
+            [
+                .. codes.Select(c => ("Font", c.Key, c.Value)),
+                .. names.Where(n => n.Category == "ExtGState").Select(n => (n.Category, n.Name, all)),
+            ],
+        };
     }
 
-    private void Name(ContentOperation operation)
+    /// <summary>The name a colour space is or rests on, or null: [/Indexed base ...], [/Pattern base],
+    /// [/Separation colorant alternate ...], [/DeviceN colorants alternate ...]. No real one is nested more than a few times.</summary>
+    public static string? SpaceNamed(PdfObject? space, CountedObjects? objects)
     {
-        if (operation.Operator == "BI" && operation.Operands is [PdfDictionary image])
+        PdfObject? Resolve(PdfObject value) => objects is null ? value : objects.Resolve(value);
+        for (var depth = 0; space is PdfArray { Count: > 0 } array && depth < 8; depth++)
         {
-            _spaces.AddRange(new[] { image["CS"], image["ColorSpace"] }.OfType<PdfObject>());
+            var based = array.Count == 1 ? 0 : Resolve(array[0]) is PdfName { Value: "Separation" or "DeviceN" } ? 2 : 1;
+            space = based < array.Count ? Resolve(array[based]) : null;
         }
-        else if (operation.Operands is [.., PdfName name] && CategoryOf(operation.Operator) is { } category)
-        {
-            _names.Add((category, name.Value));
-        }
-    }
 
-    private static string? CategoryOf(string op) => op switch
-    {
-        "Do" => "XObject",
-        "gs" => "ExtGState",
-        "scn" or "SCN" => "Pattern",
-        "sh" => "Shading",
-        "cs" or "CS" => "ColorSpace",
-        "BDC" or "DP" => "Properties",
-        _ => null,
-    };
-
-    private void Show(string? font, PdfObject text)
-    {
-        var codes = font is null ? _borrowed : _codes.TryGetValue(font, out var known) ? known : _codes[font] = [];
-        foreach (var shown in (text is PdfArray array ? array.Items : [text]).OfType<PdfString>())
-        {
-            codes.UnionWith(shown.Bytes);
-        }
+        return (space as PdfName)?.Value;
     }
 }

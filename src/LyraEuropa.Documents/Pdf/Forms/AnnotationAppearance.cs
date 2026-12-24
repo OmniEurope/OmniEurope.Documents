@@ -25,19 +25,6 @@ internal static class AnnotationAppearance
         return store.Resolve(entry) as PdfStream;
     }
 
-    /// <summary>Every form an annotation may be drawn with: its appearances in all their states, and its icons.</summary>
-    public static IEnumerable<PdfStream> All(PdfObjectStore store, PdfDictionary annotation)
-    {
-        var icons = store.Get<PdfDictionary>(annotation, "MK");
-        var appearances = (store.Get<PdfDictionary>(annotation, "AP")?.Entries ?? []).Select(e => store.Resolve(e.Value));
-        return appearances.Concat(new[] { "I", "RI", "IX" }.Select(key => store.Get(icons, key))).SelectMany(form => form switch
-        {
-            PdfStream stream => [stream],
-            PdfDictionary states => states.Entries.Select(e => store.Resolve(e.Value)).OfType<PdfStream>(),
-            _ => Array.Empty<PdfStream>(),
-        });
-    }
-
     /// <summary>
     /// The matrix that draws an appearance form inside the annotation rectangle: its box, transformed by its own
     /// matrix, is mapped onto the rectangle (algorithm 8.1). Null when the box or the rectangle is empty.

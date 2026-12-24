@@ -5,6 +5,10 @@ using LyraEuropa.Documents.Pdf.Objects;
 
 namespace LyraEuropa.Documents.Pdf.Reading;
 
+/// <summary>What decoding a stream may give: <paramref name="MaxSize"/> bytes for each filter, told to
+/// <paramref name="WhenDecoded"/>, which may throw.</summary>
+internal readonly record struct DecodingLimit(long MaxSize, Action<long>? WhenDecoded);
+
 /// <summary>
 /// The general-purpose stream filters (ISO 32000-1 §7.4): FlateDecode (tolerating a missing or damaged
 /// zlib wrapper), LZWDecode, ASCIIHexDecode, ASCII85Decode and RunLengthDecode, with PNG and TIFF
@@ -26,8 +30,8 @@ internal static class PdfFilters
     // is read, so it passes the data through.
     private static readonly Dictionary<string, Func<byte[], PdfDictionary?, long, byte[]>> StreamFilters = new(StringComparer.Ordinal)
     {
-        ["LZWDecode"] = (data, parms, max) => Predict(Lzw(data, EarlyChange(parms), max), parms),
-        ["LZW"] = (data, parms, max) => Predict(Lzw(data, EarlyChange(parms), max), parms),
+        ["LZWDecode"] = (data, parms, max) => Lzw(data, EarlyChange(parms), max),
+        ["LZW"] = (data, parms, max) => Lzw(data, EarlyChange(parms), max),
         ["ASCIIHexDecode"] = (data, _, max) => AsciiHex(data, max),
         ["AHx"] = (data, _, max) => AsciiHex(data, max),
         ["ASCII85Decode"] = (data, _, max) => Ascii85(data, max),
@@ -42,8 +46,9 @@ internal static class PdfFilters
         Decode(data, filters, parameters, out _, maxDecodedSize);
 
     /// <summary>As <see cref="Decode(byte[], IReadOnlyList{string}, IReadOnlyList{PdfDictionary?}, long)"/>;
-    /// <paramref name="damaged"/> tells that Flate data was corrupt and only what precedes the damage was read.</summary>
-    public static (byte[] Data, string? ImageFilter, PdfDictionary? ImageParameters) Decode(byte[] data, IReadOnlyList<string> filters, IReadOnlyList<PdfDictionary?> parameters, out bool damaged, long maxDecodedSize = MaxDecodedSize)
+    /// <paramref name="damaged"/> tells that Flate data was corrupt and only what precedes the damage was read, and
+    /// <paramref name="whenDecoded"/> is told how many bytes each filter gave, one more than allowed when it gives too many.</summary>
+    public static (byte[] Data, string? ImageFilter, PdfDictionary? ImageParameters) Decode(byte[] data, IReadOnlyList<string> filters, IReadOnlyList<PdfDictionary?> parameters, out bool damaged, long maxDecodedSize = MaxDecodedSize, Action<long>? whenDecoded = null)
     {
         damaged = false;
         for (var i = 0; i < filters.Count; i++)
@@ -55,25 +60,41 @@ internal static class PdfFilters
                 return (data, name, parms);
             }
 
-            if (name is "FlateDecode" or "Fl")
+            try
             {
-                data = Predict(Inflate(data, maxDecodedSize, out var corrupt), parms);
-                damaged |= corrupt;
+                data = Apply(name, data, parms, maxDecodedSize, ref damaged);
             }
-            else
+            catch (InvalidDataException exception) when (exception.Message == TooLargeMessage)
             {
-                data = StreamFilters.TryGetValue(name, out var filter)
-                    ? filter(data, parms, maxDecodedSize)
-                    : throw new NotSupportedException($"PDF filter '{name}' is not supported.");
+                whenDecoded?.Invoke(maxDecodedSize + 1);
+                throw;
             }
 
-            if (data.Length > maxDecodedSize)
+            whenDecoded?.Invoke(data.Length);
+            if (name is "FlateDecode" or "Fl" or "LZWDecode" or "LZW")
             {
-                throw TooLarge();
+                data = Predict(data, parms);
             }
         }
 
         return (data, null, null);
+    }
+
+    private static byte[] Apply(string name, byte[] data, PdfDictionary? parms, long max, ref bool damaged)
+    {
+        if (name is "FlateDecode" or "Fl")
+        {
+            data = Inflate(data, max, out var corrupt);
+            damaged |= corrupt;
+        }
+        else
+        {
+            data = StreamFilters.TryGetValue(name, out var filter)
+                ? filter(data, parms, max)
+                : throw new NotSupportedException($"PDF filter '{name}' is not supported.");
+        }
+
+        return data.Length > max ? throw TooLarge() : data;
     }
 
     // Reported as InvalidDataException like every other unreadable stream, so callers that skip unreadable

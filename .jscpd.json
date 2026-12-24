@@ -1,0 +1,19 @@
+{
+  "minLines": 15,
+  "minTokens": 70,
+  "mode": "strict",
+  "format": ["csharp", "javascript", "typescript", "python", "java"],
+  "ignore": [
+    "**/bin/**",
+    "**/obj/**",
+    "**/node_modules/**",
+    "**/.pipeline/**",
+    "**/.pipeline-quality/**",
+    "coverage*/**",
+    "TestResults/**",
+    "artifacts/**",
+    "tests/**",
+    "**/*.Designer.cs",
+    "**/GlobalUsings.cs"
+  ]
+}

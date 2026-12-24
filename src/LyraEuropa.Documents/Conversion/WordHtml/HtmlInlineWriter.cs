@@ -11,7 +11,7 @@ namespace LyraEuropa.Documents.Conversion;
 /// rest as a style), breaks, field results, links, note references, pictures. Text boxes are collected for
 /// the paragraph writer to place after the paragraph, since a block may not sit inside it.
 /// </summary>
-internal sealed class HtmlInlineWriter(HtmlContext context, HtmlOutput output, WordParagraphProperties paragraph, CellStyle? cell, WordRunProperties paragraphRun)
+internal sealed class HtmlInlineWriter(HtmlContext context, HtmlOutput output, WordParagraphProperties paragraph, CellStyle? cell, WordRunProperties paragraphRun) : WordInlineWriter
 {
     private readonly List<string> _tags = [];
     private RunKey? _open;
@@ -71,30 +71,9 @@ internal sealed class HtmlInlineWriter(HtmlContext context, HtmlOutput output, W
     /// <summary>Closes the run still open.</summary>
     public void End() => CloseRun();
 
-    private void Inline(WordInline inline)
-    {
-        switch (inline)
-        {
-            case WordText text:
-                Text(text.Value, inline, null);
-                break;
-            case WordTab:
-                context.Gaps.Add(DocumentGap.Of(HtmlGapCodes.HtmlTabStopsAsFixedTabs));
-                Text("\t", inline, null);
-                break;
-            case WordSymbol symbol:
-                Text(symbol.Character.ToString(), inline, symbol.Font);
-                break;
-            case WordBreak lineBreak:
-                Break(lineBreak);
-                break;
-            default:
-                Complex(inline);
-                break;
-        }
-    }
+    protected override void NoteTab() => context.Gaps.Add(DocumentGap.Of(HtmlGapCodes.HtmlTabStopsAsFixedTabs));
 
-    private void Complex(WordInline inline)
+    protected override void Complex(WordInline inline)
     {
         switch (inline)
         {
@@ -123,7 +102,7 @@ internal sealed class HtmlInlineWriter(HtmlContext context, HtmlOutput output, W
         }
     }
 
-    private void Text(string text, WordInline inline, string? symbolFont)
+    protected override void Text(string text, WordInline inline, string? symbolFont)
     {
         var properties = Resolve(inline.Properties);
         if (properties.Hidden == true || text.Length == 0)
@@ -137,7 +116,7 @@ internal sealed class HtmlInlineWriter(HtmlContext context, HtmlOutput output, W
         HasContent = true;
     }
 
-    private void Break(WordBreak lineBreak)
+    protected override void Break(WordBreak lineBreak)
     {
         if (lineBreak.Kind == WordBreakKind.Page)
         {

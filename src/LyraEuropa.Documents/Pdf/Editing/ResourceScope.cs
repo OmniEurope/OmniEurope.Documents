@@ -10,11 +10,20 @@ internal sealed class ResourceScope(PdfDictionary? own)
     /// <summary>Its own resources.</summary>
     public PdfDictionary? Own => own;
 
+    /// <summary>Whether nothing draws it: it is that of the resources of a page or of a field.</summary>
+    public bool IsOutermost { get; init; }
+
+    /// <summary>The contents without resources of their own read as if they were part of it.</summary>
+    public HashSet<PdfStream> Contents { get; } = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>The scope all the contents without resources of their own that it draws share, once there is one.</summary>
+    public ResourceScope? Lent { get; set; }
+
     /// <summary>The scopes it is drawn from.</summary>
     public HashSet<ResourceScope> Callers { get; } = [];
 
-    /// <summary>The scopes of what it draws.</summary>
-    public List<ResourceScope> Drawn { get; } = [];
+    /// <summary>The open scopes of what it draws: they see the resources it sees.</summary>
+    public HashSet<ResourceScope> OpenDrawn { get; } = [];
 
     /// <summary>Whether it, or something it draws, needs the resources of its callers: they are looked up only then.</summary>
     public bool IsOpen { get; set; }
@@ -29,7 +38,7 @@ internal sealed class ResourceScope(PdfDictionary? own)
     public bool ReadsAll { get; set; }
 
     /// <summary>The names used, with the codes shown with each (a font, or a graphics state that may set one).</summary>
-    public Dictionary<(string Category, string Name), HashSet<byte>> Names { get; } = [];
+    public Dictionary<(string Category, string Name), CodeSet> Names { get; } = [];
 
     /// <summary>The names used that its own resources lack.</summary>
     public List<(string Category, string Name)> Missing { get; } = [];

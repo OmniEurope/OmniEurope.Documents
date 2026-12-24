@@ -27,14 +27,38 @@ Notable changes to this project are documented here, following the Keep a Change
 
 - The fields shown on the pages kept by `PdfEditor.ExtractPages`, `RemovePages`, `Split` and `SplitByRanges` are again part of a form: they can be read and filled, and a field shown
   several times, which some viewers did not draw at all in these files, is drawn.
-- `PdfEditor.ExtractPages`, `RemovePages`, `Split` and `SplitByRanges` throw `InvalidDataException` for a file made so that the resources of its pages cannot be followed within bounds
-  (two million lookups in the resources of another content).
+- The work of one call of `PdfEditor.ExtractPages`, `RemovePages`, `Split` or `SplitByRanges`, all its new files together, is limited, so that a small file made on purpose cannot take
+  minutes or all the memory: `InvalidDataException` beyond twenty million steps, and sixteen more for each byte of the document. Everything gone through is counted, copied or not, the
+  first time too: an item of an array or an entry of a dictionary is a step, and so are a name of a content for each part that uses it, eight bytes given by each filter of a stream
+  read, eight words of a content, eight references followed, and 64 bytes of strings and streams copied; an object of a new file is eight steps. The limit grows when the caller asks for the same pages in
+  several files, not several times in the same one. The message says whether the cause is what the pages share, and that fewer pages at a time can work, or pages asked for too many times.
+- The new files of one such call are limited to 512 MiB together, and four bytes more for each byte of the document (`InvalidDataException` beyond): they are all returned in memory,
+  and a document of 350 KB whose 5,000 pages show the same image made 1.5 GB of files. A 300 KB logo on every page of a document of 1,000 pages is still split page by page. **A document
+  that earlier versions split page by page can now be refused**: with 3 MB of fonts that all its pages share, when it has more than about 180 pages. Split it with more pages in each file
+  (`PdfEditor.Split(document, 10)`), or copy some of its pages at a time (`PdfEditor.ExtractPages`, `SplitByRanges`) and save each result before the next call. The message says so, or, when
+  most of the size comes from a page asked for several times in one file, to ask for it fewer times.
+- `PdfEditor.Merge` given the same document several times limits in the same way the work of what it copies again and the size of the new file (`InvalidDataException` beyond). Without such a repetition
+  it has no limit, as before.
+- One new file is also limited to two million lookups of the names of contents in the resources of others (`InvalidDataException` beyond). It takes thousands of pages, each with
+  resources of its own, that draw the same contents naming hundreds of resources: 20,000 pages that show the 200 drawings of a Type 3 font without `/Resources`, all naming one image of
+  the page, are copied; when these drawings name 200 different images, more than about 9,900 pages are refused.
+- A content that pages join to one of their own (`/Contents [shared own]`), such as a letterhead, is read once for all of them when it ends after an operator and holds no inline image.
 
 ### Fixed
 
+- Several threads that used one `PdfDocument` at the same time could get wrong pages, texts or files without any error: an object one of them was loading was missing for the others. They
+  now get what each would get alone, and this is documented.
+- Asking `PdfEditor.ExtractPages` or `Merge` for thousands of pages more than once (`1-,1-`) took memory for each copy of a page in proportion to all the pages: a document of 10,000 empty
+  pages, 111 KB, asked for twice ended in `OutOfMemoryException`. A copy now takes memory for itself only.
+- A page extracted twice from a document with a form no longer adds hidden copies of the fields and widgets of the other pages: each copy has its own fields, with its own widgets.
 - A page extracted twice, with a link to another page, no longer adds hidden copies of that other page: both copies of the link lead to the page extracted.
 - An inline image without a filter whose data holds the letters `EI` between spaces was cut there, and what followed it on the page could be misread. Its data now has the length its size
   gives, when `EI` follows it.
+
+### Changed
+
+- The passwords of encrypted PDF files are prepared in the browser with the compatibility characters of Unicode 16 and 17 too (outlined letters
+  and digits, U+A7F1), as a platform that has these versions does. The package now carries the licence of its Unicode data.
 
 ## [1.1.0] - 2026-12-23
 

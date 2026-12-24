@@ -118,6 +118,157 @@ public sealed class PageCopyScaleTests
         Assert.Contains("/g255 ", Encoding.Latin1.GetString(result), StringComparison.Ordinal);
     }
 
+    // The glyphs, or the forms, have no resources: each of them names an image of the page that shows it.
+    [Theory]
+    [InlineData(6000, 200, 1, true)]
+    [InlineData(20_000, 200, 1, true)]
+    [InlineData(6000, 200, 200, true)]
+    [InlineData(6000, 140, 1, false)]
+    [InlineData(6000, 140, 140, false)]
+    public void Thousands_of_pages_with_resources_of_their_own_draw_hundreds_of_contents_without_any(int pages, int drawn, int images, bool isFont)
+    {
+        var first = 5 + drawn;
+        var codes = string.Concat(Enumerable.Range(0, drawn).Select(i => i.ToString("X2", System.Globalization.CultureInfo.InvariantCulture)));
+        var glyphs = string.Concat(Enumerable.Range(0, drawn).Select(i => $"/g{i} {5 + i} 0 R "));
+        var font = $"<< /Type /Font /Subtype /Type3 /FontBBox [0 0 9 9] /FontMatrix [1 0 0 1 0 0] /CharProcs << {glyphs} >> /Encoding << /Differences [0 {string.Concat(Enumerable.Range(0, drawn).Select(i => $"/g{i} "))}] >> >>";
+        var content = isFont ? $"/T3 9 Tf <{codes}> Tj" : string.Concat(Enumerable.Range(0, drawn).Select(i => $"/g{i} Do "));
+        var names = string.Concat(Enumerable.Range(0, images).Select(i => $"/I{i} {first} 0 R "));
+
+        // The names of the forms are written once, in a dictionary the resources of all the pages lead to.
+        var page = isFont ? $"/Resources << /Font << /T3 4 0 R >> /XObject << {names} /Secret {first + 1} 0 R >> >>" : $"/Resources << /XObject {first + 2} 0 R /Unused 0 >>";
+        var result = PdfEditor.ExtractPages(PdfDocument.Open(Shared(pages, content, page,
+        [
+            font,
+            .. Enumerable.Range(0, drawn).Select(i => RawPdf.Stream(isFont ? "" : Form, RawPdf.Ascii($"{(isFont ? "9 0 d0 " : "")}/I{i % images} Do"))),
+            RawPdf.Stream("/Type /XObject /Subtype /Image /Width 6 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8", RawPdf.Ascii("needed")),
+            RawPdf.Stream("/Type /XObject /Subtype /Image /Width 6 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8", RawPdf.Ascii("secret")),
+            $"<< {glyphs} {names} /Secret {first + 1} 0 R >>",
+        ])), $"1-{pages - 1}");
+
+        var text = Encoding.Latin1.GetString(result);
+        Assert.Equal(pages - 1, PdfDocument.Open(result).PageCount);
+        Assert.Contains("needed", text, StringComparison.Ordinal);
+        Assert.Contains($"/I{images - 1} ", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("secret", text, StringComparison.Ordinal);
+    }
+
+    // Each page has a content of its own: together they name more than may be looked up again.
+    [Fact]
+    public void Names_read_for_the_first_time_are_not_limited()
+    {
+        const int pages = 300;
+        const int names = 7100;
+        var kids = string.Concat(Enumerable.Range(3, pages).Select(i => $"{i} 0 R "));
+        var content = RawPdf.Stream("", RawPdf.Ascii(string.Concat(Enumerable.Range(0, names).Select(i => $"/{i:x} Do\n"))));
+        var source = PdfDocument.Open(RawPdf.Objects(
+        [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            $"<< /Type /Pages /Kids [{kids}] /Count {pages} >>",
+            .. Enumerable.Range(0, pages).Select(i => $"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Contents {3 + pages + i} 0 R /Resources << >> >>"),
+            .. Enumerable.Repeat(content, pages),
+        ]));
+
+        Assert.Equal(pages - 1, PdfDocument.Open(PdfEditor.ExtractPages(source, $"1-{pages - 1}")).PageCount);
+        Assert.Equal(pages, PdfEditor.Split(source).Count);
+    }
+
+    [Theory]
+    [InlineData("/G")]
+    [InlineData("[/I/G 0<00>]")]
+    [InlineData("/C1")]
+    public void Thousands_of_pages_share_a_letterhead_of_a_thousand_inline_images(string space)
+    {
+        const int pages = 3000;
+        var content = string.Concat(Enumerable.Repeat($"q BI /W 1 /H 1 /BPC 8 /CS {space} ID a EI Q\n", 1000));
+        var source = PdfDocument.Open(Shared(pages, content, "/Resources << /ColorSpace << /C1 [/Indexed /DeviceGray 0 <00>] >> >>"));
+
+        Assert.Equal(pages - 1, PdfDocument.Open(PdfEditor.ExtractPages(source, $"1-{pages - 1}")).PageCount);
+        Assert.Equal(pages, PdfEditor.Split(source).Count);
+    }
+
+    // Each file holds the image again: a logo on every page of a long document passes, thousands of times more than the source do not.
+    [Theory]
+    [InlineData(1000, true)]
+    [InlineData(5000, false)]
+    public void A_split_of_pages_that_share_an_image_is_limited_by_the_size_of_its_files(int pages, bool isCopied)
+    {
+        const int size = 300 * 1024;
+        var image = RawPdf.Stream("/Type /XObject /Subtype /Image /Width 640 /Height 480 /ColorSpace /DeviceGray /BitsPerComponent 8", new byte[size]);
+        var source = PdfDocument.Open(Shared(pages, "/I Do", "/Resources << /XObject << /I 4 0 R >> >>", image));
+
+        if (isCopied)
+        {
+            Assert.InRange(PdfEditor.Split(source).Sum(file => file.LongLength), (long)pages * size, long.MaxValue);
+        }
+        else
+        {
+            Assert.Contains("MiB together", Assert.Throws<InvalidDataException>(() => PdfEditor.Split(source)).Message, StringComparison.Ordinal);
+        }
+
+        Assert.InRange(PdfEditor.ExtractPages(source, $"1-{pages - 1}").Length, size, 10 * size);
+    }
+
+    // Each part alone is within the limit of a file.
+    [Fact]
+    public void A_split_whose_parts_share_too_many_names_is_refused()
+    {
+        var source = PdfDocument.Open(Shared(1000, string.Concat(Enumerable.Range(0, 25_000).Select(i => $"/{i:x} Do\n")), "/Resources << >>"));
+
+        Assert.Throws<InvalidDataException>(() => PdfEditor.Split(source));
+        Assert.Equal(1, PdfDocument.Open(PdfEditor.ExtractPages(source, [1000])).PageCount);
+    }
+
+    // A content that ends where an operator does is read once; one that the content of each page ends is read with each.
+    [Theory]
+    [InlineData("", 399)]
+    [InlineData("0 ", 200)]
+    public void Hundreds_of_pages_join_a_long_content_to_one_of_their_own(string end, int copied)
+    {
+        const int pages = 400;
+        var kids = string.Concat(Enumerable.Range(4, pages).Select(i => $"{i} 0 R "));
+        var source = PdfDocument.Open(RawPdf.Objects(
+        [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            $"<< /Type /Pages /Kids [{kids}] /Count {pages} >>",
+            RawPdf.Stream("", RawPdf.Ascii(string.Concat(Enumerable.Repeat("0 0 9 9 re f\n", 40_000)) + end)),
+            .. Enumerable.Range(0, pages).Select(i => $"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Contents [3 0 R {4 + pages + i} 0 R] /Resources << >> >>"),
+            .. Enumerable.Range(0, pages).Select(i => RawPdf.Stream("", RawPdf.Ascii($"{i} 0 0 rg"))),
+        ]));
+
+        Assert.Equal(copied, PdfDocument.Open(PdfEditor.ExtractPages(source, $"1-{copied}")).PageCount);
+        if (copied < pages - 1)
+        {
+            Assert.Throws<InvalidDataException>(() => PdfEditor.ExtractPages(source, $"1-{pages - 1}"));
+        }
+    }
+
+    [Fact]
+    public void Thousands_of_pages_that_share_thousands_of_notes_are_refused()
+    {
+        var notes = string.Concat(Enumerable.Repeat("5 0 R ", 8000));
+        var source = PdfDocument.Open(Shared(3000, "0 g", "/Resources << >> /Annots 4 0 R", $"[{notes}]", "<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] >>"));
+
+        Assert.Throws<InvalidDataException>(() => PdfEditor.ExtractPages(source, "1-2999"));
+    }
+
+    // Each copy of a page once held the numbers of all the others: 10,000 pages asked for twice took all the memory.
+    [Theory]
+    [InlineData(10_000, 2)]
+    [InlineData(10_000, 3)]
+    [InlineData(20_000, 2)]
+    public void Thousands_of_pages_asked_for_again_take_no_more_than_their_copies(int pages, int times)
+    {
+        const long each = 16 * 1024;
+        var source = PdfDocument.Open(Shared(pages, "0 g", "/Resources << >>"));
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var result = PdfEditor.ExtractPages(source, string.Join(',', Enumerable.Repeat("1-", times)));
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(times * pages, PdfDocument.Open(result).PageCount);
+        Assert.InRange(allocated, 0, times * pages * each);
+    }
+
     // A document of pages that share the content 3; the objects given start at 4.
     private static byte[] Shared(int pages, string content, string page, params object[] objects) => RawPdf.Objects(
     [

@@ -16,6 +16,9 @@ internal sealed class PdfObjectTable(int firstNumber = 1)
 
     public int FirstNumber => firstNumber;
 
+    /// <summary>Told each object added or reserved; it may throw to stop.</summary>
+    public Action? WhenAdded { get; init; }
+
     /// <summary>The objects added, with their numbers.</summary>
     public IEnumerable<(int Number, PdfObject Value)> Objects => _objects.Select((o, i) => (firstNumber + i, o ?? PdfNull.Instance));
 
@@ -23,12 +26,14 @@ internal sealed class PdfObjectTable(int firstNumber = 1)
 
     public PdfReference Add(PdfObject value)
     {
+        WhenAdded?.Invoke();
         _objects.Add(value);
         return new PdfReference(firstNumber + _objects.Count - 1, 0);
     }
 
     public PdfReference Reserve()
     {
+        WhenAdded?.Invoke();
         _objects.Add(null);
         return new PdfReference(firstNumber + _objects.Count - 1, 0);
     }
@@ -42,9 +47,25 @@ internal sealed class PdfObjectTable(int firstNumber = 1)
     /// file is marked PDF 2.0 (the version of the AES-256 handler).</summary>
     public void Write(Stream output, PdfReference root, PdfReference? info, string version = "1.7", PdfEncryptor? encryptor = null)
     {
+        using var body = new MemoryStream();
+        WriteBody(body, root, info, version, encryptor);
+        body.Position = 0;
+        body.CopyTo(output);
+    }
+
+    /// <summary>The file, as <see cref="Write"/> writes it, made in <paramref name="buffer"/>, which holds nothing worth keeping: a
+    /// call that makes thousands of files gives the same one for all of them.</summary>
+    public byte[] ToArray(MemoryStream buffer, PdfReference root, PdfReference? info, PdfEncryptor? encryptor = null)
+    {
+        buffer.SetLength(0);
+        WriteBody(buffer, root, info, "1.7", encryptor);
+        return buffer.ToArray();
+    }
+
+    private void WriteBody(MemoryStream body, PdfReference root, PdfReference? info, string version, PdfEncryptor? encryptor)
+    {
         var encrypt = encryptor is null ? null : Add(encryptor.Dictionary);
         version = encryptor is null ? version : "2.0";
-        using var body = new MemoryStream();
         PdfSerializer.Ascii(body, $"%PDF-{version}\n");
         body.Write([(byte)'%', 0xE2, 0xE3, 0xCF, 0xD3, (byte)'\n']);
         var offsets = new long[_objects.Count];
@@ -74,7 +95,5 @@ internal sealed class PdfObjectTable(int firstNumber = 1)
         PdfSerializer.Ascii(body, "trailer\n");
         PdfSerializer.Write(trailer, body);
         PdfSerializer.Ascii(body, $"\nstartxref\n{xref.ToString(CultureInfo.InvariantCulture)}\n%%EOF\n");
-        body.Position = 0;
-        body.CopyTo(output);
     }
 }
