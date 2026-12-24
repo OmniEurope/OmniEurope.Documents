@@ -10,6 +10,7 @@ namespace LyraEuropa.Documents.Pdf.Editing;
 /// of a new file takes <see cref="StepsPerObject"/>.
 /// The size of the new files is limited beside the work (<see cref="MaxOutput"/>), as they are all held in memory until the call
 /// returns: an image that thousands of pages share takes little work to copy, but is whole in the file of each of them.
+/// A page asked for again in one file is copied again, and all its copies are held until that file is written: they allow no more work nor bytes.
 /// </summary>
 /// <param name="passes">How many times the pages asked for go through the document: the caller, not the document, asks for more
 /// than one.</param>
@@ -27,6 +28,9 @@ internal sealed class CopyBudget(int passes = 1, long fileLength = 0)
 
     /// <summary>How many steps each object of a new file takes: it is kept with what it needs until the file is written.</summary>
     public const int StepsPerObject = 8;
+
+    /// <summary>How many steps a page asked for again in the same file takes before what it holds: it has tables of its own.</summary>
+    public const int StepsPerRepeat = 32;
 
     /// <summary>How many bytes the new files of a call may hold together, besides <see cref="OutputPerByte"/>.</summary>
     public const long MaxOutput = 512L << 20;
@@ -46,6 +50,13 @@ internal sealed class CopyBudget(int passes = 1, long fileLength = 0)
     private long _written;
     private long _copied;
 
+    // What was counted for pages asked for again, of the work and of the bytes copied.
+    private long _spentAgain;
+    private long _copiedAgain;
+
+    /// <summary>Whether what is counted is for a page its file holds already.</summary>
+    public bool IsRepeating { get; set; }
+
     /// <summary>The steps counted so far.</summary>
     public long Spent => _spent / Step;
 
@@ -62,8 +73,19 @@ internal sealed class CopyBudget(int passes = 1, long fileLength = 0)
     public long BytesLeft => Math.Max(0, (_limit - _spent) / Eighth);
 
     /// <summary>The budget of a call that copies <paramref name="asked"/> pages, repeated ones included, out of the
-    /// <paramref name="pages"/> of a document of <paramref name="fileLength"/> bytes.</summary>
-    public static CopyBudget For(int asked, int pages, long fileLength = 0) => new(Math.Max(1, (int)Math.Ceiling(asked / (double)Math.Max(1, pages))), fileLength);
+    /// <paramref name="pages"/> of a document of <paramref name="fileLength"/> bytes; <paramref name="repeated"/> of them are in
+    /// their file already.</summary>
+    public static CopyBudget For(int asked, int pages, long fileLength = 0, int repeated = 0) =>
+        new(Math.Max(1, (int)Math.Ceiling((asked - repeated) / (double)Math.Max(1, pages))), fileLength);
+
+    /// <summary>Counts the pages asked for again in the same file, before any is copied.</summary>
+    /// <exception cref="InvalidDataException">There are too many of them.</exception>
+    public void Repeat(int pages)
+    {
+        IsRepeating = true;
+        Count((long)pages * StepsPerRepeat);
+        IsRepeating = false;
+    }
 
     /// <summary>Counts whole steps: items, entries, names.</summary>
     /// <exception cref="InvalidDataException">The call does more than it may.</exception>
@@ -77,6 +99,7 @@ internal sealed class CopyBudget(int passes = 1, long fileLength = 0)
     public void Write(long bytes)
     {
         _copied += bytes;
+        _copiedAgain += IsRepeating ? bytes : 0;
         CheckOutput();
         Add(bytes);
     }
@@ -90,21 +113,28 @@ internal sealed class CopyBudget(int passes = 1, long fileLength = 0)
         CheckOutput();
     }
 
-    public static InvalidDataException Exceeded() =>
-        new("The pages share contents, fonts, notes or other objects that lead to too much work to copy them. Fewer pages at a time can work.");
+    // Most of what was done or copied was for pages asked for again, not for what pages share.
+    private bool IsMostlyRepeated => _spentAgain > _spent / 2 || _copiedAgain > (_written + _copied) / 2;
+
+    /// <summary>The refusal of a call that does more than it may.</summary>
+    public InvalidDataException Exceeded() => new(IsMostlyRepeated
+        ? "Pages are asked for too many times in one file: each time, a page is copied again with all it shows. Fewer times can work."
+        : "The pages share contents, fonts, notes or other objects that lead to too much work to copy them. Fewer pages at a time can work.");
 
     private void CheckOutput()
     {
         if (_written + _copied > _maxOutput)
         {
-            throw new InvalidDataException(FormattableString.Invariant($"The new files would take more than {_maxOutput >> 20} MiB together: each holds again the images, fonts or other data that its pages share with others. ")
-                + "Copy fewer pages at a time, or put more pages in each file.");
+            throw new InvalidDataException(FormattableString.Invariant($"The new files would take more than {_maxOutput >> 20} MiB together: ")
+                + (IsMostlyRepeated ? "a page asked for several times in one file is copied each time, with its images, fonts and other data. Ask for it fewer times."
+                    : "each holds again the images, fonts or other data that its pages share with others. Copy fewer pages at a time, or put more pages in each file."));
         }
     }
 
     private void Add(long parts)
     {
         _spent += parts;
+        _spentAgain += IsRepeating ? parts : 0;
         if (IsExceeded)
         {
             throw Exceeded();

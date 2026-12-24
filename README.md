@@ -324,7 +324,10 @@ Every reader is bounded by default, sized for real office documents rather than 
   million lookups in the resources of other contents for one new file (`InvalidDataException` beyond). Fewer pages at a time can
   then work. The new files of a call are also limited to 512 MiB together, and four bytes more for each byte of the document, as
   they are all returned in memory and each holds again the images and fonts its pages share: a 300 KB logo on every page passes in a
-  document of about 1,700 pages split page by page. Beyond, copy fewer pages at a time, or put more pages in each file.
+  document of about 1,700 pages split page by page, and 3 MB of shared fonts in one of about 180 pages. Beyond, copy fewer pages at a
+  time, or put more pages in each file. A page asked for several times in one file is copied each time with all it shows, and
+  allows no more steps nor bytes: ask for it fewer times. `PdfEditor.Merge` has these limits only when a
+  document is given several times: for the steps of what it copies again, and for the size of the new file.
 - Excel to CSV: `maxCells` bounds the used range written.
 
 ## Requirements

@@ -17,8 +17,8 @@ public sealed class CountedCopyGuardTests
     [
         // The operands of a content, counted while they are read.
         "foreach (var item in array.Items)",
-        // What the copy without a selection reads, and the two methods that count.
-        "return new PdfArray((_selection?.ItemsOf(array) ?? array.Items).Where(item => !Purged(store, item)).Select(item => Copy(store, item, pages, depth + 1)));",
+        // What a copy that nothing limits reads, and the two methods that count.
+        "return new PdfArray((_selection?.ItemsOf(array) ?? _objects?.Items(array) ?? array.Items).Where(item => !Purged(store, item)).Select(item => Copy(store, item, pages, depth + 1)));",
         "private IReadOnlyList<KeyValuePair<string, PdfObject>> Entries(PdfDictionary dictionary) => _objects?.Entries(dictionary) ?? dictionary.Entries;",
         "private PdfObject? Resolve(PdfObjectStore store, PdfObject? value) => _objects is null ? store.Resolve(value) : _objects.Resolve(value);",
         // Data counted on the line before.
@@ -38,7 +38,6 @@ public sealed class CountedCopyGuardTests
         "var (store, objects) = (selection.Objects.Store, selection.Objects);",
         "var store = page.Store;",
         "public PdfReference? Reserve(PdfPage page) => page.Reference is { } reference ? Map(page.Store, reference) : null;",
-        "_copied[(page.Store, reference.Number)] = copy;",
         "_copied.Select(c => (c.Key.Item1.Resolve(new PdfReference(c.Key.Item2, 0)) ?? PdfNull.Instance, c.Value.Number)).Concat(_replaced.Select(r => (_replacements[r.Key], r.Value.Number)));",
         "target.Set(item.Target, Copy(item.Store, item.Source, item.Pages, 0));",
     ];

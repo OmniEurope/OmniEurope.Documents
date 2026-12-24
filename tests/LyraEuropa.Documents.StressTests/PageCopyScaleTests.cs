@@ -251,6 +251,24 @@ public sealed class PageCopyScaleTests
         Assert.Throws<InvalidDataException>(() => PdfEditor.ExtractPages(source, "1-2999"));
     }
 
+    // Each copy of a page once held the numbers of all the others: 10,000 pages asked for twice took all the memory.
+    [Theory]
+    [InlineData(10_000, 2)]
+    [InlineData(10_000, 3)]
+    [InlineData(20_000, 2)]
+    public void Thousands_of_pages_asked_for_again_take_no_more_than_their_copies(int pages, int times)
+    {
+        const long each = 16 * 1024;
+        var source = PdfDocument.Open(Shared(pages, "0 g", "/Resources << >>"));
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var result = PdfEditor.ExtractPages(source, string.Join(',', Enumerable.Repeat("1-", times)));
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(times * pages, PdfDocument.Open(result).PageCount);
+        Assert.InRange(allocated, 0, times * pages * each);
+    }
+
     // A document of pages that share the content 3; the objects given start at 4.
     private static byte[] Shared(int pages, string content, string page, params object[] objects) => RawPdf.Objects(
     [

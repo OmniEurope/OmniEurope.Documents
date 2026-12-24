@@ -122,7 +122,7 @@ internal sealed class UsedResources(CountedObjects objects, ContentUses uses, Pd
         _borrowed += borrowed;
         if (_borrowed > CopyBudget.MaxPerFile)
         {
-            throw CopyBudget.Exceeded();
+            throw uses.Budget.Exceeded();
         }
 
         uses.Budget.Count(borrowed);

@@ -213,6 +213,16 @@ internal sealed class PageSelection(PageSurvey survey, IReadOnlyCollection<PdfPa
     /// <summary>The items of an array but some of those that are notes of the pages left out.</summary>
     public IEnumerable<PdfObject> ItemsOf(PdfArray array) => survey.ItemsWith(array, _attached);
 
+    /// <summary>The notes of one of the pages, and the fields above them.</summary>
+    public HashSet<PdfObject> AttachedTo(PdfPage page) => survey.AttachedTo([page]);
+
+    /// <summary>The items of a list of fields or widgets that are among <paramref name="attached"/>.</summary>
+    public IEnumerable<PdfObject> ItemsAmong(PdfArray array, HashSet<PdfObject> attached) =>
+        survey.ItemsWith(array, attached).Where(item => Objects.Resolve(item) is { } value && attached.Contains(value));
+
+    /// <summary>Whether an object is a note of a page or a form field.</summary>
+    public bool IsAttached(PdfObject value) => survey.IsAttached(value);
+
     /// <summary>Whether a page is copied with this entry.</summary>
     public static bool Carries(string pageEntry) => PageEntries.Contains(pageEntry);
 

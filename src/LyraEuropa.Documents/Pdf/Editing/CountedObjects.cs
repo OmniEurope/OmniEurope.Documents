@@ -64,7 +64,7 @@ internal sealed class CountedObjects(PdfObjectStore store, CopyBudget budget)
         var data = store.ReadBytes(stream, out whole, new DecodingLimit(most, budget.Read));
         if (budget.IsExceeded)
         {
-            throw CopyBudget.Exceeded();
+            throw budget.Exceeded();
         }
 
         if (data is null)

@@ -27,6 +27,8 @@ namespace LyraEuropa.Documents.Pdf.Editing;
 public static class PdfEditor
 {
     /// <summary>Concatenates the pages of <paramref name="documents"/>; metadata comes from the first.</summary>
+    /// <exception cref="InvalidDataException">A document is given several times, and what is copied again takes more steps, or the new
+    /// file more bytes, than <see cref="Split"/> allows. Without such a repetition there is no limit.</exception>
     public static byte[] Merge(params IEnumerable<PdfDocument> documents)
     {
         ArgumentNullException.ThrowIfNull(documents);
@@ -36,13 +38,20 @@ public static class PdfEditor
             throw new ArgumentException("Nothing to merge.", nameof(documents));
         }
 
-        return Build(list.SelectMany(d => d.Pages.Select(p => (p, (int?)null))).ToList(), list[0]);
+        // Documents are copied whole, whatever it costs; what is copied again, of those given several times, is counted.
+        var sources = list.Distinct().ToList();
+        var pages = list.Sum(d => d.PageCount);
+        var repeated = pages - sources.Sum(d => d.PageCount);
+        var budget = repeated == 0 ? null : CopyBudget.For(pages, pages - repeated, sources.Sum(d => d.Store.FileLength), repeated);
+        budget?.Repeat(repeated);
+        return Build(list.SelectMany(d => d.Pages.Select(p => (p, (int?)null))).ToList(), list[0], budget: budget);
     }
 
     /// <summary>A new PDF with the given 1-based pages, in the given order (pages may repeat).</summary>
     /// <exception cref="InvalidDataException">Copying the pages takes more steps, or more bytes, than <see cref="Split"/> allows, or more than two
     /// million lookups of the names of contents in the resources of others: thousands of pages, each with resources of its own,
-    /// draw the same contents, which name hundreds of resources. Fewer pages at a time can work.</exception>
+    /// draw the same contents, which name hundreds of resources. Fewer pages at a time can work. A page that repeats is copied each
+    /// time with all it shows, and takes 32 steps more; it allows no more steps nor bytes, so that asking for it fewer times can work.</exception>
     public static byte[] ExtractPages(PdfDocument document, IEnumerable<int> pageNumbers)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -53,9 +62,12 @@ public static class PdfEditor
     // One file for each list of pages, all within one budget.
     private static List<byte[]> Extract(PdfDocument document, List<List<PdfPage>> parts, CopyBudget? budget = null)
     {
-        var survey = new PageSurvey(document, budget ?? CopyBudget.For(parts.Sum(p => p.Count), document.PageCount, document.Store.FileLength));
+        var repeated = parts.Sum(pages => pages.Count - pages.Distinct().Count());
+        budget ??= CopyBudget.For(parts.Sum(p => p.Count), document.PageCount, document.Store.FileLength, repeated);
+        budget.Repeat(repeated);
+        var survey = new PageSurvey(document, budget);
         using var buffer = new MemoryStream();
-        return parts.ConvertAll(pages => Build(pages.ConvertAll(p => (p, (int?)null)), document, selection: new PageSelection(survey, pages), buffer: buffer));
+        return parts.ConvertAll(pages => Build(pages.ConvertAll(p => (p, (int?)null)), document, selection: new PageSelection(survey, pages), buffer: buffer, budget: budget));
     }
 
     /// <summary>A new PDF with the pages of a range expression such as <c>1-3,5,8-</c>.</summary>
@@ -127,22 +139,25 @@ public static class PdfEditor
         return Build(document.Pages.Select(p => (p, (int?)null)).ToList(), document, PdfEncryptor.Create(encryption));
     }
 
-    private static byte[] Build(List<(PdfPage Page, int? Rotate)> pages, PdfDocument metadataSource, PdfEncryptor? encryptor = null, PageSelection? selection = null, MemoryStream? buffer = null)
+    private static byte[] Build(List<(PdfPage Page, int? Rotate)> pages, PdfDocument metadataSource, PdfEncryptor? encryptor = null, PageSelection? selection = null, MemoryStream? buffer = null, CopyBudget? budget = null)
     {
-        var table = new PdfObjectTable { WhenAdded = selection is null ? null : () => selection.Objects.Budget.Count(CopyBudget.StepsPerObject) };
+        var table = new PdfObjectTable { WhenAdded = budget is null ? null : () => budget.Count(selection is not null || budget.IsRepeating ? CopyBudget.StepsPerObject : 0) };
         var catalog = table.Reserve();
         var tree = table.Reserve();
         var copier = Copier(table, selection);
         var bySource = pages.GroupBy(p => p.Page.Store).ToDictionary(g => g.Key, g => (ISet<int>)g.Select(x => x.Page.Reference?.Number ?? -1).ToHashSet());
-        var numbers = new Dictionary<PdfPage, PdfReference?>();
+        var numbers = new Dictionary<(PdfObjectStore, int), PdfReference>();
         foreach (var (page, _) in pages)
         {
-            numbers[page] = copier.Reserve(page);
+            if (copier.Reserve(page) is { } copy)
+            {
+                numbers[NumberOf(page)] = copy;
+            }
         }
 
         var kids = new List<PdfObject>();
         var copied = new HashSet<PdfPage>();
-        var copiers = new List<PdfObjectCopier> { copier };
+        var repeats = new List<PdfObjectCopier>();
         foreach (var (page, rotate) in pages)
         {
             if (copied.Add(page))
@@ -152,38 +167,55 @@ public static class PdfEditor
             }
 
             // A page used twice must be two page objects; the links of the second lead to the same pages as those of the first.
+            budget!.IsRepeating = true;
             var again = Copier(table, selection);
-            foreach (var (other, copy) in numbers.Where(n => n.Key != page))
-            {
-                again.Point(other, copy);
-            }
-
+            again.Repeat(page, NumberOf(page), numbers, selection?.Objects ?? new CountedObjects(page.Store, budget));
             kids.Add(again.CopyPage(page, tree, bySource[page.Store], rotate));
-            copiers.Add(again);
+            budget.IsRepeating = false;
+            if (selection?.Form is not null)
+            {
+                repeats.Add(again);
+            }
         }
 
         table.Set(tree, new PdfDictionary().SetName("Type", "Pages").Set("Kids", new PdfArray(kids)).SetNumber("Count", kids.Count));
-        table.Set(catalog, new PdfDictionary().SetName("Type", "Catalog").Set("Pages", tree).Set("AcroForm", Form(copiers)));
+        table.Set(catalog, new PdfDictionary().SetName("Type", "Catalog").Set("Pages", tree).Set("AcroForm", Form(copier, repeats, budget)));
 
+        return Write(table, catalog, metadataSource, encryptor, buffer, budget);
+    }
+
+    // -1, which no object has, for a page no reference leads to.
+    private static (PdfObjectStore, int) NumberOf(PdfPage page) => (page.Store, page.Reference?.Number ?? -1);
+
+    private static byte[] Write(PdfObjectTable table, PdfReference catalog, PdfDocument metadataSource, PdfEncryptor? encryptor, MemoryStream? buffer, CopyBudget? budget)
+    {
         // Written again in each file.
         var information = Information(metadataSource.Information);
-        selection?.Objects.Budget.Read(information.Entries.Sum(e => ((PdfString)e.Value).Bytes.LongLength));
+        budget?.Read(information.Entries.Sum(e => ((PdfString)e.Value).Bytes.LongLength));
         using var own = buffer is null ? new MemoryStream() : null;
         var output = buffer ?? own!;
 
         // A large file is not copied again and again while the buffer grows: there is room for its strings and streams, and some for the rest.
-        var data = selection?.Objects.Budget.Copied ?? 0;
+        var data = budget?.Copied ?? 0;
         output.Capacity = (int)Math.Clamp(data + (data / 16) + 1024, output.Capacity, Array.MaxLength);
         var file = table.ToArray(output, catalog, table.Add(information), encryptor);
-        selection?.Objects.Budget.Finish(file.LongLength);
+        budget?.Finish(file.LongLength);
         return file;
     }
 
     // A page taken twice has its fields twice, under the same names.
-    private static PdfDictionary? Form(List<PdfObjectCopier> copiers)
+    private static PdfDictionary? Form(PdfObjectCopier copier, List<PdfObjectCopier> repeats, CopyBudget? budget)
     {
-        var forms = copiers.Select(c => c.CopyForm()).OfType<PdfDictionary>().ToList();
-        return forms.Count == 0 ? null : forms[0].Set("Fields", new PdfArray(forms.SelectMany(f => ((PdfArray)f["Fields"]!).Items)));
+        var form = copier.CopyForm();
+        if (form is null || repeats.Count == 0)
+        {
+            return form;
+        }
+
+        budget!.IsRepeating = true;
+        ((PdfArray)form["Fields"]!).Items.AddRange(repeats.SelectMany(again => again.CopyOwnFields()));
+        budget.IsRepeating = false;
+        return form;
     }
 
     private static PdfObjectCopier Copier(PdfObjectTable table, PageSelection? selection)
