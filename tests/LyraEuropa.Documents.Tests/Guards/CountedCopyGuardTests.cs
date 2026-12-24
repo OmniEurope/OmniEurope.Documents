@@ -25,7 +25,6 @@ public sealed class CountedCopyGuardTests
         "var streamCopy = new PdfStream(source.Data);",
         "_objects?.Budget.Write(source.Data.LongLength);",
         // Copies, not objects of the document.
-        "var kept = objects.Get<PdfArray>(source, \"Fields\") is { } fields ? ((PdfArray)Copy(store, fields, NoPages, 0)).Items.Where(f => f is not PdfNull).ToList() : [];",
         "var written = (PdfDictionary)target.Get(font.Copy)!;",
         "form.Set(\"DR\", used.Entries.Count > 0 ? new PdfDictionary().Set(\"Font\", used) : null);",
         // Only how many there are, and the store given to a decoder whose reading is counted first.

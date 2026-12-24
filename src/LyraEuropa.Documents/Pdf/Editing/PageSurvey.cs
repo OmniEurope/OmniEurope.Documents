@@ -84,8 +84,20 @@ internal sealed class PageSurvey
 
         if (!_noteItems.TryGetValue(array, out var known))
         {
-            var items = Objects.Items(array).Select((item, index) => (Index: index, Value: item is PdfReference or PdfDictionary ? Objects.Resolve(item) : null)).ToLookup(i => i.Value is { } value && IsAttached(value));
-            known = _noteItems[array] = new NoteItems(items[true].ToLookup(i => i.Value!, i => i.Index, ReferenceEqualityComparer.Instance), [.. items[false].Select(i => i.Index)]);
+            var (notes, others) = (new List<(PdfObject Note, int Index)>(), new List<int>());
+            foreach (var (index, item) in Objects.Items(array).Index())
+            {
+                if (item is PdfReference or PdfDictionary && Objects.Resolve(item) is { } value && IsAttached(value))
+                {
+                    notes.Add((value, index));
+                }
+                else
+                {
+                    others.Add(index);
+                }
+            }
+
+            known = _noteItems[array] = new NoteItems(notes.ToLookup(n => (object?)n.Note, n => n.Index, ReferenceEqualityComparer.Instance), notes.Count == 0 ? [] : others);
         }
 
         if (known.Notes.Count == 0)

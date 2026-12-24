@@ -117,7 +117,9 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
         }
 
         var (store, objects) = (selection.Objects.Store, selection.Objects);
-        var kept = objects.Get<PdfArray>(source, "Fields") is { } fields ? ((PdfArray)Copy(store, fields, NoPages, 0)).Items.Where(f => f is not PdfNull).ToList() : [];
+        var kept = objects.Get<PdfArray>(source, "Fields") is { } fields
+            ? selection.ItemsOf(fields).Where(f => f is not PdfNull && !Purged(store, f)).Select(f => Copy(store, f, NoPages, 1)).Where(f => f is not PdfNull).ToList()
+            : [];
         if (kept.Count == 0)
         {
             return null;
