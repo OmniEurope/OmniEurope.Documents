@@ -319,8 +319,10 @@ Every reader is bounded by default, sized for real office documents rather than 
   of at most 200 for parts over 1 MiB. A service accepting uploads should pass lower limits, for example
   `XlsxWorkbook.Load(stream, new PackageLimits { MaxPartSize = 32L << 20, MaxTotalSize = 128L << 20 })`.
 - PDF: `PdfDocument.Open(stream)` reads at most 1 GiB; `PdfDocument.Open(stream, password, maxLength)` sets the limit.
-- PDF pages copied (`PdfEditor.ExtractPages`, `RemovePages`, `Split`, `SplitByRanges`): two million lookups for one new
-  file, twenty million for a whole call (`InvalidDataException` beyond), counted only for what pages or parts share.
+- PDF pages copied (`PdfEditor.ExtractPages`, `RemovePages`, `Split`, `SplitByRanges`): twenty million steps for a whole call,
+  and sixteen more for each byte of the document, a step being an item or an entry gone through or eight bytes decoded; two
+  million lookups in the resources of other contents for one new file (`InvalidDataException` beyond). Fewer pages at a time can
+  then work.
 - Excel to CSV: `maxCells` bounds the used range written.
 
 ## Requirements

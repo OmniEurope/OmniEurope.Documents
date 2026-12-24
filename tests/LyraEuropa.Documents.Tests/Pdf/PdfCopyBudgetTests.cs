@@ -5,8 +5,8 @@ using LyraEuropa.Documents.Pdf.Objects;
 
 namespace LyraEuropa.Documents.Tests.Pdf;
 
-/// <summary>What copying pages costs is counted, not timed: nothing for what is read once, and each lookup, reading or note
-/// that the pages or the parts of a document make happen again.</summary>
+/// <summary>What copying pages costs is counted, not timed: all that is gone through, as many times as the pages or the parts of a
+/// document make it happen.</summary>
 public sealed class PdfCopyBudgetTests
 {
     private const int Pages = 50;
@@ -32,83 +32,133 @@ public sealed class PdfCopyBudgetTests
         return budget.Spent;
     }
 
-    [Theory]
-    [InlineData(1)]
-    [InlineData(Pages)]
-    public void A_content_read_for_the_first_time_costs_nothing(int pagesPerPart) =>
-        Assert.InRange(Spent(Document(i => $"/Contents {53 + i} 0 R /Resources << >>", _ => Drawn(Names)), pagesPerPart), 0, 3 * Pages);
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(Pages)]
-    public void A_content_pages_share_costs_its_names_for_each_page_but_the_first(int pagesPerPart) =>
-        Assert.InRange(Spent(Document(_ => "/Contents 53 0 R /Resources << >>", null, RawPdf.Stream("", RawPdf.Ascii(Drawn(Names)))), pagesPerPart), (Pages - 1) * Names, (Pages - 1) * (Names + 5));
-
-    // Each part reads the form again from nothing, but its images rest on one colour space.
-    [Fact]
-    public void The_inline_images_of_a_shared_form_cost_one_name()
+    // What each document has more or less of: with twice as many, each kind of work must be counted twice.
+    private static readonly Dictionary<string, Func<int, PdfDocument>> Shapes = new()
     {
-        var images = string.Concat(Enumerable.Repeat("BI /W 1 /H 1 /BPC 8 /CS /G ID a EI\n", 5000));
-
-        Assert.InRange(Spent(Document(_ => "/Resources << /XObject << /F 53 0 R >> >> /Contents 54 0 R", null, RawPdf.Stream(Form, RawPdf.Ascii(images)), RawPdf.Stream("", RawPdf.Ascii("/F Do")))), Pages - 1, 10 * Pages);
-    }
-
-    [Fact]
-    public void A_content_joined_to_another_one_costs_what_is_read_again()
-    {
-        var shared = string.Concat(Enumerable.Repeat("0 0 9 9 re f\n", 800));
-
-        var spent = Spent(Document(i => $"/Contents [53 0 R {54 + i} 0 R] /Resources << >>", i => $"{i} 0 0 rg", RawPdf.Stream("", RawPdf.Ascii(shared))));
-
-        Assert.InRange(spent, (Pages - 1) * (shared.Length / 8), (Pages - 1) * ((shared.Length / 8) + 5));
-    }
-
-    // Each part looks for the fields above them, then each page for what they draw.
-    [Theory]
-    [InlineData(1, 2)]
-    [InlineData(Pages, 1)]
-    public void The_notes_pages_share_cost_each_time(int pagesPerPart, int times)
-    {
-        var notes = string.Concat(Enumerable.Repeat("54 0 R ", Names));
-
-        var spent = Spent(Document(_ => "/Annots 53 0 R", null, $"[{notes}]", "<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] >>"), pagesPerPart);
-
-        Assert.InRange(spent, times * Pages * Names, times * Pages * (Names + 10));
-    }
-
-    [Fact]
-    public void The_states_of_the_appearance_notes_share_cost_each_time()
-    {
-        var states = string.Concat(Enumerable.Range(0, Names).Select(i => $"/S{i} 54 0 R "));
-
-        Assert.InRange(Spent(Document(_ => "/Annots [<< /Type /Annot /Subtype /Widget /Rect [0 0 9 9] /AP << /N 53 0 R >> >>] /Resources << >>", null, $"<< {states} >>", RawPdf.Stream(Form, RawPdf.Ascii("f")))),
-            Pages * Names, 3 * Pages * Names);
-    }
-
-    [Fact]
-    public void The_fields_above_the_note_of_a_page_and_the_text_they_write_with_cost_each_time()
-    {
-        var chain = Enumerable.Range(0, Names).Select(i => i == Names - 1 ? $"<< /T (f) /DA (/F 9 Tf {new string(' ', 8 * Names)}) >>" : $"<< /T (f) /Parent {54 + i} 0 R >>").ToArray<object>();
-        var document = PdfDocument.Open(RawPdf.Objects(
+        ["items of an array that lead nowhere"] = n => Document(_ => "/VP 53 0 R", null, Many("[", n, "null ", "]")),
+        ["fields that are none"] = n => Raw("/AcroForm << /Fields 53 0 R >>", i => i == 0 ? "/Annots [54 0 R]" : "", Many("[54 0 R ", n, "null ", "]"), Widget),
+        ["notes that are none, a file for each page"] = n => Document(_ => "/Annots 53 0 R", null, Many("[", n, "null ", "]")),
+        ["entries that lead to a note left out"] = n => Document(i => "/VP 53 0 R" + (i == 0 ? " /Annots [54 0 R]" : ""), null, Many("<< ", n, "/K# 54 0 R ", ">>"), Widget),
+        ["short arrays that lead to a note left out"] = n => Document(i => "/VP 53 0 R" + (i == 0 ? " /Annots [54 0 R]" : ""), null, Many("[", n / 50, $"[{string.Concat(Enumerable.Repeat("54 0 R ", 50))}]", "]"), Widget),
+        ["states of an appearance that are none"] = n => Document(_ => "/Annots [54 0 R]", null, Many("<< ", n, "/K# 0 ", ">>"), "<< /Type /Annot /Subtype /Widget /Rect [0 0 9 9] /AP 53 0 R >>"),
+        ["bytes a filter gives to the next one"] = n => Joined("/Filter [/Fl /Fl]", Flate([.. Flate(RawPdf.Ascii("0 ")), .. new byte[n]])),
+        ["bytes of a content"] = n => Joined("", RawPdf.Ascii(new string(' ', n) + "0")),
+        ["parameters of a filter"] = n => Joined("/Filter [/AHx] /DecodeParms 54 0 R", RawPdf.Ascii("30>"), Many("[", n, "null ", "]")),
+        ["words of a content"] = n => Joined("", RawPdf.Ascii(string.Concat(Enumerable.Repeat("n ", n)) + "0")),
+        ["items of an array of a content"] = n => Joined("", RawPdf.Ascii($"[{string.Concat(Enumerable.Repeat("() ", n))}] 0")),
+        ["names of a content joined to others"] = n => Document(i => $"/Contents [53 0 R {54 + i} 0 R] /Resources << >>", i => $"{i} g", RawPdf.Stream("", RawPdf.Ascii(Drawn(n)))),
+        ["bytes of a string"] = n => Document(_ => "/VP 53 0 R", null, $"[({new string('a', n)})]"),
+        ["letters of a name"] = n => Document(_ => "/VP 53 0 R", null, $"[/{new string('a', n)}]"),
+        ["letters of a key"] = n => Document(_ => "/VP 53 0 R", null, $"<< /{new string('a', n)} 0 >>"),
+        ["bytes of a stream"] = n => Document(_ => "/VP 53 0 R", null, RawPdf.Stream("", new byte[n])),
+        ["fonts the form names"] = n => Raw("/AcroForm << /Fields [53 0 R] /DA 54 0 R /DR << /Font 55 0 R >> >>", _ => "/Annots [53 0 R]", Widget, Many("(", n, "/K# 9 Tf ", ")"), Many("<< ", n, "/K# 0 ", ">>")),
+        ["fonts of a form that cannot be read"] = n => Raw("/AcroForm << /Fields [53 0 R] /DA (<) /DR << /Font 54 0 R >> >>", _ => "/Annots [53 0 R]", Widget, Many("<< ", n, "/K# 0 ", ">>")),
+        ["drawings fonts share"] = n => Fonts("/CharProcs 54 0 R /Encoding << /Differences [97 /K0] >>", Many("<< ", n, "/K# 53 0 R ", ">>")),
+        ["names of codes fonts share"] = n => Fonts("/CharProcs << /K0 53 0 R >> /Encoding << /Differences 54 0 R >>", Many("[97 ", n, "/K0 ", "]")),
+        ["states a content joined to others saves"] = n => Document(i => $"/Contents [53 0 R {54 + i} 0 R] /Resources << >>", i => $"{i} g", RawPdf.Stream("", RawPdf.Ascii(Many("", n, "q ", "")))),
+        ["states a content joined to others restores"] = n => Document(i => $"/Contents [53 0 R {54 + i} 0 R] /Resources << >>", i => $"{i} g", RawPdf.Stream("", RawPdf.Ascii(Many("", n, "/F 9 Tf Q ", "")))),
+        ["fields above a note"] = n => Raw("", _ => "/Annots [<< /Type /Annot /Subtype /Widget /Rect [0 0 9 9] /Parent 53 0 R >>]", [.. Enumerable.Range(0, n).Select(i => $"<< /T (f) /Parent {54 + i} 0 R >>"), "<< /T (f) >>"]),
+        ["text a field is written with"] = n => Raw("/AcroForm << /Fields [53 0 R] >>", _ => "/Annots [53 0 R]", $"<< /Type /Annot /Subtype /Widget /Rect [0 0 9 9] /T (a) /DA ({new string(' ', n)}) >>"),
+        ["states of an appearance"] = n => Document(_ => "/Annots [55 0 R] /Resources << >>", null, Many("<< ", n, "/K# 54 0 R ", ">>"), RawPdf.Stream(Form, RawPdf.Ascii("f")), "<< /Type /Annot /Subtype /Widget /Rect [0 0 9 9] /AP << /N 53 0 R >> >>"),
+        ["names of a form pages draw"] = n => Drawing(Many("", n, "/K# Do ", "")),
+        ["inline images of a form pages draw"] = n => Drawing(Many("", n, "BI /W 1 /H 1 /BPC 8 /CS /G ID a EI ", "")),
+        ["glyphs of a font pages show one of"] = n => Document(i => $"/Contents {55 + i} 0 R /Resources << /Font << /T3 53 0 R >> >>", _ => "/T3 9 Tf <00> Tj",
+            $"<< /Type /Font /Subtype /Type3 /FontBBox [0 0 9 9] /FontMatrix [1 0 0 1 0 0] /CharProcs {Many("<< ", n, "/K# 54 0 R ", ">>")} /Encoding << /Differences [0 /K7] >> >>", RawPdf.Stream("", RawPdf.Ascii("9 0 d0 0 0 9 9 re f"))),
+        ["letters of a resource"] = n => Document(_ => $"/Contents 53 0 R /Resources << /XObject << /{new string('a', n)} 54 0 R >> >>", null, RawPdf.Stream("", RawPdf.Ascii($"/{new string('a', n)} Do")), RawPdf.Stream("", [])),
+        ["letters of a drawing of a font"] = n => Document(_ => "/Contents 55 0 R /Resources << /Font << /T3 53 0 R >> >>", null,
+            $"<< /Type /Font /Subtype /Type3 /FontBBox [0 0 9 9] /FontMatrix [1 0 0 1 0 0] /CharProcs << /{new string('a', n)} 54 0 R >> /Encoding << /Differences 56 0 R >> >>", RawPdf.Stream("", RawPdf.Ascii("9 0 d0")),
+            RawPdf.Stream("", RawPdf.Ascii("/T3 9 Tf <00> Tj")), $"[0 /{new string('a', n)}]"),
+        ["letters of the title"] = n => PdfDocument.Open(RawPdf.Ascii(System.Text.Encoding.Latin1.GetString(RawPdf.Objects(
         [
-            $"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [{53 + Names - 1} 0 R] >> >>",
+            "<< /Type /Catalog /Pages 2 0 R >>",
             $"<< /Type /Pages /Kids [{string.Concat(Enumerable.Range(3, Pages).Select(i => $"{i} 0 R "))}] /Count {Pages} >>",
-            .. Enumerable.Repeat("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Annots [<< /Type /Annot /Subtype /Widget /Rect [0 0 9 9] /Parent 53 0 R >>] >>", Pages),
-            .. chain,
-        ]));
+            .. Enumerable.Repeat("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] >>", Pages),
+            $"<< /Title ({new string('a', n)}) >>",
+        ])).Replace("/Root 1 0 R", "/Root 1 0 R /Info 53 0 R", StringComparison.Ordinal))),
+        ["bytes of a program fonts share"] = n => Fonts("/CharProcs << /K0 53 0 R >> /Encoding << /Differences [97 /K0] >> /FontDescriptor 54 0 R", "<< /Type /FontDescriptor /FontFile 55 0 R >>", RawPdf.Stream("/Filter [/Fl /Fl]", Flate([.. Flate(RawPdf.Ascii("0 ")), .. new byte[n]]))),
+    };
 
-        Assert.InRange(Spent(document), 2 * Pages * Names, 3 * Pages * Names);
+    private const string Widget = "<< /Type /Annot /Subtype /Widget /Rect [0 0 9 9] /T (a) >>";
+
+    private static string Many(string start, int count, string item, string end) => start + string.Concat(Enumerable.Range(0, count).Select(i => item.Replace("#", i.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal))) + end;
+
+    private static byte[] Flate(byte[] data)
+    {
+        using var output = new MemoryStream();
+        using (var packed = new System.IO.Compression.ZLibStream(output, System.IO.Compression.CompressionLevel.Optimal, leaveOpen: true))
+        {
+            packed.Write(data);
+        }
+
+        return output.ToArray();
     }
 
-    // The encoding of the font is read once for all the parts.
-    [Fact]
-    public void The_glyphs_of_a_font_cost_what_each_part_shows()
-    {
-        var glyphs = string.Concat(Enumerable.Range(0, Names).Select(i => $"/g{i} 54 0 R "));
-        var document = Document(i => $"/Contents {55 + i} 0 R /Resources << /Font << /T3 53 0 R >> >>", _ => "/T3 9 Tf <00> Tj",
-            $"<< /Type /Font /Subtype /Type3 /FontBBox [0 0 9 9] /FontMatrix [1 0 0 1 0 0] /CharProcs << {glyphs} >> /Encoding << /Differences [0 /g7] >> >>", RawPdf.Stream("", RawPdf.Ascii("9 0 d0 0 0 9 9 re f")));
+    // As above, with entries of the catalog.
+    private static PdfDocument Raw(string catalog, Func<int, string> page, params object[] objects) => PdfDocument.Open(RawPdf.Objects(
+    [
+        $"<< /Type /Catalog /Pages 2 0 R {catalog} >>",
+        $"<< /Type /Pages /Kids [{string.Concat(Enumerable.Range(3, Pages).Select(i => $"{i} 0 R "))}] /Count {Pages} >>",
+        .. Enumerable.Range(0, Pages).Select(i => $"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] {page(i)} >>"),
+        .. objects,
+    ]));
 
-        Assert.InRange(Spent(document), Names, Names + (10 * Pages));
+    // A content that ends in the middle of an operator, which the rest of each page ends: it is read again with each.
+    private static PdfDocument Joined(string entries, byte[] data, params object[] objects) =>
+        Document(i => $"/Contents [53 0 R {54 + objects.Length + i} 0 R] /Resources << >>", _ => "g", [RawPdf.Stream(entries, data), .. objects]);
+
+    private static PdfDocument Drawing(string form) =>
+        Document(_ => "/Resources << /XObject << /F 53 0 R >> >> /Contents 54 0 R", null, RawPdf.Stream(Form, RawPdf.Ascii(form)), RawPdf.Stream("", RawPdf.Ascii("/F Do")));
+
+    // Fifty fonts, each shown once on every page.
+    private static PdfDocument Fonts(string entries, params object[] objects) => Raw("", _ => $"/Contents {53 + 1 + objects.Length} 0 R /Resources << /Font {53 + 2 + objects.Length} 0 R >>",
+    [
+        RawPdf.Stream("", RawPdf.Ascii("9 0 d0")),
+        .. objects,
+        RawPdf.Stream("", RawPdf.Ascii(Many("", Pages, "/F# 9 Tf (a) Tj ", ""))),
+        Many("<< ", Pages, $"/F# << /Type /Font /Subtype /Type3 /FontBBox [0 0 9 9] /FontMatrix [1 0 0 1 0 0] {entries} >> ", ">>"),
+    ]);
+
+    // The steps for each unit more, in the fifty files of the fifty pages, or for the fifty fonts.
+    [Theory]
+    [InlineData("items of an array that lead nowhere", 51)]
+    [InlineData("fields that are none", 52.125)]
+    [InlineData("notes that are none, a file for each page", 164.625)]
+    [InlineData("entries that lead to a note left out", 56.835)]
+    [InlineData("short arrays that lead to a note left out", 57.27)]
+    [InlineData("states of an appearance that are none", 110.498)]
+    [InlineData("bytes a filter gives to the next one", 6.3817)]
+    [InlineData("bytes of a content", 7.1562)]
+    [InlineData("parameters of a filter", 102)]
+    [InlineData("words of a content", 20.6875)]
+    [InlineData("items of an array of a content", 78.8438)]
+    [InlineData("names of a content joined to others", 116.959)]
+    [InlineData("bytes of a string", 0.7812)]
+    [InlineData("letters of a name", 0.7812)]
+    [InlineData("letters of a key", 0.7812)]
+    [InlineData("bytes of a stream", 0.7812)]
+    [InlineData("fonts the form names", 268.701)]
+    [InlineData("fonts of a form that cannot be read", 56.25)]
+    [InlineData("drawings fonts share", 800)]
+    [InlineData("names of codes fonts share", 102.562)]
+    [InlineData("states a content joined to others saves", 52.9375)]
+    [InlineData("states a content joined to others restores", 60.6875)]
+    [InlineData("fields above a note", 226.25)]
+    [InlineData("text a field is written with", 7.0312)]
+    [InlineData("states of an appearance", 241.748)]
+    [InlineData("names of a form pages draw", 124.209)]
+    [InlineData("inline images of a form pages draw", 33.3438)]
+    [InlineData("glyphs of a font pages show one of", 16)]
+    [InlineData("letters of a resource", 1.6875)]
+    [InlineData("letters of a drawing of a font", 1.5625)]
+    [InlineData("letters of the title", 6.25)]
+    [InlineData("bytes of a program fonts share", 6.2566)]
+    public void All_that_is_gone_through_costs(string shape, double expected)
+    {
+        const int size = 6400;
+
+        var steps = (Spent(Shapes[shape](2 * size)) - Spent(Shapes[shape](size))) / (double)size;
+
+        Assert.InRange(steps, 0.996 * expected, 1.004 * expected);
     }
 
     [Fact]
@@ -144,12 +194,133 @@ public sealed class PdfCopyBudgetTests
     }
 
     [Fact]
-    public void The_budget_grows_with_the_pages_the_caller_asks_for_again()
+    public void The_budget_grows_with_the_document_and_with_the_pages_the_caller_asks_for_again()
     {
         CopyBudget.For(30, 10).Count(3L * CopyBudget.MaxPerCall);
+        CopyBudget.For(10, 10, 1000).Count(CopyBudget.MaxPerCall + (1000 * CopyBudget.StepsPerByte));
         Assert.Throws<InvalidDataException>(() => CopyBudget.For(30, 10).Count((3L * CopyBudget.MaxPerCall) + 1));
         Assert.Throws<InvalidDataException>(() => CopyBudget.For(5, 10).Count(CopyBudget.MaxPerCall + 1L));
+        Assert.Throws<InvalidDataException>(() => CopyBudget.For(10, 10, 1000).Count(CopyBudget.MaxPerCall + (1000 * CopyBudget.StepsPerByte) + 1));
     }
+
+    // The size of the file allows more work, so that a large document made of pages of its own is copied.
+    [Fact]
+    public void A_call_is_allowed_more_for_a_larger_file()
+    {
+        var document = Document(_ => "/VP 53 0 R", null, Many("[", 1000, "null ", "]"));
+
+        Assert.Equal(CopyBudget.MaxPerCall + (CopyBudget.StepsPerByte * document.Store.FileLength), CopyBudget.For(Pages, Pages, document.Store.FileLength).BytesLeft / 8);
+    }
+
+    private static CountedObjects Counted(CopyBudget budget, string entries, byte[] data, out PdfStream stream)
+    {
+        var store = PdfDocument.Open(RawPdf.Objects("<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [] /Count 0 >>", RawPdf.Stream(entries, data))).Store;
+        stream = (PdfStream)store.Resolve(new PdfReference(3, 0))!;
+        return new CountedObjects(store, budget);
+    }
+
+    // Neither a filter that gives more than what is left nor what it gives already, taken for damaged data, lets the call go on.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1000)]
+    public void Decoding_more_than_what_is_left_ends_the_call(int less)
+    {
+        var budget = new CopyBudget();
+        var objects = Counted(budget, "/Filter /FlateDecode", Flate(new byte[100_000]), out var stream);
+        budget.Read(budget.BytesLeft - 100_000 + less);
+
+        Assert.Throws<InvalidDataException>(() => objects.Read(stream, out _));
+        Assert.True(budget.IsExceeded);
+    }
+
+    [Fact]
+    public void A_content_too_long_to_read_ends_the_call_rather_than_be_taken_for_damaged()
+    {
+        var budget = new CopyBudget();
+        var objects = Counted(budget, "", [], out _);
+        budget.Read(budget.BytesLeft - 10);
+
+        Assert.Throws<InvalidDataException>(() => ContentUse.Of(RawPdf.Ascii(string.Concat(Enumerable.Repeat("0 g ", 100))), objects));
+        Assert.True(ContentUse.Of(RawPdf.Ascii(new string('[', 300)), Counted(new CopyBudget(), "", [], out _)).ReadsAll);
+    }
+
+    [Fact]
+    public void A_stream_that_cannot_be_decoded_is_tried_once()
+    {
+        var objects = Counted(new CopyBudget(), "/Filter /Unknown", [1, 2, 3], out var stream);
+
+        Assert.All(Enumerable.Range(0, 3), _ => Assert.Null(objects.Read(stream, out var _)));
+        Assert.Equal(1, objects.Store.StreamReads);
+    }
+
+    // The same operators, whole or cut between any two of them into streams read apart, against a plain reading of the format.
+    [Fact]
+    public void Contents_read_apart_use_what_they_use_joined()
+    {
+        string[] operators = ["q", "q", "Q", "Q", "/F1 9 Tf", "/F2 9 Tf", "(a) Tj", "[(b) 9 (c)] TJ", "(d) '", "/G1 gs", "/X1 Do", "/C1 cs", "0 0 9 9 re f"];
+        var random = new Random(24);
+        for (var round = 0; round < 3000; round++)
+        {
+            var content = Enumerable.Range(0, random.Next(1, 25)).Select(_ => operators[random.Next(operators.Length)]).ToList();
+            var parts = new List<ContentPart>();
+            for (var start = 0; start < content.Count;)
+            {
+                var count = random.Next(1, content.Count - start + 1);
+                parts.Add(ContentPart.Read(RawPdf.Ascii(string.Join(' ', content.Skip(start).Take(count))), null)!);
+                start += count;
+            }
+
+            var expected = Plain(content);
+            Assert.All(parts, part => Assert.True(part.IsSeparate));
+            Assert.Equal(expected, Told(ContentUse.Of(parts)));
+            Assert.Equal(expected, Told(ContentUse.Of(RawPdf.Ascii(string.Join(' ', content)))));
+        }
+    }
+
+    private static string Told(ContentUse use) => string.Join(' ', use.Names.Select(n => n.Name).Order(StringComparer.Ordinal)) + "|" + Told("", use.Borrowed)
+        + string.Concat(use.Shown.Where(s => !s.Codes.IsEmpty).OrderBy(s => s.Name, StringComparer.Ordinal).Select(s => Told(s.Name, s.Codes)));
+
+    private static string Told(string name, CodeSet codes) => $" {name}:{System.Text.Encoding.ASCII.GetString([.. codes.Codes()])}";
+
+    private static string Plain(List<string> content)
+    {
+        var (font, saved, names, shown) = ("", new Stack<string>(), new SortedSet<string>(StringComparer.Ordinal), new SortedDictionary<string, SortedSet<char>>(StringComparer.Ordinal) { [""] = [] });
+        foreach (var operation in content)
+        {
+            if (operation[0] == '/')
+            {
+                names.Add(operation[1..3]);
+            }
+
+            font = operation == "Q" && saved.Count > 0 ? saved.Pop() : operation.EndsWith("Tf", StringComparison.Ordinal) ? operation[1..3] : font;
+            if (operation == "q")
+            {
+                saved.Push(font);
+            }
+
+            foreach (var code in operation.Where((c, i) => i > 0 && operation[i - 1] == '('))
+            {
+                shown.TryAdd(font, []);
+                shown[font].Add(code);
+            }
+        }
+
+        if (names.Contains("G1"))
+        {
+            shown["G1"] = [.. shown.Values.SelectMany(codes => codes)];
+        }
+
+        return string.Join(' ', names) + "|" + string.Concat(shown.Where(s => s.Value.Count > 0 || s.Key.Length == 0).Select(s => $" {s.Key}:{string.Concat(s.Value)}"));
+    }
+
+    [Theory]
+    [InlineData("0 g", true)]
+    [InlineData("0 g \n", true)]
+    [InlineData("0 g 1", false)]
+    [InlineData("0 g % end", false)]
+    [InlineData("BI /W 1 /H 1 /BPC 8 /CS /G ID a EI", false)]
+    public void A_stream_is_read_apart_only_when_what_follows_changes_nothing(string content, bool expected) =>
+        Assert.Equal(expected, ContentPart.Read(RawPdf.Ascii(content), null)!.IsSeparate);
 
     [Fact]
     public void A_set_of_codes_holds_what_was_joined()

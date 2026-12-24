@@ -19,8 +19,8 @@ namespace LyraEuropa.Documents.Pdf.Editing;
 /// or doubtful, too deep a nesting. A content whose own resources lack a name keeps what this name leads to in those of
 /// everything that draws it, as viewers may look there.
 /// The title, author and other information of the document are kept.
-/// Telling what the pages use is limited, as a small file can ask for hours of it: see the exception of each method. What is
-/// read once costs nothing, whatever the size of the document.
+/// The work of such a call is limited, as a small file can ask for hours of it: see <see cref="Split"/>. The limit grows with the
+/// size of the document. The new files themselves are not limited but by it: a font that all pages share is in each of them.
 /// The output is encrypted only by <see cref="Encrypt"/>.
 /// </summary>
 public static class PdfEditor
@@ -39,9 +39,9 @@ public static class PdfEditor
     }
 
     /// <summary>A new PDF with the given 1-based pages, in the given order (pages may repeat).</summary>
-    /// <exception cref="InvalidDataException">Telling what the pages use takes more than two million lookups: thousands of pages,
-    /// each with resources of its own, draw the same contents, which name hundreds of resources. Or it takes more than twenty
-    /// million steps, as <see cref="Split"/> counts them.</exception>
+    /// <exception cref="InvalidDataException">Copying the pages takes more steps than <see cref="Split"/> allows, or more than two
+    /// million lookups of the names of contents in the resources of others: thousands of pages, each with resources of its own,
+    /// draw the same contents, which name hundreds of resources. Fewer pages at a time can work.</exception>
     public static byte[] ExtractPages(PdfDocument document, IEnumerable<int> pageNumbers)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -52,7 +52,7 @@ public static class PdfEditor
     // One file for each list of pages, all within one budget.
     private static List<byte[]> Extract(PdfDocument document, List<List<PdfPage>> parts, CopyBudget? budget = null)
     {
-        var survey = new PageSurvey(document, budget ?? CopyBudget.For(parts.Sum(p => p.Count), document.PageCount));
+        var survey = new PageSurvey(document, budget ?? CopyBudget.For(parts.Sum(p => p.Count), document.PageCount, document.Store.FileLength));
         return parts.ConvertAll(pages => Build(pages.ConvertAll(p => (p, (int?)null)), document, selection: new PageSelection(survey, pages)));
     }
 
@@ -60,11 +60,12 @@ public static class PdfEditor
     public static byte[] ExtractPages(PdfDocument document, string ranges) => ExtractPages(document, PageRanges.Parse(ranges, document.PageCount));
 
     /// <summary>One PDF per group of <paramref name="pagesPerPart"/> pages.</summary>
-    /// <exception cref="InvalidDataException">A part takes more than two million lookups (see
-    /// <see cref="ExtractPages(PdfDocument, IEnumerable{int})"/>), or all the parts together more than twenty million steps. A step
-    /// is a name of a content looked up again for another page or part, a note of a page or a field above it, or eight bytes of a
-    /// content that pages join to one of their own, read again. A form that names a thousand resources can be shared by fifteen
-    /// thousand pages, and 50 KB of content joined to their own by three thousand.</exception>
+    /// <exception cref="InvalidDataException">All the parts together take more than twenty million steps, and sixteen more for each
+    /// byte of the document. A step is an item of an array or an entry of a dictionary gone through, copied or not; a name of a
+    /// content, for each part that uses it; eight bytes given by each filter of a stream read, eight words of a content or eight
+    /// references followed; or 64 bytes of strings and streams copied. Or one part takes more lookups than
+    /// <see cref="ExtractPages(PdfDocument, IEnumerable{int})"/> allows. Only what many pages share, or data that unpack to
+    /// hundreds of times their size, can take so many; fewer pages at a time can work.</exception>
     public static IReadOnlyList<byte[]> Split(PdfDocument document, int pagesPerPart = 1)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -159,8 +160,12 @@ public static class PdfEditor
 
         table.Set(tree, new PdfDictionary().SetName("Type", "Pages").Set("Kids", new PdfArray(kids)).SetNumber("Count", kids.Count));
         table.Set(catalog, new PdfDictionary().SetName("Type", "Catalog").Set("Pages", tree).Set("AcroForm", Form(copiers)));
+
+        // Written again in each file.
+        var information = Information(metadataSource.Information);
+        selection?.Objects.Budget.Read(information.Entries.Sum(e => ((PdfString)e.Value).Bytes.LongLength));
         using var output = new MemoryStream();
-        table.Write(output, catalog, table.Add(Information(metadataSource.Information)), encryptor: encryptor);
+        table.Write(output, catalog, table.Add(information), encryptor: encryptor);
         return output.ToArray();
     }
 

@@ -52,8 +52,12 @@ internal sealed class PdfLexer(byte[] data, long position = 0)
 
     public static bool IsDelimiter(byte b) => b is (byte)'(' or (byte)')' or (byte)'<' or (byte)'>' or (byte)'[' or (byte)']' or (byte)'{' or (byte)'}' or (byte)'/' or (byte)'%';
 
+    /// <summary>Told each word read (1), and each item an array keeps (8); it may throw to stop.</summary>
+    public Action<long>? WhenRead { get; init; }
+
     public PdfToken Next()
     {
+        WhenRead?.Invoke(1);
         SkipWhiteSpaceAndComments();
         var start = Position;
         if (Position >= data.Length)

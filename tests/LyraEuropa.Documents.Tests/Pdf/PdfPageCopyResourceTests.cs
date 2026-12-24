@@ -243,8 +243,8 @@ public sealed class PdfPageCopyResourceTests
 
         Assert.Equal(Parts, PdfEditor.Split(document).Count);
 
-        // The form and the glyph once, and for each page its two contents.
-        Assert.Equal(2 + (2 * Parts), document.Store.StreamReads);
+        // The form, the glyph and the content the pages join to theirs once each, and for each page its own.
+        Assert.Equal(3 + Parts, document.Store.StreamReads);
     }
 
     // Many producers write /Contents as an array even of one stream.

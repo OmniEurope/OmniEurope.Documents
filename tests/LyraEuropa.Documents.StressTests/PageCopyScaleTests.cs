@@ -196,8 +196,11 @@ public sealed class PageCopyScaleTests
         Assert.Equal(1, PdfDocument.Open(PdfEditor.ExtractPages(source, [1000])).PageCount);
     }
 
-    [Fact]
-    public void Hundreds_of_pages_that_join_a_long_content_to_one_of_their_own_are_refused()
+    // A content that ends where an operator does is read once; one that the content of each page ends is read with each.
+    [Theory]
+    [InlineData("", 399)]
+    [InlineData("0 ", 200)]
+    public void Hundreds_of_pages_join_a_long_content_to_one_of_their_own(string end, int copied)
     {
         const int pages = 400;
         var kids = string.Concat(Enumerable.Range(4, pages).Select(i => $"{i} 0 R "));
@@ -205,13 +208,16 @@ public sealed class PageCopyScaleTests
         [
             "<< /Type /Catalog /Pages 2 0 R >>",
             $"<< /Type /Pages /Kids [{kids}] /Count {pages} >>",
-            RawPdf.Stream("", RawPdf.Ascii(string.Concat(Enumerable.Repeat("0 0 9 9 re f\n", 40_000)))),
+            RawPdf.Stream("", RawPdf.Ascii(string.Concat(Enumerable.Repeat("0 0 9 9 re f\n", 40_000)) + end)),
             .. Enumerable.Range(0, pages).Select(i => $"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Contents [3 0 R {4 + pages + i} 0 R] /Resources << >> >>"),
             .. Enumerable.Range(0, pages).Select(i => RawPdf.Stream("", RawPdf.Ascii($"{i} 0 0 rg"))),
         ]));
 
-        Assert.Throws<InvalidDataException>(() => PdfEditor.ExtractPages(source, "1-399"));
-        Assert.Equal(200, PdfDocument.Open(PdfEditor.ExtractPages(source, "1-200")).PageCount);
+        Assert.Equal(copied, PdfDocument.Open(PdfEditor.ExtractPages(source, $"1-{copied}")).PageCount);
+        if (copied < pages - 1)
+        {
+            Assert.Throws<InvalidDataException>(() => PdfEditor.ExtractPages(source, $"1-{pages - 1}"));
+        }
     }
 
     [Fact]

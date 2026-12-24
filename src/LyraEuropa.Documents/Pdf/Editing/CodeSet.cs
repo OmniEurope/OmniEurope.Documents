@@ -12,7 +12,16 @@ internal readonly record struct CodeSet(UInt128 Low, UInt128 High)
     public bool IsEmpty => this == default;
 
     /// <summary>The set of <paramref name="codes"/>.</summary>
-    public static CodeSet Of(IEnumerable<byte> codes) => codes.Aggregate(default(CodeSet), (set, code) => set | Single(code));
+    public static CodeSet Of(ReadOnlySpan<byte> codes)
+    {
+        Span<ulong> words = stackalloc ulong[4];
+        foreach (var code in codes)
+        {
+            words[code >> 6] |= 1UL << (code & 63);
+        }
+
+        return new(new UInt128(words[1], words[0]), new UInt128(words[3], words[2]));
+    }
 
     public static CodeSet operator |(CodeSet a, CodeSet b) => new(a.Low | b.Low, a.High | b.High);
 
@@ -30,6 +39,4 @@ internal readonly record struct CodeSet(UInt128 Low, UInt128 High)
             }
         }
     }
-
-    private static CodeSet Single(byte code) => code < 128 ? new(UInt128.One << code, 0) : new(0, UInt128.One << (code - 128));
 }

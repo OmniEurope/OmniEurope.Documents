@@ -27,14 +27,15 @@ Notable changes to this project are documented here, following the Keep a Change
 
 - The fields shown on the pages kept by `PdfEditor.ExtractPages`, `RemovePages`, `Split` and `SplitByRanges` are again part of a form: they can be read and filled, and a field shown
   several times, which some viewers did not draw at all in these files, is drawn.
-- `PdfEditor.ExtractPages`, `RemovePages`, `Split` and `SplitByRanges` throw `InvalidDataException` when telling what the pages use takes more than two million lookups. Those
-  counted are the names of a content each time it is drawn again with other resources, the names it lacks in each of the resources of what draws it, and all the names there are when it
-  cannot be read. It takes thousands of pages, each with resources of its own, that draw the same contents naming hundreds of resources: 20,000 pages that show the 200 drawings of a
-  Type 3 font without `/Resources`, all naming one image of the page, are copied; when these drawings name 200 different images, more than about 9,900 pages are refused.
-- One call of these methods, all its new files together, is limited to twenty million steps (`InvalidDataException` beyond). A step is a name of a content looked up again for another
-  page or part, a note of a page or a field above it, or eight bytes read again of a content that pages join to one of their own (`/Contents [shared own]`). What is read once is not
-  counted. A form that names a thousand resources can be shared by 15,000 pages split one by one; 1,000 pages that share a content of 25,000 names, or 3,000 pages that each join
-  60 KB of shared content to their own, are refused. The limit grows when the caller asks for the same pages several times.
+- The work of one call of `PdfEditor.ExtractPages`, `RemovePages`, `Split` or `SplitByRanges`, all its new files together, is limited, so that a small file made on purpose cannot take
+  minutes or all the memory: `InvalidDataException` beyond twenty million steps, and sixteen more for each byte of the document. Everything gone through is counted, copied or not, the
+  first time too: an item of an array or an entry of a dictionary is a step, and so are a name of a content for each part that uses it, eight bytes given by each filter of a stream
+  read, eight words of a content, eight references followed, and 64 bytes of strings and streams copied. The limit grows when the caller asks for the same pages several times. The
+  message says that what the pages share is the cause, and that fewer pages at a time can work.
+- One new file is also limited to two million lookups of the names of contents in the resources of others (`InvalidDataException` beyond). It takes thousands of pages, each with
+  resources of its own, that draw the same contents naming hundreds of resources: 20,000 pages that show the 200 drawings of a Type 3 font without `/Resources`, all naming one image of
+  the page, are copied; when these drawings name 200 different images, more than about 9,900 pages are refused.
+- A content that pages join to one of their own (`/Contents [shared own]`), such as a letterhead, is read once for all of them when it ends after an operator and holds no inline image.
 
 ### Fixed
 

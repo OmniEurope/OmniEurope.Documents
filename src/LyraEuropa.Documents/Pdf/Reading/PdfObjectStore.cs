@@ -50,6 +50,9 @@ internal sealed class PdfObjectStore
         _isOpen = true;
     }
 
+    /// <summary>The size of the file in bytes.</summary>
+    public long FileLength => _data.LongLength;
+
     public PdfDictionary Trailer { get; }
 
     public PdfDictionary Catalog { get; }
@@ -96,9 +99,9 @@ internal sealed class PdfObjectStore
         Get(dictionary, key) is PdfNumber n ? n.Value : fallback;
 
     /// <summary>The stream data with every general filter applied (image filters are left in place and reported).</summary>
-    public (byte[] Data, string? ImageFilter, PdfDictionary? ImageParameters) Decode(PdfStream stream) => Decode(stream, out _);
+    public (byte[] Data, string? ImageFilter, PdfDictionary? ImageParameters) Decode(PdfStream stream) => Decode(stream, new DecodingLimit(PdfFilters.MaxDecodedSize, null), out _);
 
-    private (byte[] Data, string? ImageFilter, PdfDictionary? ImageParameters) Decode(PdfStream stream, out bool damaged)
+    private (byte[] Data, string? ImageFilter, PdfDictionary? ImageParameters) Decode(PdfStream stream, DecodingLimit limit, out bool damaged)
     {
         var parameters = PdfStreams.FilterParameters(stream).Select(p => p).ToList();
         var resolvedParameters = Get(stream, "DecodeParms") switch
@@ -113,13 +116,13 @@ internal sealed class PdfObjectStore
             PdfArray array => array.Items.Select(Resolve).OfType<PdfName>().Select(n => n.Value).ToList(),
             _ => new List<string>(),
         };
-        return PdfFilters.Decode(stream.Data, filters, resolvedParameters, out damaged);
+        return PdfFilters.Decode(stream.Data, filters, resolvedParameters, out damaged, limit.MaxSize, limit.WhenDecoded);
     }
 
     /// <summary>Fully decoded bytes of a stream that has no image filter (content streams, CMaps, fonts).</summary>
     public byte[] DecodeBytes(PdfStream stream) => Decode(stream).Data;
 
-    /// <summary>How many times <see cref="ReadBytes"/> decoded a stream.</summary>
+    /// <summary>How many times <see cref="ReadBytes(PdfStream, out bool)"/> decoded a stream.</summary>
     internal int StreamReads => _streamReads;
 
     /// <summary>How many times the whole file was searched for an object that is not where the file says.</summary>
@@ -127,12 +130,15 @@ internal sealed class PdfObjectStore
 
     /// <summary>The bytes of a stream as far as they can be read, null when they cannot;
     /// <paramref name="whole"/> is false when some are missing.</summary>
-    public byte[]? ReadBytes(PdfStream stream, out bool whole)
+    public byte[]? ReadBytes(PdfStream stream, out bool whole) => ReadBytes(stream, out whole, new DecodingLimit(PdfFilters.MaxDecodedSize, null));
+
+    /// <summary>As <see cref="ReadBytes(PdfStream, out bool)"/> within <paramref name="limit"/>.</summary>
+    public byte[]? ReadBytes(PdfStream stream, out bool whole, DecodingLimit limit)
     {
         Interlocked.Increment(ref _streamReads);
         try
         {
-            var data = Decode(stream, out var damaged).Data;
+            var data = Decode(stream, limit, out var damaged).Data;
             whole = !damaged;
             return data;
         }
