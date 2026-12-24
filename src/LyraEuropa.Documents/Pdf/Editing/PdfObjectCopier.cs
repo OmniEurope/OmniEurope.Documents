@@ -67,13 +67,10 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
         var copy = new PdfDictionary();
         foreach (var (key, value) in Entries(entries ?? page.Dictionary))
         {
-            // Resources are copied below (the inherited ones, or the replacement given): copying them here too would write unused objects.
-            if (key is "Parent" or "B" or "StructParents" or "PieceInfo" or "Resources" || (_selection is not null && !PageSelection.Carries(key)) || Omitted(store, page.Dictionary, key, value))
+            if (IsCarried(key) && !Omitted(store, page.Dictionary, key, value))
             {
-                continue;
+                copy.Set(key, Copy(store, value, copiedPageNumbers, 0));
             }
-
-            copy.Set(key, Copy(store, value, copiedPageNumbers, 0));
         }
 
         copy.SetName("Type", "Page").Set("Parent", parent);
@@ -85,6 +82,10 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
         Drain();
         return reference;
     }
+
+    // Resources are copied apart (the inherited ones, or the replacement given): copying them here too would write unused objects.
+    private bool IsCarried(string key) =>
+        key is not ("Parent" or "B" or "StructParents" or "PieceInfo" or "Resources") && (_selection is null || PageSelection.Carries(key));
 
     // The content of the page, and the appearances of its notes, which find what they lack in the resources of their field and
     // of the page.
@@ -196,16 +197,7 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
             case PdfReference reference:
                 return CopyReference(store, reference, pages, depth);
             case PdfStream stream:
-                var source = transformStream?.Invoke(store, stream) ?? stream;
-                _objects?.Budget.Write(source.Data.LongLength);
-                var streamCopy = new PdfStream(source.Data);
-                CopyEntries(store, source, streamCopy, pages, depth);
-                if (_used?.IsContent(stream) == true)
-                {
-                    _used.Draw(stream);
-                }
-
-                return streamCopy;
+                return CopyStream(store, stream, pages, depth);
             case PdfDictionary dictionary:
                 var dictionaryCopy = new PdfDictionary();
                 CopyEntries(store, dictionary, dictionaryCopy, pages, depth);
@@ -221,6 +213,20 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
             default:
                 return value;
         }
+    }
+
+    private PdfStream CopyStream(PdfObjectStore store, PdfStream stream, ISet<int>? pages, int depth)
+    {
+        var source = transformStream?.Invoke(store, stream) ?? stream;
+        _objects?.Budget.Write(source.Data.LongLength);
+        var streamCopy = new PdfStream(source.Data);
+        CopyEntries(store, source, streamCopy, pages, depth);
+        if (_used?.IsContent(stream) == true)
+        {
+            _used.Draw(stream);
+        }
+
+        return streamCopy;
     }
 
     private IReadOnlyList<KeyValuePair<string, PdfObject>> Entries(PdfDictionary dictionary) => _objects?.Entries(dictionary) ?? dictionary.Entries;

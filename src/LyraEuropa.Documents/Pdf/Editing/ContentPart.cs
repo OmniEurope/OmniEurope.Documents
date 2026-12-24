@@ -64,43 +64,66 @@ internal sealed class ContentPart
         foreach (var operation in operations)
         {
             end = operation.End;
-            switch (operation.Operator)
+            hasImage |= operation is { Operator: "BI", Operands: [PdfDictionary] };
+            if (!ReadState(operation.Operator, objects) && !ReadText(operation, objects))
             {
-                case "q":
-                    // Kept, for two bytes of the content.
-                    objects?.Budget.Count(1);
-                    _saved.Push(Font);
-                    break;
-                case "Q":
-                    Restore(objects);
-                    break;
-                case "Tf" when operation.Operands is [.., PdfName name, _]:
-                    Font = name.Value;
-                    Name("Font", Font, objects);
-                    break;
-                case "Tj" or "TJ" or "'" or "\"" when operation.Operands is [.., var text]:
-                    Show(text);
-                    break;
-                case "BI" when operation.Operands is [PdfDictionary image]:
-                    hasImage = true;
-                    foreach (var space in new[] { image["CS"], image["ColorSpace"] }.Select(space => ContentUse.SpaceNamed(space, objects)).OfType<string>())
-                    {
-                        Name("ColorSpace", space, objects);
-                    }
-
-                    break;
-                default:
-                    if (operation.Operands is [.., PdfName named] && CategoryOf(operation.Operator) is { } category)
-                    {
-                        Name(category, named.Value, objects);
-                    }
-
-                    break;
+                ReadResource(operation, objects);
             }
         }
 
         Saved = [.. _saved.Reverse()];
         IsSeparate = !hasImage && Array.FindIndex(content, (int)end, b => !PdfLexer.IsWhiteSpace(b)) < 0;
+    }
+
+    // The operators that save and restore the state; false for the others.
+    private bool ReadState(string op, CountedObjects? objects)
+    {
+        switch (op)
+        {
+            case "q":
+                // Kept, for two bytes of the content.
+                objects?.Budget.Count(1);
+                _saved.Push(Font);
+                return true;
+            case "Q":
+                Restore(objects);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    // The operators that choose a font and show a text; false for the others, and for these without their operands.
+    private bool ReadText(ContentOperation operation, CountedObjects? objects)
+    {
+        switch (operation.Operator)
+        {
+            case "Tf" when operation.Operands is [.., PdfName name, _]:
+                Font = name.Value;
+                Name("Font", Font, objects);
+                return true;
+            case "Tj" or "TJ" or "'" or "\"" when operation.Operands is [.., var text]:
+                Show(text);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    // The operators that name another resource, and the colour space of an inline image.
+    private void ReadResource(ContentOperation operation, CountedObjects? objects)
+    {
+        if (operation is { Operator: "BI", Operands: [PdfDictionary image] })
+        {
+            foreach (var space in new[] { image["CS"], image["ColorSpace"] }.Select(space => ContentUse.SpaceNamed(space, objects)).OfType<string>())
+            {
+                Name("ColorSpace", space, objects);
+            }
+        }
+        else if (operation.Operands is [.., PdfName named] && CategoryOf(operation.Operator) is { } category)
+        {
+            Name(category, named.Value, objects);
+        }
     }
 
     // A name kept takes much more memory than the bytes it is read from.
