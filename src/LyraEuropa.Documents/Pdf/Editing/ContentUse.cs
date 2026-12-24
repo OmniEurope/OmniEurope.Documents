@@ -20,7 +20,7 @@ internal sealed class ContentUse
     /// <summary>All the codes of a font whose codes are bytes.</summary>
     public static IReadOnlyCollection<byte> AllCodes { get; } = [.. Enumerable.Range(0, 256).Select(c => (byte)c)];
 
-    /// <summary>The use of a content that cannot be read to its end.</summary>
+    /// <summary>The use of a content that cannot be read with certainty.</summary>
     public static ContentUse Everything { get; } = new() { ReadsAll = true };
 
     /// <summary>Whether everything the resources name counts as used.</summary>
@@ -47,13 +47,28 @@ internal sealed class ContentUse
         }
     }
 
-    /// <summary>What a decoded content uses.</summary>
+    /// <summary>What a decoded content uses: <see cref="Everything"/> when where one of its strings, arrays, dictionaries or
+    /// inline images ends is doubtful, or when it is nested too deeply to be read.</summary>
     public static ContentUse Of(byte[] content)
+    {
+        try
+        {
+            var isDoubtful = false;
+            var use = Read(ContentStreamReader.Read(content, () => isDoubtful = true));
+            return isDoubtful ? Everything : use;
+        }
+        catch (InvalidDataException)
+        {
+            return Everything;
+        }
+    }
+
+    private static ContentUse Read(IEnumerable<ContentOperation> operations)
     {
         var use = new ContentUse();
         var saved = new Stack<string?>();
         string? font = null;
-        foreach (var operation in ContentStreamReader.Read(content))
+        foreach (var operation in operations)
         {
             switch (operation.Operator)
             {

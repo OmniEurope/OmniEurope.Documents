@@ -14,7 +14,10 @@ namespace LyraEuropa.Documents.Pdf.Editing;
 /// A file made of some pages of a document (<see cref="ExtractPages(PdfDocument, IEnumerable{int})"/>, <see cref="RemovePages"/>,
 /// <see cref="Split"/>, <see cref="SplitByRanges"/>) holds only what these pages use: no resource, note, field, value or
 /// attached file of the others. What a page kept shares stays whole: a font (its letters, not the texts that use it), a
-/// field shown on several pages (its name and value), and all the resources of a content that cannot be read to its end.
+/// field shown on several pages (its name and value), and all the resources, its own and those of what draws it, of a content
+/// that cannot be read with certainty: damaged data, a string, an array, a dictionary or an inline image whose end is missing
+/// or doubtful, too deep a nesting. A content whose own resources lack a name keeps what this name leads to in those of
+/// everything that draws it, as viewers may look there.
 /// The title, author and other information of the document are kept.
 /// The output is encrypted only by <see cref="Encrypt"/>.
 /// </summary>
@@ -34,8 +37,8 @@ public static class PdfEditor
     }
 
     /// <summary>A new PDF with the given 1-based pages, in the given order (pages may repeat).</summary>
-    /// <exception cref="InvalidDataException">The contents of the pages share their resources so many times that what they
-    /// use cannot be told within bounds.</exception>
+    /// <exception cref="InvalidDataException">The contents of the pages look up one another's resources so many times (two
+    /// million) that what they use cannot be told within bounds.</exception>
     public static byte[] ExtractPages(PdfDocument document, IEnumerable<int> pageNumbers)
     {
         ArgumentNullException.ThrowIfNull(document);

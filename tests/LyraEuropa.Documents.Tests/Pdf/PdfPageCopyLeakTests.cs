@@ -84,6 +84,12 @@ public sealed class PdfPageCopyLeakTests
             Type3("8 0 R").Replace("/CharProcs <<", "/CharProcs << /b 9 0 R", StringComparison.Ordinal).Replace("[97 /a]", "[97 /a /b]", StringComparison.Ordinal).Replace("/LastChar 97 /Widths [1000]", "/LastChar 98 /Widths [1000 1000]", StringComparison.Ordinal)),
         ["resources a form of the page shares"] = () => Drawn("/X1 Do", "/X2 Do", "<< /Font << /F1 7 0 R >> /XObject << /X1 8 0 R /X2 9 0 R >> >>",
             Raw(FormHead + "/Resources 10 0 R", "BT /F1 12 Tf 10 60 Td (Inner) Tj ET"), Image(), "<< /Font << /F1 7 0 R >> /XObject << /X2 9 0 R >> >>"),
+        ["image of a name a form has in its own resources"] = () => Drawn("/X1 Do", DrawImage.Replace("X1", "X2", StringComparison.Ordinal), "<< /Font << /F1 7 0 R >> /XObject << /X1 8 0 R /X2 9 0 R >> >>",
+            Raw(FormHead + "/Resources << /XObject << /X2 10 0 R >> >>", "q 60 0 0 60 20 20 cm /X2 Do Q"), Image(), Image("abcdefghiabcdefghi")),
+        ["image beside one a form without resources draws"] = () => Drawn("/X1 Do", DrawImage.Replace("X1", "X2", StringComparison.Ordinal), "<< /Font << /F1 7 0 R >> /XObject << /X1 8 0 R /X2 9 0 R /X3 10 0 R >> >>",
+            Raw(FormHead + "/Resources << >>", "q 60 0 0 60 20 20 cm /X3 Do Q"), Image(), Image("abcdefghiabcdefghi")),
+        ["resources a field writes with"] = () => Noted("<< /T (root) /FT /Tx /Kids [9 0 R 10 0 R] >>", $"<< {Widget} /T (kept) /V (Kept) /DA (/F1 9 Tf) /DR 11 0 R /Parent 8 0 R >>",
+            $"<< {Widget} /T (gone) /Parent 8 0 R >>", "/AcroForm << /Fields [8 0 R] /DR 11 0 R >>", "<< /Font << /F1 7 0 R >> /XObject << /X2 12 0 R >> >>", Image()),
         ["resources an appearance shares"] = () => TwoPages(Public, "/X2 Do", "<< /XObject << /X2 9 0 R >> /Font << /F1 7 0 R >> >>",
             [Annotation("Stamp", "10 60 90 80", "/AP << /N 10 0 R >>"), Image(), Raw("/Type /XObject /Subtype /Form /BBox [0 0 80 20] /Resources 11 0 R", Marked), "<< /Font << /F1 7 0 R >> /XObject << /X2 9 0 R >> >>"], page1: "/Annots [8 0 R]"),
     };

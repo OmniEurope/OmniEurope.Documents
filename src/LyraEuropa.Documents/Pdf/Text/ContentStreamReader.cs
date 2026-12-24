@@ -40,7 +40,9 @@ internal readonly record struct Matrix(double A, double B, double C, double D, d
     private static double Value(PdfObject value) => value is PdfNumber n ? n.Value : 0;
 }
 
-/// <summary>Reads the operations of a content stream; never throws on malformed content. An operator takes its last
+/// <summary>Reads the operations of a content stream. Malformed content is read as far as it goes, without an error, but for
+/// operands nested beyond what <see cref="PdfParser"/> reads, which throw <see cref="InvalidDataException"/>; who must not lose
+/// what follows a string, an array, a dictionary or an inline image without a certain end asks to be told. An operator takes its last
 /// operands, as viewers read it: those left over before them are dropped here, so that whoever extracts, draws or
 /// rewrites the content sees the same thing.</summary>
 internal static class ContentStreamReader
@@ -62,7 +64,9 @@ internal static class ContentStreamReader
     private static PdfObject[] Last(List<PdfObject> operands, string op) =>
         Taken.TryGetValue(op, out var count) && count < operands.Count ? [.. operands.Skip(operands.Count - count)] : [.. operands];
 
-    public static IEnumerable<ContentOperation> Read(byte[] content)
+    /// <summary>The operations of <paramref name="content"/>; <paramref name="whenDoubtful"/> is called at the end when
+    /// one of them may have taken what follows it.</summary>
+    public static IEnumerable<ContentOperation> Read(byte[] content, Action? whenDoubtful = null)
     {
         var lexer = new PdfLexer(content);
         var parser = new PdfParser(lexer);
@@ -74,6 +78,11 @@ internal static class ContentStreamReader
             var start = first ??= token.Position;
             if (token.Kind == PdfTokenKind.End)
             {
+                if (lexer.IsDoubtful)
+                {
+                    whenDoubtful?.Invoke();
+                }
+
                 yield break;
             }
 
@@ -110,6 +119,7 @@ internal static class ContentStreamReader
             var token = lexer.Next();
             if (token.Kind == PdfTokenKind.End || token.Text == "ID")
             {
+                lexer.IsDoubtful |= token.Kind == PdfTokenKind.End;
                 break;
             }
 
@@ -119,22 +129,9 @@ internal static class ContentStreamReader
             }
         }
 
-        var data = lexer.Data;
-        var start = (int)Math.Min(lexer.Position + 1, data.Length);
-        var end = start;
-        while (end + 2 <= data.Length)
-        {
-            if (data[end] == 'E' && data[end + 1] == 'I' && end > start && PdfLexer.IsWhiteSpace(data[end - 1])
-                && (end + 2 == data.Length || PdfLexer.IsWhiteSpace(data[end + 2]) || PdfLexer.IsDelimiter(data[end + 2])))
-            {
-                break;
-            }
-
-            end++;
-        }
-
-        var bytes = data.AsSpan(start, Math.Max(0, end - start - 1)).ToArray();
-        lexer.Position = Math.Min(end + 2, data.Length);
-        return new ContentOperation("BI", [dictionary], bytes);
+        var found = InlineImageData.Find(lexer.Data, (int)Math.Min(lexer.Position + 1, lexer.Data.Length), dictionary);
+        lexer.IsDoubtful |= found.IsDoubtful;
+        lexer.Position = found.Next;
+        return new ContentOperation("BI", [dictionary], lexer.Data[found.Data]);
     }
 }

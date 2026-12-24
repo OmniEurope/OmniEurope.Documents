@@ -116,7 +116,7 @@ internal sealed class RedactionRewriter
 
         if (operation.Operator == "BI")
         {
-            return DropInline();
+            return DropInline(operation);
         }
 
         Track(operation);
@@ -211,10 +211,16 @@ internal sealed class RedactionRewriter
         }
     }
 
-    private bool DropInline()
+    private bool DropInline(ContentOperation image)
     {
         if (!_context.Touches(RedactionContext.Bounds(_state.Ctm)))
         {
+            // Some viewers go by the size of the image, others stop at the first EI and show what follows it.
+            if (InlineImageData.HoldsEnd(image.InlineData))
+            {
+                throw new PdfRedactionException("The data of an inline image holds the letters that end it (EI): viewers may not agree on where it ends, so what follows cannot be checked against the redaction areas; the redaction is refused.");
+            }
+
             return false;
         }
 

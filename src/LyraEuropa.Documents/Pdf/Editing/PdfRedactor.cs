@@ -100,7 +100,8 @@ public static class PdfRedactor
     /// <exception cref="PdfRedactionException">A page that has areas (or a form drawn there under an area) shows a
     /// non-empty string with a font that cannot be resolved: no <c>Tf</c> before it, or a <c>Tf</c> naming a font absent
     /// from the resources in force. Where such glyphs lie cannot be computed, so the text could stay under an area; the
-    /// redaction is refused rather than returning a document that looks redacted and is not. Pages without areas are
+    /// redaction is refused rather than returning a document that looks redacted and is not. So is it when an inline image kept
+    /// there holds the letters that end it (<c>EI</c>) in its data: viewers may not agree on what follows. Pages without areas are
     /// copied as they are and never raise it.</exception>
     public static PdfRedactionResult Redact(PdfDocument document, IEnumerable<PdfRedaction> redactions, PdfRedactionOptions? options = null)
     {

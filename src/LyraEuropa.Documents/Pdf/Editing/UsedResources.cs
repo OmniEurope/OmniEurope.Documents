@@ -10,26 +10,31 @@ namespace LyraEuropa.Documents.Pdf.Editing;
 /// Copies the resources of some pages with only the entries their content uses. A resource dictionary is written empty,
 /// then receives what each content copied names: the pages, the forms, patterns, soft masks and Type 3 glyphs they draw
 /// and the appearances of their notes. A dictionary several of them share stays one dictionary, with what they use together.
-/// Content that cannot be read to its end may use anything: its resources are then copied whole.
+/// A name the resources of a content lack counts as used in those of everything that draws it, up to the page: viewers look
+/// it up there, some in the nearest, some in those of the page. Content that cannot be read with certainty may use anything:
+/// its resources, and what they lack of those of its callers, are then copied whole.
 /// </summary>
 internal sealed class UsedResources(PdfObjectStore store, PdfObjectTable target, Func<PdfObject, PdfObject> copy)
 {
-    /// <summary>How many names contents without resources of their own may look up in those of what draws them: a small
-    /// file can draw thousands of them from thousands of pages.</summary>
+    /// <summary>How many times contents may look up names in the resources of what draws them, or be unreadable and use all
+    /// that is named: a small file can draw thousands of them from thousands of pages.</summary>
     internal const int MaxBorrowed = 2_000_000;
 
     private static readonly string[] Categories = ["XObject", "Font", "ExtGState", "Pattern", "Shading", "ColorSpace", "Properties"];
 
-    // Used without being named, in the place of the device colour spaces.
-    private static readonly string[] DefaultSpaces = ["DefaultGray", "DefaultRGB", "DefaultCMYK"];
+    // Used without being named as a resource: in the place of the device colour spaces, or by the name of one.
+    private static readonly string[] UnnamedSpaces = ["DefaultGray", "DefaultRGB", "DefaultCMYK", "DeviceGray", "DeviceRGB", "DeviceCMYK", "Pattern"];
+
+    // The colour spaces every viewer knows: a content that names one lacks nothing.
+    private static readonly HashSet<string> KnownSpaces = new(StringComparer.Ordinal) { "DeviceGray", "DeviceRGB", "DeviceCMYK", "Pattern", "G", "RGB", "CMYK" };
 
     private readonly Dictionary<PdfDictionary, PdfReference> _resources = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<PdfDictionary, CategoryCopy> _categories = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<PdfDictionary, Type3Copy> _drawnFonts = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<PdfObject, ContentUse> _uses = new(ReferenceEqualityComparer.Instance);
-    private readonly HashSet<(PdfObject Content, PdfDictionary Resources)> _read = [];
-    private readonly HashSet<(PdfDictionary Resources, string Category, string Name)> _used = [];
-    private readonly Queue<(PdfStream? Content, string Category, string Name, PdfDictionary Resources)> _pending = new();
+    private readonly Dictionary<PdfObject, ContentUse> _pageUses = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<PdfDictionary, ResourceScope> _scopes = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<PdfStream, ResourceScope> _contents = new(ReferenceEqualityComparer.Instance);
+    private readonly Queue<Action> _pending = new();
     private readonly HashSet<byte> _borrowedCodes = [];
     private int _borrowed;
 
@@ -43,9 +48,9 @@ internal sealed class UsedResources(PdfObjectStore store, PdfObjectTable target,
 
         var written = new PdfDictionary();
         var reference = _resources[resources] = target.Add(written);
-        foreach (var category in Categories.Where(c => store.Get(resources, c) is PdfDictionary))
+        foreach (var category in Categories)
         {
-            written.Set(category, Category(store.Get<PdfDictionary>(resources, category)!).Reference);
+            written.Set(category, Category(resources, category)?.Reference);
         }
 
         if (resources["ProcSet"] is { } procedures)
@@ -53,12 +58,20 @@ internal sealed class UsedResources(PdfObjectStore store, PdfObjectTable target,
             written.Set("ProcSet", copy(procedures));
         }
 
-        foreach (var name in DefaultSpaces)
+        foreach (var name in UnnamedSpaces.Where(name => Has(resources, "ColorSpace", name)))
         {
-            Use(resources, "ColorSpace", name);
+            _pending.Enqueue(() => Take(ScopeOf(resources), resources, "ColorSpace", name));
         }
 
         return reference;
+    }
+
+    /// <summary>The copy of the resources a field writes its value with, to be completed with what
+    /// <paramref name="appearances"/>, the default appearances of the fields, name.</summary>
+    public PdfReference Copy(PdfDictionary resources, ContentUse appearances)
+    {
+        Apply(ScopeOf(resources), appearances);
+        return Copy(resources);
     }
 
     /// <summary>The copy of the drawings of a Type 3 font, to be completed with those shown.</summary>
@@ -76,40 +89,29 @@ internal sealed class UsedResources(PdfObjectStore store, PdfObjectTable target,
         }
 
         // Pages may share their content.
-        var contents = store.Get(page.Dictionary, "Contents");
-        if (contents is null || !_uses.TryGetValue(contents, out var use))
-        {
-            var (content, _, unreadable, whole) = page.ReadContents();
-            use = whole && unreadable == 0 ? ContentUse.Of(content) : ContentUse.Everything;
-            _uses[contents ?? page.Dictionary] = use;
-        }
-
-        else
+        var contents = store.Get(page.Dictionary, "Contents") ?? page.Dictionary;
+        if (_pageUses.TryGetValue(contents, out var use))
         {
             Count(use.Names.Count);
         }
-
-        Apply(use, resources);
-        Space(resources, store.Get(store.Get<PdfDictionary>(page.Dictionary, "Group"), "CS"));
-    }
-
-    private void Count(int borrowed)
-    {
-        _borrowed += borrowed;
-        if (_borrowed > MaxBorrowed)
+        else
         {
-            throw new InvalidDataException("The contents of the pages share their resources too many times to be followed.");
+            var (content, _, unreadable, whole) = page.ReadContents();
+            use = _pageUses[contents] = whole && unreadable == 0 ? ContentUse.Of(content) : ContentUse.Everything;
         }
+
+        var scope = ScopeOf(resources);
+        Apply(scope, use);
+        Space(scope, store.Get(store.Get<PdfDictionary>(page.Dictionary, "Group"), "CS"));
     }
 
-    /// <summary>Notes that a content is drawn: it uses its own resources, or else <paramref name="inherited"/>.</summary>
-    public void Draw(PdfStream content, PdfDictionary? inherited)
+    /// <summary>Notes that a content is copied, drawn with <paramref name="outer"/> besides its own resources.</summary>
+    public void Draw(PdfStream content, params IEnumerable<PdfDictionary> outer)
     {
-        var own = store.Get<PdfDictionary>(content, "Resources");
-        if ((own ?? inherited) is { } resources && _read.Add((content, resources)))
+        var scope = ContentOf(content);
+        foreach (var resources in outer)
         {
-            Count(own is null ? 1 : 0);
-            _pending.Enqueue((content, string.Empty, string.Empty, resources));
+            Link(ScopeOf(resources), scope);
         }
     }
 
@@ -121,43 +123,134 @@ internal sealed class UsedResources(PdfObjectStore store, PdfObjectTable target,
             return false;
         }
 
-        if (next.Content is not { } content)
-        {
-            Take(next.Resources, next.Category, next.Name);
-            return true;
-        }
-
-        if (!_uses.TryGetValue(content, out var use))
-        {
-            use = _uses[content] = store.ReadBytes(content, out var whole) is { } data && whole ? ContentUse.Of(data) : ContentUse.Everything;
-        }
-
-        Count(store.Get(content, "Resources") is PdfDictionary ? 0 : use.Names.Count);
-        Apply(use, next.Resources);
-        Space(next.Resources, store.Get(store.Get<PdfDictionary>(content, "Group"), "CS"));
+        next();
         return true;
     }
 
-    private void Apply(ContentUse use, PdfDictionary resources)
+    private void Count(int borrowed)
     {
-        var all = use.ReadsAll ? AllOf(resources).ToList() : [];
-        Count(all.Count);
-        foreach (var (category, name) in use.ReadsAll ? all : use.Names)
+        _borrowed += borrowed;
+        if (_borrowed > MaxBorrowed)
         {
-            Use(resources, category, name);
+            throw new InvalidDataException("The contents of the pages share their resources too many times to be followed.");
+        }
+    }
+
+    // The scope of a page is that of its resources: nothing draws it.
+    private ResourceScope ScopeOf(PdfDictionary resources) =>
+        _scopes.TryGetValue(resources, out var known) ? known : _scopes[resources] = new ResourceScope(resources);
+
+    private ResourceScope ContentOf(PdfStream content)
+    {
+        if (_contents.TryGetValue(content, out var known))
+        {
+            return known;
+        }
+
+        var scope = _contents[content] = new ResourceScope(store.Get<PdfDictionary>(content, "Resources"));
+        _pending.Enqueue(() =>
+        {
+            Apply(scope, store.ReadBytes(content, out var whole) is { } data && whole ? ContentUse.Of(data) : ContentUse.Everything);
+            Space(scope, store.Get(store.Get<PdfDictionary>(content, "Group"), "CS"));
+        });
+        return scope;
+    }
+
+    private void Link(ResourceScope caller, ResourceScope drawn)
+    {
+        if (!drawn.Callers.Add(caller))
+        {
+            return;
+        }
+
+        caller.Drawn.Add(drawn);
+        if (drawn.IsOpen)
+        {
+            Open(caller);
+            Pass(caller, drawn);
+        }
+    }
+
+    // From now on the scope sees the resources of its callers, which must then see those of theirs.
+    private void Open(ResourceScope scope)
+    {
+        if (scope.IsOpen)
+        {
+            return;
+        }
+
+        scope.IsOpen = true;
+        _pending.Enqueue(() =>
+        {
+            foreach (var caller in scope.Callers.ToList())
+            {
+                Open(caller);
+                Pass(caller, scope);
+            }
+        });
+    }
+
+    private void Pass(ResourceScope caller, ResourceScope drawn)
+    {
+        foreach (var resources in caller.Own is { } own ? caller.Outer.Append(own).ToList() : caller.Outer.ToList())
+        {
+            See(drawn, resources);
+        }
+    }
+
+    private void See(ResourceScope scope, PdfDictionary resources)
+    {
+        Count(1);
+        if (resources == scope.Own || !scope.Outer.Add(resources))
+        {
+            return;
+        }
+
+        Count(scope.Missing.Count);
+        _pending.Enqueue(() =>
+        {
+            foreach (var (category, name) in scope.Missing.ToList())
+            {
+                Take(scope, resources, category, name);
+            }
+
+            if (scope.ReadsAll)
+            {
+                TakeAll(scope, resources);
+            }
+
+            foreach (var drawn in scope.Drawn.Where(d => d.IsOpen).ToList())
+            {
+                See(drawn, resources);
+            }
+        });
+    }
+
+    private void Apply(ResourceScope scope, ContentUse use)
+    {
+        if (!scope.Uses.Add(use))
+        {
+            return;
+        }
+
+        if (use.ReadsAll)
+        {
+            ReadAll(scope);
+        }
+
+        foreach (var (category, name) in use.Names)
+        {
+            Use(scope, category, name, []);
+        }
+
+        foreach (var (category, name, codes) in use.Shown)
+        {
+            Use(scope, category, name, codes);
         }
 
         foreach (var space in use.Spaces)
         {
-            Space(resources, space);
-        }
-
-        foreach (var (category, name, codes) in use.ReadsAll ? all.Select(n => (n.Category, n.Name, ContentUse.AllCodes)) : use.Shown)
-        {
-            if (FontNamed(resources, category, name) is { } font)
-            {
-                Shows(font, codes, resources);
-            }
+            Space(scope, space);
         }
 
         // Shown with the font of whatever draws this content: any of those met.
@@ -168,22 +261,75 @@ internal sealed class UsedResources(PdfObjectStore store, PdfObjectTable target,
         }
     }
 
-    private IEnumerable<(string Category, string Name)> AllOf(PdfDictionary resources) =>
-        Categories.SelectMany(c => (store.Get<PdfDictionary>(resources, c)?.Entries ?? []).Select(e => (c, e.Key)));
-
-    private void Use(PdfDictionary resources, string category, string name)
+    private void ReadAll(ResourceScope scope)
     {
-        if (_used.Add((resources, category, name)))
+        scope.ReadsAll = true;
+        Open(scope);
+        _pending.Enqueue(() =>
         {
-            _pending.Enqueue((null, category, name, resources));
+            foreach (var resources in scope.Own is { } own ? scope.Outer.Append(own).ToList() : scope.Outer.ToList())
+            {
+                TakeAll(scope, resources);
+            }
+        });
+    }
+
+    private void TakeAll(ResourceScope scope, PdfDictionary resources)
+    {
+        foreach (var category in Categories)
+        {
+            foreach (var name in Category(resources, category)?.Entries.Keys ?? Enumerable.Empty<string>())
+            {
+                Count(1);
+                if (resources == scope.Own || !Has(scope.Own, category, name))
+                {
+                    Take(scope, resources, category, name);
+                }
+            }
         }
     }
 
-    // Copies the entry a name leads to, and follows what it draws with the same resources.
-    private void Take(PdfDictionary resources, string category, string name)
+    // A name used: in its own resources, or else in those of every caller, known now or met later.
+    private void Use(ResourceScope scope, string category, string name, IReadOnlyCollection<byte> codes)
     {
-        if (store.Get<PdfDictionary>(resources, category) is not { } entries || Category(entries) is not { } known
-            || !known.Entries.TryGetValue(name, out var value) || store.Resolve(value) is not { } used)
+        var isOwn = Has(scope.Own, category, name);
+        if (!isOwn && category == "ColorSpace" && KnownSpaces.Contains(name))
+        {
+            return;
+        }
+
+        var isKnown = scope.Names.TryGetValue((category, name), out var known);
+        var shown = known ?? (scope.Names[(category, name)] = []);
+        var count = shown.Count;
+        shown.UnionWith(codes);
+        if (isKnown && shown.Count == count)
+        {
+            return;
+        }
+
+        if (isOwn)
+        {
+            _pending.Enqueue(() => Take(scope, scope.Own!, category, name));
+            return;
+        }
+
+        if (!isKnown)
+        {
+            scope.Missing.Add((category, name));
+            Open(scope);
+        }
+
+        Count(scope.Outer.Count);
+        foreach (var resources in scope.Outer)
+        {
+            _pending.Enqueue(() => Take(scope, resources, category, name));
+        }
+    }
+
+    // Copies the entry a name leads to, and follows what it draws from there.
+    private void Take(ResourceScope scope, PdfDictionary resources, string category, string name)
+    {
+        if (Category(resources, category) is not { } known || !known.Entries.TryGetValue(name, out var value) || store.Resolve(value) is not { } used)
         {
             return;
         }
@@ -193,31 +339,32 @@ internal sealed class UsedResources(PdfObjectStore store, PdfObjectTable target,
             known.Written.Set(name, copy(value));
         }
 
+        var codes = scope.ReadsAll ? ContentUse.AllCodes : scope.Names.TryGetValue((category, name), out var shown) ? (IReadOnlyCollection<byte>)shown : [];
         switch (category)
         {
             case "ColorSpace":
-                Space(resources, used);
+                Space(scope, used, resources);
                 break;
             case "ExtGState":
-                State(used as PdfDictionary, resources);
+                State(scope, used as PdfDictionary, codes);
                 break;
             case "Font" when used is PdfDictionary font && IsType3(font):
-                Shows(font, [], resources);
+                Shows(scope, font, codes);
                 break;
             case "XObject" or "Pattern" or "Shading" when used is PdfDictionary drawing:
-                Drawing(drawing, resources);
+                Drawing(scope, drawing, resources);
                 break;
         }
     }
 
-    private void Drawing(PdfDictionary drawing, PdfDictionary resources)
+    private void Drawing(ResourceScope scope, PdfDictionary drawing, PdfDictionary resources)
     {
-        Space(resources, store.Get(drawing, "ColorSpace"));
-        Space(resources, store.Get(store.Get<PdfDictionary>(drawing, "Shading"), "ColorSpace"));
-        State(store.Get<PdfDictionary>(drawing, "ExtGState"), resources);
+        Space(scope, store.Get(drawing, "ColorSpace"), resources);
+        Space(scope, store.Get(store.Get<PdfDictionary>(drawing, "Shading"), "ColorSpace"), resources);
+        State(scope, store.Get<PdfDictionary>(drawing, "ExtGState"), []);
         if (IsContent(drawing))
         {
-            Draw((PdfStream)drawing, resources);
+            Link(scope, ContentOf((PdfStream)drawing));
         }
     }
 
@@ -228,30 +375,57 @@ internal sealed class UsedResources(PdfObjectStore store, PdfObjectTable target,
     /// <summary>Whether an object is a 3D model: its resources are files its script opens by name, not those of a content.</summary>
     public bool IsModel(PdfDictionary value) => store.Get(value, "Type") is PdfName { Value: "3D" } || store.Get(value, "Subtype") is PdfName { Value: "U3D" or "PRC" };
 
-    private void State(PdfDictionary? state, PdfDictionary resources)
+    private void State(ResourceScope scope, PdfDictionary? state, IReadOnlyCollection<byte> codes)
     {
         if (store.Get(store.Get<PdfDictionary>(state, "SMask"), "G") is PdfStream group)
         {
-            Draw(group, resources);
+            Link(scope, ContentOf(group));
         }
 
-        if (FontOf(state) is { } font)
+        if (store.Get(state, "Font") is PdfArray { Count: > 0 } set && store.Resolve(set[0]) is PdfDictionary font && IsType3(font))
         {
-            Shows(font, [], resources);
+            Shows(scope, font, codes);
         }
     }
 
-    // A colour space may be another name, or rest on one.
-    private void Space(PdfDictionary resources, PdfObject? space)
+    // A colour space may be another name, or rest on one: looked up from the content, or where the colour space was found.
+    private void Space(ResourceScope scope, PdfObject? space, PdfDictionary? found = null)
     {
-        foreach (var name in (space is PdfArray array ? array.Items.Select(store.Resolve) : [space]).OfType<PdfName>())
+        if (SpaceNamed(space) is not { } name)
         {
-            Use(resources, "ColorSpace", name.Value);
+            return;
+        }
+
+        Count(1);
+        Use(scope, "ColorSpace", name, []);
+        if (found is not null && found != scope.Own)
+        {
+            Use(ScopeOf(found), "ColorSpace", name, []);
         }
     }
 
-    private CategoryCopy Category(PdfDictionary entries)
+    // [/Indexed base ...], [/Pattern base], [/Separation colorant alternate ...], [/DeviceN colorants alternate ...].
+    private string? SpaceNamed(PdfObject? space)
     {
+        for (var depth = 0; space is PdfArray { Count: > 0 } array && depth < 8; depth++)
+        {
+            var based = array.Count == 1 ? 0 : store.Resolve(array[0]) is PdfName { Value: "Separation" or "DeviceN" } ? 2 : 1;
+            space = based < array.Count ? store.Resolve(array[based]) : null;
+        }
+
+        return (space as PdfName)?.Value;
+    }
+
+    private bool Has(PdfDictionary? resources, string category, string name) => resources is not null && Category(resources, category) is { } known
+        && known.Entries.TryGetValue(name, out var value) && store.Resolve(value) is not (null or PdfNull);
+
+    private CategoryCopy? Category(PdfDictionary resources, string category)
+    {
+        if (store.Get<PdfDictionary>(resources, category) is not { } entries)
+        {
+            return null;
+        }
+
         if (!_categories.TryGetValue(entries, out var known))
         {
             var written = new PdfDictionary();
@@ -261,39 +435,22 @@ internal sealed class UsedResources(PdfObjectStore store, PdfObjectTable target,
         return known;
     }
 
-    private PdfDictionary? FontNamed(PdfDictionary resources, string category, string name) =>
-        store.Get(store.Get<PdfDictionary>(resources, category), name) is not PdfDictionary named ? null
-        : category == "ExtGState" ? FontOf(named)
-        : category == "Font" && IsType3(named) ? named
-        : null;
-
-    private PdfDictionary? FontOf(PdfDictionary? state) =>
-        store.Get(state, "Font") is PdfArray { Count: > 0 } set && store.Resolve(set[0]) is PdfDictionary font && IsType3(font) ? font : null;
-
     private Type3Copy Font(PdfDictionary font)
     {
         if (!_drawnFonts.TryGetValue(font, out var known))
         {
-            known = _drawnFonts[font] = new Type3Copy(store, font, target.Add(new PdfDictionary()));
+            known = _drawnFonts[font] = new Type3Copy(store, font, target.Add(new PdfDictionary()), new ResourceScope(store.Get<PdfDictionary>(font, "Resources")));
             Add(known, _borrowedCodes);
         }
 
         return known;
     }
 
-    // The drawings of the codes shown, drawn with the resources of the font or else those in force.
-    private void Shows(PdfDictionary dictionary, IEnumerable<byte> codes, PdfDictionary resources)
+    // The drawings of the codes shown, drawn with the resources of the font, then with those in force.
+    private void Shows(ResourceScope scope, PdfDictionary dictionary, IEnumerable<byte> codes)
     {
         var font = Font(dictionary);
-        var used = store.Get<PdfDictionary>(dictionary, "Resources") ?? resources;
-        if (font.Resources.Add(used))
-        {
-            foreach (var procedure in font.Procedures)
-            {
-                Draw(procedure, used);
-            }
-        }
-
+        Link(scope, font.Scope);
         Add(font, codes);
     }
 
@@ -305,11 +462,7 @@ internal sealed class UsedResources(PdfObjectStore store, PdfObjectTable target,
             written.Set(name, copy(value));
             if (store.Resolve(value) is PdfStream procedure)
             {
-                font.Procedures.Add(procedure);
-                foreach (var resources in font.Resources)
-                {
-                    Draw(procedure, resources);
-                }
+                Link(font.Scope, ContentOf(procedure));
             }
         }
     }
@@ -326,8 +479,8 @@ internal sealed class UsedResources(PdfObjectStore store, PdfObjectTable target,
         public Dictionary<string, PdfObject> Entries { get; } = source.Entries.DistinctBy(e => e.Key).ToDictionary(e => e.Key, e => e.Value, StringComparer.Ordinal);
     }
 
-    /// <summary>A Type 3 font being copied: the drawings written so far and the resources they are drawn with.</summary>
-    private sealed class Type3Copy(PdfObjectStore store, PdfDictionary font, PdfReference copy)
+    /// <summary>A Type 3 font being copied: the drawings written so far, and where they find what they name.</summary>
+    private sealed class Type3Copy(PdfObjectStore store, PdfDictionary font, PdfReference copy, ResourceScope scope)
     {
         private readonly HashSet<byte> _codes = [];
         private readonly HashSet<string> _names = new(StringComparer.Ordinal);
@@ -337,9 +490,7 @@ internal sealed class UsedResources(PdfObjectStore store, PdfObjectTable target,
 
         public PdfReference Copy => copy;
 
-        public HashSet<PdfDictionary> Resources { get; } = new(ReferenceEqualityComparer.Instance);
-
-        public List<PdfStream> Procedures { get; } = [];
+        public ResourceScope Scope => scope;
 
         public IEnumerable<(string Name, PdfObject Value)> NewDrawings(IEnumerable<byte> codes)
         {

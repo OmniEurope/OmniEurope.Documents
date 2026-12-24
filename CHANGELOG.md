@@ -9,26 +9,32 @@ Notable changes to this project are documented here, following the Keep a Change
 - An operator of a page given one operand too many (`(x) 1 0 0 1 72 700 Tm`, `9 72 700 Td`, `/Other /Drawing Do`) was read with its first operands, while viewers take the last ones.
   `PdfRedactor` then looked for the text or the drawing in the wrong place and left it under the area, only covered, without a gap. Text extraction and rendering were wrong in the same
   way. Every operator now takes its last operands, wherever the content is read. Redact such files again, from the original.
+- `PdfRedactor` refuses (`PdfRedactionException`) a page with areas that keeps an inline image without a filter whose data holds the letters `EI` between spaces: viewers do not agree on
+  where such an image ends. What followed it, a text under an area included, could be left without a gap.
 - `PdfEditor.ExtractPages`, `RemovePages`, `Split` and `SplitByRanges` left in the new file, unseen, content of the pages left out. **Make again, from the original, the files these methods
   made with an earlier version when the pages left out were confidential**: a file already made keeps what it holds.
   - The form fields of the pages left out, with their names, values and appearances, came along as soon as a page kept had a field of the same tree. A field now keeps only its widgets
     on the pages kept, and a field with none there leaves. A field shown on several pages keeps its name and value on those kept.
   - A link, an action, a note or a signature of a page kept could bring back a note or a field of another page, the structure tree, an article thread, the document parts, or the whole
     catalog with its attached files and outline. The private data that applications store in pages and forms no longer comes along either.
-
   - When pages share their resources, the images, forms, patterns, fonts, colour spaces and Type 3 drawings used only by the pages left out came along. The new file now holds only what its
-    pages use, so it is smaller too. Two things stay whole: a font a page kept uses (it tells which letters the document uses, not its texts), and the resources of a content that cannot
-    be read to its end.
+    pages use, so it is smaller too. Some things stay whole: a font a page kept uses (it tells which letters the document uses, not its texts), and all the resources, its own and those
+    of what draws it, of a content that cannot be read with certainty: damaged data, a string, an array, a dictionary or an inline image whose end is missing or doubtful, or more than 200
+    levels of nesting. A name that the resources of a form, a pattern, a soft mask, an appearance or a Type 3 glyph lack is kept in those of everything that draws it, the page included,
+    where viewers look it up.
 
 ### Changed
 
 - The fields shown on the pages kept by `PdfEditor.ExtractPages`, `RemovePages`, `Split` and `SplitByRanges` are again part of a form: they can be read and filled, and a field shown
   several times, which some viewers did not draw at all in these files, is drawn.
-- `PdfEditor.ExtractPages`, `RemovePages`, `Split` and `SplitByRanges` throw `InvalidDataException` for a file made so that the resources of its pages cannot be followed within bounds.
+- `PdfEditor.ExtractPages`, `RemovePages`, `Split` and `SplitByRanges` throw `InvalidDataException` for a file made so that the resources of its pages cannot be followed within bounds
+  (two million lookups in the resources of another content).
 
 ### Fixed
 
 - A page extracted twice, with a link to another page, no longer adds hidden copies of that other page: both copies of the link lead to the page extracted.
+- An inline image without a filter whose data holds the letters `EI` between spaces was cut there, and what followed it on the page could be misread. Its data now has the length its size
+  gives, when `EI` follows it.
 
 ## [1.1.0] - 2026-12-23
 

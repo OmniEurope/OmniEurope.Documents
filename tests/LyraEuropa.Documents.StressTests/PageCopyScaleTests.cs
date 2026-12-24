@@ -92,6 +92,42 @@ public sealed class PageCopyScaleTests
         Assert.All(parts, p => Assert.Single(Encoding.Latin1.GetString(p).Split("/V (").Skip(1)));
     }
 
+    [Fact]
+    public void Hundreds_of_unreadable_pages_that_share_thousands_of_names_are_copied()
+    {
+        const int pages = 500;
+        var names = string.Concat(Enumerable.Range(0, 5000).Select(i => $"/X{i} 5 0 R "));
+
+        var result = PdfEditor.ExtractPages(PdfDocument.Open(Shared(pages, "(", "/Resources 4 0 R", $"<< /XObject << {names} >> >>", RawPdf.Stream(Form, RawPdf.Ascii("f")))), $"1-{pages - 1}");
+
+        Assert.Equal(pages - 1, PdfDocument.Open(result).PageCount);
+        Assert.Contains("/X4999 ", Encoding.Latin1.GetString(result), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Thousands_of_pages_with_resources_of_their_own_show_the_glyphs_of_the_same_fonts()
+    {
+        const int pages = 3000;
+        var glyphs = string.Concat(Enumerable.Range(0, 256).Select(i => $"/g{i} 5 0 R "));
+        var codes = string.Concat(Enumerable.Range(0, 256).Select(i => i.ToString("X2", System.Globalization.CultureInfo.InvariantCulture)));
+        var font = $"<< /Type /Font /Subtype /Type3 /FontBBox [0 0 9 9] /FontMatrix [1 0 0 1 0 0] /CharProcs << {glyphs} >> /Encoding << /Differences [0 {string.Concat(Enumerable.Range(0, 256).Select(i => $"/g{i} "))}] >> >>";
+
+        var result = PdfEditor.ExtractPages(PdfDocument.Open(Shared(pages, $"/T3 9 Tf <{codes}> Tj", "/Resources << /Font << /T3 4 0 R >> >>", font, RawPdf.Stream("", RawPdf.Ascii("9 0 d0 0 0 9 9 re f")))), $"1-{pages - 1}");
+
+        Assert.Equal(pages - 1, PdfDocument.Open(result).PageCount);
+        Assert.Contains("/g255 ", Encoding.Latin1.GetString(result), StringComparison.Ordinal);
+    }
+
+    // A document of pages that share the content 3; the objects given start at 4.
+    private static byte[] Shared(int pages, string content, string page, params object[] objects) => RawPdf.Objects(
+    [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        $"<< /Type /Pages /Kids [{string.Concat(Enumerable.Range(4 + objects.Length, pages).Select(i => $"{i} 0 R "))}] /Count {pages} >>",
+        RawPdf.Stream("", RawPdf.Ascii(content)),
+        .. objects,
+        .. Enumerable.Repeat($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Contents 3 0 R {page} >>", pages),
+    ]);
+
     // A document of two pages, 3 and the last object; the objects given start at 5. Returns the first page alone.
     private static byte[] First(object[] objects, string content, string page) => PdfEditor.ExtractPages(PdfDocument.Open(RawPdf.Objects(
     [

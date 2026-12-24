@@ -2,7 +2,6 @@
 using LyraEuropa.Documents.Pdf.Forms;
 using LyraEuropa.Documents.Pdf.Objects;
 using LyraEuropa.Documents.Pdf.Reading;
-using LyraEuropa.Documents.Pdf.Text;
 
 namespace LyraEuropa.Documents.Pdf.Editing;
 
@@ -20,6 +19,7 @@ internal sealed class PageSurvey
     private readonly HashSet<PdfObject> _document = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<PdfObject> _attached = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<PdfDictionary> _structure = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<PdfDictionary> _outsideStructure = new(ReferenceEqualityComparer.Instance);
     private readonly PdfDictionary? _structureRoot;
 
     public PageSurvey(PdfDocument document)
@@ -37,6 +37,9 @@ internal sealed class PageSurvey
 
     /// <summary>The objects of the document.</summary>
     public PdfObjectStore Store { get; }
+
+    /// <summary>How many parents were read to tell the elements of the structure tree: each is read once.</summary>
+    internal int StructureSteps { get; private set; }
 
     /// <summary>Whether an object is a page, or belongs to the document rather than to a page.</summary>
     public bool IsOfDocument(PdfObject value) => _document.Contains(value) || (value is PdfDictionary dictionary && (IsNamed(dictionary, "Catalog") || IsStructure(dictionary)));
@@ -91,18 +94,20 @@ internal sealed class PageSurvey
         var path = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
         for (var element = value; element is not null; element = Store.Get<PdfDictionary>(element, "P"))
         {
+            StructureSteps++;
             if (element == _structureRoot || _structure.Contains(element))
             {
                 _structure.UnionWith(path);
                 return true;
             }
 
-            if (_structureRoot is null || !element.ContainsKey("S") || !path.Add(element))
+            if (_structureRoot is null || !element.ContainsKey("S") || _outsideStructure.Contains(element) || !path.Add(element))
             {
-                return false;
+                break;
             }
         }
 
+        _outsideStructure.UnionWith(path);
         return false;
     }
 }
@@ -118,7 +123,10 @@ internal sealed class PageSelection(PageSurvey survey, IReadOnlyCollection<PdfPa
         "SeparationInfo", "Tabs", "PresSteps", "UserUnit", "VP", "AF", "OutputIntents",
     };
 
+    private const int MaxFieldDepth = 32;
+
     private readonly HashSet<PdfObject> _attached = survey.AttachedTo(pages);
+    private ContentUse? _fieldUse;
     private readonly HashSet<PdfObject> _pages = new(pages.Select(p => p.Dictionary), ReferenceEqualityComparer.Instance);
 
     /// <summary>The objects of the document.</summary>
@@ -136,8 +144,26 @@ internal sealed class PageSelection(PageSurvey survey, IReadOnlyCollection<PdfPa
     /// <summary>The notes of a page.</summary>
     public IEnumerable<PdfDictionary> NotesOf(PdfPage page) => survey.NotesOf(page);
 
-    /// <summary>The names of the fonts the fields of the pages, and the form itself, write their values with.</summary>
-    public IEnumerable<string> FieldFonts() => _attached.OfType<PdfDictionary>().Append(FormTree.AcroForm(Store)).Select(field => Store.Get(field, "DA")).OfType<PdfString>()
-        .SelectMany(appearance => ContentStreamReader.Read(appearance.Bytes)).Where(o => o.Operator == "Tf").Select(o => o.Operands).Where(o => o.Count == 2)
-        .Select(o => o[0]).OfType<PdfName>().Select(name => name.Value).Distinct(StringComparer.Ordinal);
+    /// <summary>The resources a note, and the fields above it, write their values with.</summary>
+    public IEnumerable<PdfDictionary> ResourcesOf(PdfDictionary note)
+    {
+        var field = note;
+        for (var depth = 0; field is not null && depth < MaxFieldDepth; depth++, field = Store.Get<PdfDictionary>(field, "Parent"))
+        {
+            if (Store.Get<PdfDictionary>(field, "DR") is { } resources)
+            {
+                yield return resources;
+            }
+        }
+    }
+
+    /// <summary>What the default appearances of the fields of the pages, and of the form itself, use.</summary>
+    public ContentUse FieldUse => _fieldUse ??= ContentUse.Of([.. _attached.OfType<PdfDictionary>().Append(FormTree.AcroForm(Store))
+        .Select(entry => Store.Get(entry, "DA")).OfType<PdfString>().SelectMany(appearance => appearance.Bytes.Append((byte)'\n'))]);
+
+    /// <summary>The names of those of <paramref name="fonts"/> the fields of the pages, and the form itself, write their values
+    /// with: all of them when a default appearance cannot be read with certainty.</summary>
+    public IEnumerable<string> FieldFonts(PdfDictionary fonts) => FieldUse.ReadsAll
+        ? fonts.Entries.Select(e => e.Key)
+        : FieldUse.Names.Where(n => n.Category == "Font").Select(n => n.Name);
 }

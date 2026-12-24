@@ -83,7 +83,8 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
         return reference;
     }
 
-    // The content of the page, and the appearances of its notes, which use the resources of the page when they have none.
+    // The content of the page, and the appearances of its notes, which find what they lack in the resources of their field and
+    // of the page.
     private void Use(PdfPage page)
     {
         if (_selection is not { } selection || _used is not { } used)
@@ -92,9 +93,13 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
         }
 
         used.Page(page);
-        foreach (var appearance in selection.NotesOf(page).SelectMany(note => AnnotationAppearance.All(page.Store, note)))
+        foreach (var note in selection.NotesOf(page))
         {
-            used.Draw(appearance, page.Resources);
+            var outer = selection.ResourcesOf(note).Concat(page.Resources is { } resources ? [resources] : []).ToList();
+            foreach (var appearance in AnnotationAppearance.All(page.Store, note))
+            {
+                used.Draw(appearance, outer);
+            }
         }
     }
 
@@ -120,8 +125,8 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
             form.Set(key, Copy(store, source[key]!, NoPages, 0));
         }
 
-        var fonts = store.Get<PdfDictionary>(store.Get<PdfDictionary>(source, "DR"), "Font");
-        var used = selection.FieldFonts().Where(name => store.Get(fonts, name) is PdfDictionary).Aggregate(new PdfDictionary(), (d, name) => d.Set(name, Copy(store, fonts![name]!, NoPages, 0)));
+        var fonts = store.Get<PdfDictionary>(store.Get<PdfDictionary>(source, "DR"), "Font") ?? new PdfDictionary();
+        var used = selection.FieldFonts(fonts).Where(name => store.Get(fonts, name) is PdfDictionary).Aggregate(new PdfDictionary(), (d, name) => d.Set(name, Copy(store, fonts[name]!, NoPages, 0)));
         form.Set("DR", used.Entries.Count > 0 ? new PdfDictionary().Set("Font", used) : null);
         Drain();
         return form;
@@ -189,7 +194,7 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
                 CopyEntries(store, source, streamCopy, pages, depth);
                 if (_used?.IsContent(stream) == true)
                 {
-                    _used.Draw(stream, null);
+                    _used.Draw(stream);
                 }
 
                 return streamCopy;
@@ -251,10 +256,11 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
         }
     }
 
-    // The resources of a content, and the drawings of a font, take only what is used, once it is known.
+    // The resources of a content or of a field, and the drawings of a font, take only what is used, once it is known.
     private PdfReference? Limited(PdfObjectStore store, PdfDictionary source, string key) => key switch
     {
         "Resources" when _used?.IsModel(source) == false && store.Get(source, key) is PdfDictionary resources => _used.Copy(resources),
+        "DR" when _used is not null && _selection is not null && store.Get(source, key) is PdfDictionary resources => _used.Copy(resources, _selection.FieldUse),
         "CharProcs" when _used?.IsType3(source) == true => _used.Drawings(source),
         _ => null,
     };
