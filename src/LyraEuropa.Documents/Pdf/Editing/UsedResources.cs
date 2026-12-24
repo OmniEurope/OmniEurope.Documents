@@ -28,9 +28,6 @@ internal sealed class UsedResources(CountedObjects objects, ContentUses uses, Pd
     // The colour spaces every viewer knows: a content that names one lacks nothing.
     private static readonly HashSet<string> KnownSpaces = new(StringComparer.Ordinal) { "DeviceGray", "DeviceRGB", "DeviceCMYK", "Pattern", "G", "RGB", "CMYK" };
 
-    // What a file keeps of a Type 3 font takes longer to make than an entry to go through.
-    private const int StepsPerFont = 8;
-
     private readonly Dictionary<PdfDictionary, PdfReference> _resources = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<PdfDictionary, CategoryCopy> _categories = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<PdfDictionary, Type3Copy> _drawnFonts = new(ReferenceEqualityComparer.Instance);
@@ -474,7 +471,6 @@ internal sealed class UsedResources(CountedObjects objects, ContentUses uses, Pd
     {
         if (!_drawnFonts.TryGetValue(font, out var known))
         {
-            uses.Budget.Count(StepsPerFont);
             known = _drawnFonts[font] = new Type3Copy(uses.Type3(font), target.Add(new PdfDictionary()), new ResourceScope(objects.Get<PdfDictionary>(font, "Resources")));
             Add(known, _borrowedCodes);
         }

@@ -30,7 +30,7 @@ Notable changes to this project are documented here, following the Keep a Change
 - The work of one call of `PdfEditor.ExtractPages`, `RemovePages`, `Split` or `SplitByRanges`, all its new files together, is limited, so that a small file made on purpose cannot take
   minutes or all the memory: `InvalidDataException` beyond twenty million steps, and sixteen more for each byte of the document. Everything gone through is counted, copied or not, the
   first time too: an item of an array or an entry of a dictionary is a step, and so are a name of a content for each part that uses it, eight bytes given by each filter of a stream
-  read, eight words of a content, eight references followed, and 64 bytes of strings and streams copied. The limit grows when the caller asks for the same pages several times. The
+  read, eight words of a content, eight references followed, and 64 bytes of strings and streams copied; an object of a new file is eight steps. The limit grows when the caller asks for the same pages several times. The
   message says that what the pages share is the cause, and that fewer pages at a time can work.
 - One new file is also limited to two million lookups of the names of contents in the resources of others (`InvalidDataException` beyond). It takes thousands of pages, each with
   resources of its own, that draw the same contents naming hundreds of resources: 20,000 pages that show the 200 drawings of a Type 3 font without `/Resources`, all naming one image of

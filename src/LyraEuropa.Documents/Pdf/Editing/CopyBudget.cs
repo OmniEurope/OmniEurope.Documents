@@ -6,7 +6,8 @@ namespace LyraEuropa.Documents.Pdf.Editing;
 /// thousands of pages or parts. Everything the call goes through is counted, the first time too, by <see cref="CountedObjects"/>,
 /// through which it reads the document. The unit is the step: an item of an array or an entry of a dictionary gone through,
 /// copied or not; eight bytes given by any filter of a stream, or by none; eight words of a content; eight references followed;
-/// 64 bytes of a string or of the data of a stream copied; a name of a content looked up in the resources of another one.
+/// 64 bytes of a string or of the data of a stream copied; a name of a content looked up in the resources of another one. An object
+/// of a new file takes <see cref="StepsPerObject"/>.
 /// </summary>
 /// <param name="passes">How many times the pages asked for go through the document: the caller, not the document, asks for more
 /// than one.</param>
@@ -21,6 +22,9 @@ internal sealed class CopyBudget(int passes = 1, long fileLength = 0)
 
     /// <summary>How many steps more each byte of the document allows.</summary>
     public const int StepsPerByte = 16;
+
+    /// <summary>How many steps each object of a new file takes: it is kept with what it needs until the file is written.</summary>
+    public const int StepsPerObject = 8;
 
     // The parts of a step.
     private const int Step = 64;

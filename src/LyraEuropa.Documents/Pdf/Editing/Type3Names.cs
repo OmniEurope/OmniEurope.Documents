@@ -8,10 +8,14 @@ namespace LyraEuropa.Documents.Pdf.Editing;
 internal sealed class Type3Names
 {
     // What the names of the codes come from, and nothing else of the font: neither its widths nor the texts of its codes.
-    private static readonly string[] Named = ["Subtype", "BaseFont", "Encoding", "CharProcs", "FontDescriptor"];
+    private static readonly string[] Named = ["Subtype", "BaseFont", "Encoding", "CharProcs"];
 
     // Each drawing may be compared to the 256 letters of the encoding.
     private const int StepsPerDrawing = 16;
+
+
+    // The text the names are looked for in takes twice as much as the program.
+    private const int ReadingsOfProgram = 2;
 
     private readonly PdfDictionary? _drawings;
     private readonly Lazy<string?[]> _names;
@@ -31,22 +35,40 @@ internal sealed class Type3Names
         objects.Budget.Count(StepsPerDrawing * (long)drawings);
         objects.Items(objects.Get<PdfArray>(objects.Get(font, "Encoding") as PdfDictionary, "Differences"));
 
-        // Such a font has no program, but nothing prevents a file from giving it one, whose encoding is then read.
-        var descriptor = objects.Get<PdfDictionary>(font, "FontDescriptor");
-        if ((objects.Get<PdfStream>(descriptor, "FontFile") ?? objects.Get<PdfStream>(descriptor, "FontFile3")) is { } program)
-        {
-            objects.Read(program, out _);
-        }
-
         var named = new PdfDictionary();
         foreach (var key in Named)
         {
             named.Set(key, font[key]);
         }
 
+        // Such a font has no program, but nothing prevents a file from giving it one, whose encoding is then read.
+        var descriptor = objects.Get<PdfDictionary>(font, "FontDescriptor");
+        if (Array.Find(["FontFile", "FontFile3"], key => objects.Get<PdfStream>(descriptor, key) is not null) is { } program)
+        {
+            named.Set("FontDescriptor", Program(objects, objects.Get<PdfStream>(descriptor, program)!, program));
+        }
+
         // Only the names are kept: 256 at most.
         var decoder = new PdfFontDecoder(objects.Store, named);
         return [.. Enumerable.Range(0, 256).Select(code => decoder.GlyphName((uint)code))];
+    }
+
+    // A descriptor whose program is decoded already.
+    private static PdfDictionary? Program(CountedObjects objects, PdfStream program, string key)
+    {
+        if (objects.Read(program, out _) is not { } data)
+        {
+            return null;
+        }
+
+        objects.Budget.Read(ReadingsOfProgram * data.LongLength);
+        var decoded = new PdfStream(data);
+        foreach (var (name, value) in objects.Entries(program).Where(e => e.Key is not ("Filter" or "DecodeParms")))
+        {
+            decoded.Set(name, value);
+        }
+
+        return new PdfDictionary().Set(key, decoded);
     }
 
     /// <summary>The drawing with a name, or null.</summary>

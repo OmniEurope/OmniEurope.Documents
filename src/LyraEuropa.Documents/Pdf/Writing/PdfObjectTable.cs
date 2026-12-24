@@ -16,6 +16,9 @@ internal sealed class PdfObjectTable(int firstNumber = 1)
 
     public int FirstNumber => firstNumber;
 
+    /// <summary>Told each object added or reserved; it may throw to stop.</summary>
+    public Action? WhenAdded { get; init; }
+
     /// <summary>The objects added, with their numbers.</summary>
     public IEnumerable<(int Number, PdfObject Value)> Objects => _objects.Select((o, i) => (firstNumber + i, o ?? PdfNull.Instance));
 
@@ -23,12 +26,14 @@ internal sealed class PdfObjectTable(int firstNumber = 1)
 
     public PdfReference Add(PdfObject value)
     {
+        WhenAdded?.Invoke();
         _objects.Add(value);
         return new PdfReference(firstNumber + _objects.Count - 1, 0);
     }
 
     public PdfReference Reserve()
     {
+        WhenAdded?.Invoke();
         _objects.Add(null);
         return new PdfReference(firstNumber + _objects.Count - 1, 0);
     }

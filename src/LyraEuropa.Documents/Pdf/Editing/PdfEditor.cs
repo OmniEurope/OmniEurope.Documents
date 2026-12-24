@@ -63,7 +63,7 @@ public static class PdfEditor
     /// <exception cref="InvalidDataException">All the parts together take more than twenty million steps, and sixteen more for each
     /// byte of the document. A step is an item of an array or an entry of a dictionary gone through, copied or not; a name of a
     /// content, for each part that uses it; eight bytes given by each filter of a stream read, eight words of a content or eight
-    /// references followed; or 64 bytes of strings and streams copied. Or one part takes more lookups than
+    /// references followed; or 64 bytes of strings and streams copied. Each object of a new file takes eight. Or one part takes more lookups than
     /// <see cref="ExtractPages(PdfDocument, IEnumerable{int})"/> allows. Only what many pages share, or data that unpack to
     /// hundreds of times their size, can take so many; fewer pages at a time can work.</exception>
     public static IReadOnlyList<byte[]> Split(PdfDocument document, int pagesPerPart = 1)
@@ -125,7 +125,7 @@ public static class PdfEditor
 
     private static byte[] Build(List<(PdfPage Page, int? Rotate)> pages, PdfDocument metadataSource, PdfEncryptor? encryptor = null, PageSelection? selection = null)
     {
-        var table = new PdfObjectTable();
+        var table = new PdfObjectTable { WhenAdded = selection is null ? null : () => selection.Objects.Budget.Count(CopyBudget.StepsPerObject) };
         var catalog = table.Reserve();
         var tree = table.Reserve();
         var copier = Copier(table, selection);

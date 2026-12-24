@@ -75,6 +75,8 @@ public sealed class PdfCopyBudgetTests
             .. Enumerable.Repeat("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] >>", Pages),
             $"<< /Title ({new string('a', n)}) >>",
         ])).Replace("/Root 1 0 R", "/Root 1 0 R /Info 53 0 R", StringComparison.Ordinal))),
+        ["bytes of a program that is a text"] = n => Fonts("/CharProcs << /K0 53 0 R >> /Encoding << /Differences [97 /K0] >> /FontDescriptor << /FontFile 54 0 R >>", RawPdf.Stream("", new byte[n])),
+        ["objects of a new file"] = n => Document(_ => "/VP 53 0 R", null, [$"[{string.Concat(Enumerable.Range(54, n).Select(i => $"{i} 0 R "))}]", .. Enumerable.Repeat("0", n)]),
         ["bytes of a program fonts share"] = n => Fonts("/CharProcs << /K0 53 0 R >> /Encoding << /Differences [97 /K0] >> /FontDescriptor 54 0 R", "<< /Type /FontDescriptor /FontFile 55 0 R >>", RawPdf.Stream("/Filter [/Fl /Fl]", Flate([.. Flate(RawPdf.Ascii("0 ")), .. new byte[n]]))),
     };
 
@@ -142,7 +144,7 @@ public sealed class PdfCopyBudgetTests
     [InlineData("names of codes fonts share", 102.562)]
     [InlineData("states a content joined to others saves", 52.9375)]
     [InlineData("states a content joined to others restores", 60.6875)]
-    [InlineData("fields above a note", 226.25)]
+    [InlineData("fields above a note", 626.25)]
     [InlineData("text a field is written with", 7.0312)]
     [InlineData("states of an appearance", 241.748)]
     [InlineData("names of a form pages draw", 124.209)]
@@ -151,6 +153,8 @@ public sealed class PdfCopyBudgetTests
     [InlineData("letters of a resource", 1.6875)]
     [InlineData("letters of a drawing of a font", 1.5625)]
     [InlineData("letters of the title", 6.25)]
+    [InlineData("objects of a new file", 463.625)]
+    [InlineData("bytes of a program that is a text", 19.5312)]
     [InlineData("bytes of a program fonts share", 6.2566)]
     public void All_that_is_gone_through_costs(string shape, double expected)
     {
