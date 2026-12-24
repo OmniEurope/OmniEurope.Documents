@@ -47,6 +47,7 @@ internal sealed class UsedResources(CountedObjects objects, ContentUses uses, Pd
         }
 
         var written = new PdfDictionary();
+        uses.Budget.HoldDictionary(Categories.Length + 1);
         var reference = _resources[resources] = target.Add(written);
         foreach (var category in Categories)
         {
@@ -376,6 +377,7 @@ internal sealed class UsedResources(CountedObjects objects, ContentUses uses, Pd
         if (known.Names.Add(name))
         {
             uses.Budget.Write(name.Length);
+            uses.Budget.Hold(CopyBudget.HeldPerEntry);
             known.Written.Set(name, copy(value));
         }
 
@@ -461,6 +463,7 @@ internal sealed class UsedResources(CountedObjects objects, ContentUses uses, Pd
         if (!_categories.TryGetValue(entries, out var known))
         {
             var written = new PdfDictionary();
+            uses.Budget.HoldDictionary(0);
             known = _categories[entries] = new CategoryCopy(entries, written, target.Add(written));
         }
 
@@ -471,6 +474,7 @@ internal sealed class UsedResources(CountedObjects objects, ContentUses uses, Pd
     {
         if (!_drawnFonts.TryGetValue(font, out var known))
         {
+            uses.Budget.HoldDictionary(0);
             known = _drawnFonts[font] = new Type3Copy(uses.Type3(font), target.Add(new PdfDictionary()), new ResourceScope(objects.Get<PdfDictionary>(font, "Resources")));
             Add(known, _borrowedCodes);
         }
@@ -492,6 +496,7 @@ internal sealed class UsedResources(CountedObjects objects, ContentUses uses, Pd
         foreach (var (name, value) in font.NewDrawings(codes))
         {
             uses.Budget.Write(name.Length);
+            uses.Budget.Hold(CopyBudget.HeldPerEntry);
             written.Set(name, copy(value));
             if (objects.Resolve(value) is PdfStream procedure)
             {

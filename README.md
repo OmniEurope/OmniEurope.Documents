@@ -325,9 +325,25 @@ Every reader is bounded by default, sized for real office documents rather than 
   then work. The new files of a call are also limited to 512 MiB together, and four bytes more for each byte of the document, as
   they are all returned in memory and each holds again the images and fonts its pages share: a 300 KB logo on every page passes in a
   document of about 1,700 pages split page by page, and 3 MB of shared fonts in one of about 180 pages. Beyond, copy fewer pages at a
-  time, or put more pages in each file. A page asked for several times in one file is copied each time with all it shows, and
-  allows no more steps nor bytes: ask for it fewer times. `PdfEditor.Merge` has these limits only when a
-  document is given several times: for the steps of what it copies again, and for the size of the new file.
+  time, or put more pages in each file.
+- PDF pages asked for several times in one file (`PdfEditor.ExtractPages(document, "1-,1-")`): each time, a page is copied again
+  with all it shows, and allows no more steps nor bytes. The objects of these copies may also take 384 MiB of memory in one new file,
+  whatever the size of the document (`InvalidDataException` beyond); `SplitByRanges` makes its files one after the other, and each may
+  take as much. `PdfEditor.Merge` has these limits only when the same `PdfDocument` is given several
+  times: for the work and the memory of what it copies again, and for the size of the new file. To repeat a whole document, open it again for each copy: it is
+  then another document, without these limits, and what its pages share is written once for each copy. With 500 pages that share 1.2 MB
+  of fonts:
+
+  ```csharp
+  var once = PdfDocument.Open(bytes);
+  PdfEditor.Merge(once, once);                                       // refused: the fonts again for each of the 500 pages, 600 MB
+  PdfEditor.Merge(PdfDocument.Open(bytes), PdfDocument.Open(bytes)); // the fonts twice, a few MB
+  ```
+
+  To repeat some pages only, extract them once, then merge the file extracted, opened again for each copy. `Merge` keeps no form:
+  the fields are no longer part of one, and some viewers then do not draw them.
+- PDF redaction: a map from codes to text can give words to billions of codes in a few kilobytes. Those kept in the new file are searched for
+  the text removed up to eight million letters for a document; beyond, the pages are reported as holding content that was not checked.
 - Excel to CSV: `maxCells` bounds the used range written.
 
 ## Requirements

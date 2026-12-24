@@ -269,6 +269,64 @@ public sealed class PageCopyScaleTests
         Assert.InRange(allocated, 0, times * pages * each);
     }
 
+    // About a megabyte whose pages lead to one array of empty dictionaries: each copy of a page has the array again. The work allowed
+    // grows with the document, and these copies once took all the memory.
+    [Theory]
+    [InlineData(150, 200_000, true)]
+    [InlineData(150, 300_000, false)]
+    public void Pages_that_share_an_array_of_empty_dictionaries_are_not_copied_again_without_end(int pages, int items, bool isMerged)
+    {
+        const long most = 1L << 30;
+        var source = PdfDocument.Open(Shared(pages, "0 g", "/VP 4 0 R", $"[{string.Concat(Enumerable.Repeat("<<>>", items))}]"));
+        Assert.Equal(pages, PdfDocument.Open(PdfEditor.Merge(source)).PageCount);
+        Assert.Equal(pages, PdfDocument.Open(PdfEditor.ExtractPages(source, "1-")).PageCount);
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var refused = Assert.Throws<InvalidDataException>(() => isMerged ? PdfEditor.Merge(source, source) : PdfEditor.ExtractPages(source, "1-,1-"));
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Contains("asked for too many times", refused.Message, StringComparison.Ordinal);
+        Assert.InRange(allocated, 0, most);
+    }
+
+    // Documents of text with links, each file with all the pages several times: what is copied again is held for one file only.
+    [Theory]
+    [InlineData(120, 2, 300, 20)]
+    [InlineData(40, 5, 300, 10)]
+    [InlineData(40, 2, 1000, 20)]
+    [InlineData(12, 2, 3000, 20)]
+    public void Many_files_that_each_have_the_pages_several_times_are_made(int files, int times, int pages, int links)
+    {
+        var note = 6 + pages;
+        var source = PdfDocument.Open(RawPdf.Objects(
+        [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            $"<< /Type /Pages /Kids [{string.Concat(Enumerable.Range(6, pages).Select(i => $"{i} 0 R "))}] /Count {pages} >>",
+            RawPdf.Stream("", RawPdf.Ascii("BT /F1 9 Tf (words) Tj ET")),
+            "<< /Font << /F1 5 0 R >> >>",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            .. Enumerable.Range(0, pages).Select(i => $"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 99 99] /Contents 3 0 R /Resources 4 0 R /Annots [{string.Concat(Enumerable.Range(note + (i * links), links).Select(n => $"{n} 0 R "))}] >>"),
+            .. Enumerable.Range(0, pages * links).Select(i => $"<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] /Border [0 0 0] /F 4 /A << /Type /Action /S /URI /URI (https://example.org/{i}) >> >>"),
+        ]));
+        var range = string.Join(',', Enumerable.Repeat("1-", times));
+
+        var made = PdfEditor.SplitByRanges(source, Enumerable.Repeat(range, files));
+
+        Assert.Equal(files, made.Count);
+        Assert.All(made, file => Assert.Equal(made[0].Length, file.Length));
+        Assert.Equal(times * pages, PdfDocument.Open(made[^1]).PageCount);
+    }
+
+    // The bytes of the name are six times as many in the file: counted only when copied, two gigabytes of it were written.
+    [Fact]
+    public void A_page_asked_for_again_with_a_name_that_is_longer_once_written_is_refused()
+    {
+        var name = new string('\u00e9', 1_000_000);
+        var source = PdfDocument.Open(Shared(1, "0 g", "/VP 4 0 R", $"[/{name}]"));
+
+        Assert.Contains("MiB together", Assert.Throws<InvalidDataException>(() => PdfEditor.ExtractPages(source, Enumerable.Repeat(1, 450))).Message, StringComparison.Ordinal);
+    }
+
     // A document of pages that share the content 3; the objects given start at 4.
     private static byte[] Shared(int pages, string content, string page, params object[] objects) => RawPdf.Objects(
     [

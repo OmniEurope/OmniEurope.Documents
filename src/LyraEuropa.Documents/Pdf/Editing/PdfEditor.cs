@@ -10,7 +10,8 @@ namespace LyraEuropa.Documents.Pdf.Editing;
 /// Page-level operations that produce a new PDF: merge, extract (in any order, so also reorder),
 /// split, remove, rotate. Pages keep their content, resources, annotations and inherited attributes;
 /// document-level structures that name pages (outline, forms, tagged structure) are not carried over, but for the
-/// form fields shown on the pages a file made of some of them keeps.
+/// form fields shown on the pages a file made of some of them keeps. The order the values of these fields are calculated in (<c>/CO</c>)
+/// and what the form says of its signatures (<c>/SigFlags</c>) are not kept.
 /// A file made of some pages of a document (<see cref="ExtractPages(PdfDocument, IEnumerable{int})"/>, <see cref="RemovePages"/>,
 /// <see cref="Split"/>, <see cref="SplitByRanges"/>) holds only what these pages use: no resource, note, field, value or
 /// attached file of the others. What a page kept shares stays whole: a font (its letters, not the texts that use it), a
@@ -28,7 +29,9 @@ public static class PdfEditor
 {
     /// <summary>Concatenates the pages of <paramref name="documents"/>; metadata comes from the first.</summary>
     /// <exception cref="InvalidDataException">A document is given several times, and what is copied again takes more steps, or the new
-    /// file more bytes, than <see cref="Split"/> allows. Without such a repetition there is no limit.</exception>
+    /// file more bytes, than <see cref="Split"/> allows, or more memory than <see cref="ExtractPages(PdfDocument, IEnumerable{int})"/> does. Without
+    /// such a repetition there is no limit: opened again for each copy (<see cref="PdfDocument.Open(byte[], string?)"/>), it is another
+    /// document, and what its pages share is written once for each.</exception>
     public static byte[] Merge(params IEnumerable<PdfDocument> documents)
     {
         ArgumentNullException.ThrowIfNull(documents);
@@ -51,7 +54,9 @@ public static class PdfEditor
     /// <exception cref="InvalidDataException">Copying the pages takes more steps, or more bytes, than <see cref="Split"/> allows, or more than two
     /// million lookups of the names of contents in the resources of others: thousands of pages, each with resources of its own,
     /// draw the same contents, which name hundreds of resources. Fewer pages at a time can work. A page that repeats is copied each
-    /// time with all it shows, and takes 32 steps more; it allows no more steps nor bytes, so that asking for it fewer times can work.</exception>
+    /// time with all it shows, and takes 32 steps more; it allows no more steps nor bytes, and the objects copied again may take 384 MiB of
+    /// memory, whatever the size of the document, so that asking for it fewer times can work. So can <see cref="Merge"/>, given a file of
+    /// the pages opened again for each copy.</exception>
     public static byte[] ExtractPages(PdfDocument document, IEnumerable<int> pageNumbers)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -62,12 +67,15 @@ public static class PdfEditor
     // One file for each list of pages, all within one budget.
     private static List<byte[]> Extract(PdfDocument document, List<List<PdfPage>> parts, CopyBudget? budget = null)
     {
-        var repeated = parts.Sum(pages => pages.Count - pages.Distinct().Count());
-        budget ??= CopyBudget.For(parts.Sum(p => p.Count), document.PageCount, document.Store.FileLength, repeated);
-        budget.Repeat(repeated);
+        static int Repeated(List<PdfPage> pages) => pages.Count - pages.Distinct().Count();
+        budget ??= CopyBudget.For(parts.Sum(p => p.Count), document.PageCount, document.Store.FileLength, parts.Sum(Repeated));
         var survey = new PageSurvey(document, budget);
         using var buffer = new MemoryStream();
-        return parts.ConvertAll(pages => Build(pages.ConvertAll(p => (p, (int?)null)), document, selection: new PageSelection(survey, pages), buffer: buffer, budget: budget));
+        return parts.ConvertAll(pages =>
+        {
+            budget.Repeat(Repeated(pages));
+            return Build(pages.ConvertAll(p => (p, (int?)null)), document, selection: new PageSelection(survey, pages), buffer: buffer, budget: budget);
+        });
     }
 
     /// <summary>A new PDF with the pages of a range expression such as <c>1-3,5,8-</c>.</summary>
@@ -95,7 +103,9 @@ public static class PdfEditor
 
     /// <summary>One PDF per range expression (<c>"1-2", "3-"</c>).</summary>
     /// <exception cref="InvalidDataException">The parts take more lookups, steps or bytes than <see cref="Split"/> allows; ranges
-    /// that overlap are allowed as many more steps, and bytes for each byte of the document, as they go through it.</exception>
+    /// that overlap are allowed as many more steps, and bytes for each byte of the document, as they go through it. Or a range asks for
+    /// the same pages several times (<c>"1-,1-"</c>), and the objects copied again for it take more than 384 MiB of memory: this limit is that of
+    /// <see cref="ExtractPages(PdfDocument, IEnumerable{int})"/>, for each part and not for all together, as they are made one after the other.</exception>
     public static IReadOnlyList<byte[]> SplitByRanges(PdfDocument document, params IEnumerable<string> ranges)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -141,7 +151,7 @@ public static class PdfEditor
 
     private static byte[] Build(List<(PdfPage Page, int? Rotate)> pages, PdfDocument metadataSource, PdfEncryptor? encryptor = null, PageSelection? selection = null, MemoryStream? buffer = null, CopyBudget? budget = null)
     {
-        var table = new PdfObjectTable { WhenAdded = budget is null ? null : () => budget.Count(selection is not null || budget.IsRepeating ? CopyBudget.StepsPerObject : 0) };
+        var table = new PdfObjectTable { WhenAdded = budget is null ? null : () => budget.AddObject(isFree: selection is null) };
         var catalog = table.Reserve();
         var tree = table.Reserve();
         var copier = Copier(table, selection);
@@ -157,7 +167,7 @@ public static class PdfEditor
 
         var kids = new List<PdfObject>();
         var copied = new HashSet<PdfPage>();
-        var repeats = new List<PdfObjectCopier>();
+        var fields = new List<PdfObject>();
         foreach (var (page, rotate) in pages)
         {
             if (copied.Add(page))
@@ -166,20 +176,20 @@ public static class PdfEditor
                 continue;
             }
 
-            // A page used twice must be two page objects; the links of the second lead to the same pages as those of the first.
+            // A page used twice must be two page objects; the links of the second lead to the same pages as those of the first, and what
+            // names a field of another page, to that field. Its fields are copied at once: what copies a page again is not kept.
             budget!.IsRepeating = true;
             var again = Copier(table, selection);
-            again.Repeat(page, NumberOf(page), numbers, selection?.Objects ?? new CountedObjects(page.Store, budget));
+            again.Repeat(page, NumberOf(page), numbers, copier, selection?.Objects ?? new CountedObjects(page.Store, budget));
             kids.Add(again.CopyPage(page, tree, bySource[page.Store], rotate));
+            fields.AddRange(again.CopyOwnFields());
             budget.IsRepeating = false;
-            if (selection?.Form is not null)
-            {
-                repeats.Add(again);
-            }
         }
 
+        var form = Form(copier, fields);
+        copier.CopyPending();
         table.Set(tree, new PdfDictionary().SetName("Type", "Pages").Set("Kids", new PdfArray(kids)).SetNumber("Count", kids.Count));
-        table.Set(catalog, new PdfDictionary().SetName("Type", "Catalog").Set("Pages", tree).Set("AcroForm", Form(copier, repeats, budget)));
+        table.Set(catalog, new PdfDictionary().SetName("Type", "Catalog").Set("Pages", tree).Set("AcroForm", form));
 
         return Write(table, catalog, metadataSource, encryptor, buffer, budget);
     }
@@ -198,23 +208,16 @@ public static class PdfEditor
         // A large file is not copied again and again while the buffer grows: there is room for its strings and streams, and some for the rest.
         var data = budget?.Copied ?? 0;
         output.Capacity = (int)Math.Clamp(data + (data / 16) + 1024, output.Capacity, Array.MaxLength);
-        var file = table.ToArray(output, catalog, table.Add(information), encryptor);
+        var file = table.ToArray(output, catalog, table.Add(information), encryptor, budget is null ? null : budget.Check);
         budget?.Finish(file.LongLength);
         return file;
     }
 
-    // A page taken twice has its fields twice, under the same names.
-    private static PdfDictionary? Form(PdfObjectCopier copier, List<PdfObjectCopier> repeats, CopyBudget? budget)
+    // A page taken twice has its fields twice, under the same names: those of its other copies come last.
+    private static PdfDictionary? Form(PdfObjectCopier copier, List<PdfObject> repeated)
     {
         var form = copier.CopyForm();
-        if (form is null || repeats.Count == 0)
-        {
-            return form;
-        }
-
-        budget!.IsRepeating = true;
-        ((PdfArray)form["Fields"]!).Items.AddRange(repeats.SelectMany(again => again.CopyOwnFields()));
-        budget.IsRepeating = false;
+        (form?["Fields"] as PdfArray)?.Items.AddRange(repeated);
         return form;
     }
 

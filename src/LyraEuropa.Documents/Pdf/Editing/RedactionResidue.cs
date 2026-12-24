@@ -31,6 +31,12 @@ internal sealed class RedactionResidue(PdfObjectStore store, PdfObjectTable tabl
 
     private static readonly HashSet<string> Media = new(StringComparer.Ordinal) { "Sound", "Movie", "Screen", "RichMedia", "3D" };
 
+    /// <summary>How many letters of words the maps from codes to text of a document may have checked together: those of sixty fonts
+    /// that give a character of two to each of their 65,536 codes, the most a font has.</summary>
+    internal const long MaxLetters = 8 << 20;
+
+    private long _letters;
+
     private readonly HashSet<int> _visited = [];
     private readonly Stack<Item> _pending = new();
 
@@ -232,16 +238,28 @@ internal sealed class RedactionResidue(PdfObjectStore store, PdfObjectTable tabl
                 break;
             case RedactionStreamKind.CharacterMap when Decoded(stream, item.Page) is { } map:
                 // A code can stand for a whole word in the map from codes to text.
-                foreach (var text in PdfCMap.Parse(map).Texts.Where(text => text.Length > 1))
-                {
-                    context.Check(text, item.Page);
-                }
-
+                CheckWords(PdfCMap.Parse(map), item.Page);
                 break;
             case RedactionStreamKind.Unknown when Decoded(stream, item.Page) is { } data:
                 CheckAll(data, item.Page);
                 context.Gaps.Add(RedactGapCodes.RedactUncheckedContent, item.Page);
                 break;
+        }
+    }
+
+    // A map of a few kilobytes can give a word to billions of codes: past the limit, it is a text not checked.
+    private void CheckWords(PdfCMap map, int page)
+    {
+        foreach (var word in map.Words)
+        {
+            _letters += word.Length;
+            if (_letters > MaxLetters)
+            {
+                context.Gaps.Add(RedactGapCodes.RedactUncheckedContent, page);
+                return;
+            }
+
+            context.Check(word, page);
         }
     }
 

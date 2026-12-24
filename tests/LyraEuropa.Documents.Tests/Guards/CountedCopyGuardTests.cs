@@ -18,7 +18,7 @@ public sealed class CountedCopyGuardTests
         // The operands of a content, counted while they are read.
         "foreach (var item in array.Items)",
         // What a copy that nothing limits reads, and the two methods that count.
-        "return new PdfArray((_selection?.ItemsOf(array) ?? _objects?.Items(array) ?? array.Items).Where(item => !Purged(store, item)).Select(item => Copy(store, item, pages, depth + 1)));",
+        "var arrayCopy = new PdfArray((_selection?.ItemsOf(array) ?? _objects?.Items(array) ?? array.Items).Where(item => !Purged(store, item)).Select(item => Copy(store, item, pages, depth + 1)));",
         "private IReadOnlyList<KeyValuePair<string, PdfObject>> Entries(PdfDictionary dictionary) => _objects?.Entries(dictionary) ?? dictionary.Entries;",
         "private PdfObject? Resolve(PdfObjectStore store, PdfObject? value) => _objects is null ? store.Resolve(value) : _objects.Resolve(value);",
         // Data counted on the line before.

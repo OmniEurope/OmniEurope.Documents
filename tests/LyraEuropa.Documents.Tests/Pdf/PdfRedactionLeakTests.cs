@@ -418,6 +418,21 @@ public sealed class PdfRedactionLeakTests
         Assert.Equal(["RedactUnreadableContentKept"], result.GapDetails.Select(g => g.Code));
     }
 
+    // Each line gives a word of a thousand letters to 65,536 codes: no more of them is searched than the limit, and it is said.
+    [Theory]
+    [InlineData(8000, false)]
+    [InlineData(65_536, true)]
+    public void A_map_that_gives_too_many_words_to_codes_is_reported(int codes, bool isReported)
+    {
+        var map = Raw("", $"1 begincodespacerange <0000> <FFFF> endcodespacerange 1 beginbfrange <0000> <{codes - 1:X4}> <{string.Concat(Enumerable.Repeat("0058", 1000))}> endbfrange");
+        var source = TwoPages(SecretText, "BT /F1 12 Tf 10 100 Td (Public) Tj ET BT /F2 9 Tf 10 50 Td (x) Tj ET", "<< /Font << /F1 7 0 R /F2 9 0 R >> >>",
+            [map, "<< /Type /Font /Subtype /Type1 /BaseFont /Courier /ToUnicode 8 0 R >>"]);
+
+        var result = Redact(source);
+
+        Assert.Equal(isReported ? ["RedactUncheckedContent"] : [], result.GapDetails.Select(g => g.Code));
+    }
+
     [Theory]
     [InlineData("<x a='TOPSECRET'/>", true)]
     [InlineData("not xml, TOPSECRET", true)]
