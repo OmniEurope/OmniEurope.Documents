@@ -164,7 +164,12 @@ public sealed class PdfArray : PdfObject
 /// <summary>A dictionary with name keys, in insertion order.</summary>
 public class PdfDictionary : PdfObject
 {
+    // Above this many entries, their positions are kept by key: files hold dictionaries of a hundred thousand names, each
+    // looked up. The positions change only when an entry does, so that any number of threads may read them.
+    private const int MaxScanned = 16;
+
     private readonly List<KeyValuePair<string, PdfObject>> _entries = [];
+    private Dictionary<string, int>? _positions;
 
     /// <summary>The entries, keys without slash.</summary>
     public IReadOnlyList<KeyValuePair<string, PdfObject>> Entries => _entries;
@@ -172,22 +177,23 @@ public class PdfDictionary : PdfObject
     /// <summary>The value of a key, or null.</summary>
     public PdfObject? this[string key]
     {
-        get => _entries.Find(e => e.Key == key).Value;
+        get => Find(key) is >= 0 and var index ? _entries[index].Value : null;
         set => Set(key, value);
     }
 
     /// <summary>True when the key exists.</summary>
-    public bool ContainsKey(string key) => _entries.Exists(e => e.Key == key);
+    public bool ContainsKey(string key) => Find(key) >= 0;
 
     /// <summary>Sets or (with null) removes a key; returns this dictionary.</summary>
     public PdfDictionary Set(string key, PdfObject? value)
     {
-        var index = _entries.FindIndex(e => e.Key == key);
+        var index = Find(key);
         if (value is null)
         {
             if (index >= 0)
             {
                 _entries.RemoveAt(index);
+                KeepPositions();
             }
 
             return this;
@@ -200,6 +206,14 @@ public class PdfDictionary : PdfObject
         else
         {
             _entries.Add(new KeyValuePair<string, PdfObject>(key, value));
+            if (_positions is null)
+            {
+                KeepPositions();
+            }
+            else
+            {
+                _positions[key] = _entries.Count - 1;
+            }
         }
 
         return this;
@@ -212,7 +226,17 @@ public class PdfDictionary : PdfObject
     public PdfDictionary SetNumber(string key, double value) => Set(key, value == Math.Floor(value) && Math.Abs(value) < 1e15 ? PdfNumber.Of((long)value) : PdfNumber.Of(value));
 
     /// <summary>Removes a key.</summary>
-    public bool Remove(string key) => _entries.RemoveAll(e => e.Key == key) > 0;
+    public bool Remove(string key)
+    {
+        var isKnown = ContainsKey(key);
+        Set(key, null);
+        return isKnown;
+    }
+
+    private int Find(string key) => _positions is null ? _entries.FindIndex(e => e.Key == key) : _positions.GetValueOrDefault(key, -1);
+
+    private void KeepPositions() =>
+        _positions = _entries.Count > MaxScanned ? _entries.Index().ToDictionary(e => e.Item.Key, e => e.Index, StringComparer.Ordinal) : null;
 }
 
 /// <summary>A stream: a dictionary and its (encoded) data.</summary>

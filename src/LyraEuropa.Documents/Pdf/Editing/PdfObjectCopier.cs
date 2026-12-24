@@ -95,9 +95,12 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
         used.Page(page);
         foreach (var note in selection.NotesOf(page))
         {
+            // Pages may share their notes, and notes their appearances, by the thousand.
+            selection.Budget.Count(1);
             var outer = selection.ResourcesOf(note).Concat(page.Resources is { } resources ? [resources] : []).ToList();
             foreach (var appearance in AnnotationAppearance.All(page.Store, note))
             {
+                selection.Budget.Count(1 + outer.Count);
                 used.Draw(appearance, outer);
             }
         }
@@ -126,6 +129,7 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
         }
 
         var fonts = store.Get<PdfDictionary>(store.Get<PdfDictionary>(source, "DR"), "Font") ?? new PdfDictionary();
+        selection.Budget.Count(selection.FieldUse.ReadsAll ? fonts.Entries.Count : selection.FieldUse.Names.Count);
         var used = selection.FieldFonts(fonts).Where(name => store.Get(fonts, name) is PdfDictionary).Aggregate(new PdfDictionary(), (d, name) => d.Set(name, Copy(store, fonts[name]!, NoPages, 0)));
         form.Set("DR", used.Entries.Count > 0 ? new PdfDictionary().Set("Font", used) : null);
         Drain();
@@ -203,7 +207,7 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
                 CopyEntries(store, dictionary, dictionaryCopy, pages, depth);
                 return dictionaryCopy;
             case PdfArray array:
-                return new PdfArray(array.Items.Where(item => !Purged(store, item)).Select(item => Copy(store, item, pages, depth + 1)));
+                return new PdfArray((_selection?.ItemsOf(array) ?? array.Items).Where(item => !Purged(store, item)).Select(item => Copy(store, item, pages, depth + 1)));
             default:
                 return value;
         }

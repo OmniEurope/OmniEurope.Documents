@@ -1,22 +1,32 @@
 // SPDX-License-Identifier: EUPL-1.2
+using System.Collections.Concurrent;
 using LyraEuropa.Documents.Pdf.Objects;
 
 namespace LyraEuropa.Documents.Pdf.Reading;
 
 /// <summary>
 /// The objects of a parsed PDF: resolves references (directly, through object streams, or by repair when an
-/// offset is wrong), decrypts strings and streams, and decodes stream data.
+/// offset is wrong), decrypts strings and streams, and decodes stream data. Several threads may read it at once: an
+/// object is loaded by one thread at a time, and does not change once loaded.
 /// </summary>
 internal sealed class PdfObjectStore
 {
     private const int MaxResolveDepth = 32;
     private readonly byte[] _data;
     private readonly Dictionary<int, XrefEntry> _entries;
-    private readonly Dictionary<int, PdfObject> _cache = [];
+
+    // The objects loaded, null for one the file announces but does not hold: looking for it takes reading the whole file.
+    private readonly ConcurrentDictionary<int, PdfObject?> _cache = [];
+
+    // Held while an object is loaded, with all it needs: what follows belongs to the thread that holds it. An object being
+    // loaded is missing for what it needs itself (a cycle), never for another thread, which waits.
+    private readonly Lock _loading = new();
     private readonly Dictionary<int, (int[] Numbers, int[] Offsets, byte[] Data)> _objectStreams = [];
     private readonly HashSet<int> _resolving = [];
     private PdfSecurity? _security;
     private PdfReference? _encryptReference;
+    private readonly bool _isOpen;
+    private int _streamReads;
 
     public PdfObjectStore(byte[] data, string? password)
     {
@@ -37,6 +47,7 @@ internal sealed class PdfObjectStore
         }
 
         Catalog = Resolve(Trailer["Root"]) as PdfDictionary ?? FindCatalog() ?? throw new InvalidDataException("The PDF has no document catalog.");
+        _isOpen = true;
     }
 
     public PdfDictionary Trailer { get; }
@@ -109,13 +120,16 @@ internal sealed class PdfObjectStore
     public byte[] DecodeBytes(PdfStream stream) => Decode(stream).Data;
 
     /// <summary>How many times <see cref="ReadBytes"/> decoded a stream.</summary>
-    internal int StreamReads { get; private set; }
+    internal int StreamReads => _streamReads;
+
+    /// <summary>How many times the whole file was searched for an object that is not where the file says.</summary>
+    internal int Searches { get; private set; }
 
     /// <summary>The bytes of a stream as far as they can be read, null when they cannot;
     /// <paramref name="whole"/> is false when some are missing.</summary>
     public byte[]? ReadBytes(PdfStream stream, out bool whole)
     {
-        StreamReads++;
+        Interlocked.Increment(ref _streamReads);
         try
         {
             var data = Decode(stream, out var damaged).Data;
@@ -137,6 +151,14 @@ internal sealed class PdfObjectStore
             return cached;
         }
 
+        lock (_loading)
+        {
+            return _cache.TryGetValue(number, out cached) ? cached : LoadFirst(number);
+        }
+    }
+
+    private PdfObject? LoadFirst(int number)
+    {
         if (!_resolving.Add(number))
         {
             return null;
@@ -150,7 +172,10 @@ internal sealed class PdfObjectStore
             }
 
             var value = LoadUncached(number);
-            if (value is not null)
+
+            // Missing while another object is loaded, it may be so only because of a cycle; while the file is opened, because
+            // not all it holds is known yet.
+            if (value is not null || (_isOpen && _resolving.Count == 1))
             {
                 _cache[number] = value;
             }
@@ -207,6 +232,7 @@ internal sealed class PdfObjectStore
     // A wrong offset: look for the object header anywhere in the file.
     private long FindHeader(int number)
     {
+        Searches++;
         var marker = System.Text.Encoding.ASCII.GetBytes($"{number} 0 obj");
         var index = _data.AsSpan().LastIndexOf(marker);
         while (index > 0 && _data[index - 1] is >= (byte)'0' and <= (byte)'9')

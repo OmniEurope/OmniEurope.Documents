@@ -19,6 +19,8 @@ namespace LyraEuropa.Documents.Pdf.Editing;
 /// or doubtful, too deep a nesting. A content whose own resources lack a name keeps what this name leads to in those of
 /// everything that draws it, as viewers may look there.
 /// The title, author and other information of the document are kept.
+/// Telling what the pages use is limited, as a small file can ask for hours of it: see the exception of each method. What is
+/// read once costs nothing, whatever the size of the document.
 /// The output is encrypted only by <see cref="Encrypt"/>.
 /// </summary>
 public static class PdfEditor
@@ -38,39 +40,50 @@ public static class PdfEditor
 
     /// <summary>A new PDF with the given 1-based pages, in the given order (pages may repeat).</summary>
     /// <exception cref="InvalidDataException">Telling what the pages use takes more than two million lookups: thousands of pages,
-    /// each with resources of its own, draw the same contents, which name hundreds of resources.</exception>
+    /// each with resources of its own, draw the same contents, which name hundreds of resources. Or it takes more than twenty
+    /// million steps, as <see cref="Split"/> counts them.</exception>
     public static byte[] ExtractPages(PdfDocument document, IEnumerable<int> pageNumbers)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(pageNumbers);
-        return Extract(new Lazy<PageSurvey>(() => new PageSurvey(document)), document, pageNumbers);
+        return Extract(document, [pageNumbers.Select(document.GetPage).ToList()])[0];
     }
 
-    private static byte[] Extract(Lazy<PageSurvey> survey, PdfDocument document, IEnumerable<int> pageNumbers)
+    // One file for each list of pages, all within one budget.
+    private static List<byte[]> Extract(PdfDocument document, List<List<PdfPage>> parts, CopyBudget? budget = null)
     {
-        var pages = pageNumbers.Select(document.GetPage).ToList();
-        return Build(pages.Select(p => (p, (int?)null)).ToList(), document, selection: new PageSelection(survey.Value, pages));
+        var survey = new PageSurvey(document, budget ?? CopyBudget.For(parts.Sum(p => p.Count), document.PageCount));
+        return parts.ConvertAll(pages => Build(pages.ConvertAll(p => (p, (int?)null)), document, selection: new PageSelection(survey, pages)));
     }
 
     /// <summary>A new PDF with the pages of a range expression such as <c>1-3,5,8-</c>.</summary>
     public static byte[] ExtractPages(PdfDocument document, string ranges) => ExtractPages(document, PageRanges.Parse(ranges, document.PageCount));
 
     /// <summary>One PDF per group of <paramref name="pagesPerPart"/> pages.</summary>
+    /// <exception cref="InvalidDataException">A part takes more than two million lookups (see
+    /// <see cref="ExtractPages(PdfDocument, IEnumerable{int})"/>), or all the parts together more than twenty million steps. A step
+    /// is a name of a content looked up again for another page or part, a note of a page or a field above it, or eight bytes of a
+    /// content that pages join to one of their own, read again. A form that names a thousand resources can be shared by fifteen
+    /// thousand pages, and 50 KB of content joined to their own by three thousand.</exception>
     public static IReadOnlyList<byte[]> Split(PdfDocument document, int pagesPerPart = 1)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentOutOfRangeException.ThrowIfLessThan(pagesPerPart, 1);
-        var survey = new Lazy<PageSurvey>(() => new PageSurvey(document));
-        return Enumerable.Range(1, document.PageCount).Chunk(pagesPerPart).Select(chunk => Extract(survey, document, chunk)).ToList();
+        return SplitWithin(document, pagesPerPart, null);
     }
 
+    /// <summary>Splits a document within <paramref name="budget"/>, that of any call when null.</summary>
+    internal static IReadOnlyList<byte[]> SplitWithin(PdfDocument document, int pagesPerPart, CopyBudget? budget) =>
+        Extract(document, document.Pages.Chunk(pagesPerPart).Select(pages => pages.ToList()).ToList(), budget);
+
     /// <summary>One PDF per range expression (<c>"1-2", "3-"</c>).</summary>
+    /// <exception cref="InvalidDataException">The parts take more lookups or steps than <see cref="Split"/> allows; ranges that
+    /// overlap are allowed as many steps more as they go through the document.</exception>
     public static IReadOnlyList<byte[]> SplitByRanges(PdfDocument document, params IEnumerable<string> ranges)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(ranges);
-        var survey = new Lazy<PageSurvey>(() => new PageSurvey(document));
-        return ranges.Select(r => Extract(survey, document, PageRanges.Parse(r, document.PageCount))).ToList();
+        return Extract(document, ranges.Select(r => PageRanges.Parse(r, document.PageCount).Select(document.GetPage).ToList()).ToList());
     }
 
     /// <summary>A new PDF without the given 1-based pages.</summary>

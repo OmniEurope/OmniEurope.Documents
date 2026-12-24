@@ -54,6 +54,10 @@ regular expression finds spaced-out letters only as they are written.) A text th
 accents, or by its case when you do not ignore it, is reported, not redacted. Give `Redact` the areas `FindText` found with
 the same `PdfDocument`: a page too large to be read whole is then reported.
 
+One `PdfDocument` can be used by several threads at the same time (text, images, rendering, form fields, `PdfEditor`,
+`PdfRedactor`, `PdfCompressor`): nothing changes it, and each thread gets what it would get alone. Do not change the byte
+array it was opened from meanwhile.
+
 By default (`PdfRedactionOptions.KeepOnlyDisplayedContent`), the new file is made again from what drawing the pages takes,
 and nothing else is copied, whether it resembles the removed text or not. The pages look the same outside the areas.
 The reader loses, each kind with a gap whose code ends in `Removed`:
@@ -315,6 +319,8 @@ Every reader is bounded by default, sized for real office documents rather than 
   of at most 200 for parts over 1 MiB. A service accepting uploads should pass lower limits, for example
   `XlsxWorkbook.Load(stream, new PackageLimits { MaxPartSize = 32L << 20, MaxTotalSize = 128L << 20 })`.
 - PDF: `PdfDocument.Open(stream)` reads at most 1 GiB; `PdfDocument.Open(stream, password, maxLength)` sets the limit.
+- PDF pages copied (`PdfEditor.ExtractPages`, `RemovePages`, `Split`, `SplitByRanges`): two million lookups for one new
+  file, twenty million for a whole call (`InvalidDataException` beyond), counted only for what pages or parts share.
 - Excel to CSV: `maxCells` bounds the used range written.
 
 ## Requirements

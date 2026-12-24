@@ -22,18 +22,25 @@ internal sealed class PageSurvey
     private readonly HashSet<PdfDictionary> _outsideStructure = new(ReferenceEqualityComparer.Instance);
     private readonly PdfDictionary? _structureRoot;
 
-    public PageSurvey(PdfDocument document)
+    // From how many items an array is not read whole again for each part.
+    private const int LongArray = 64;
+
+    private readonly Dictionary<PdfArray, NoteItems> _noteItems = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>Reads <paramref name="document"/> to copy pages of it within <paramref name="budget"/>.</summary>
+    public PageSurvey(PdfDocument document, CopyBudget? budget = null)
     {
         Store = document.Store;
-        Uses = new ContentUses(Store);
+        Uses = new ContentUses(Store, budget ?? new CopyBudget());
         var catalog = Store.Catalog;
         _structureRoot = Store.Get<PdfDictionary>(catalog, "StructTreeRoot");
         _document.Add(catalog);
         _document.UnionWith(DocumentEntries.Select(key => Store.Get(catalog, key)).OfType<PdfObject>());
         _document.UnionWith(Items(Store.Get(catalog, "Threads")));
         _document.UnionWith(document.Pages.Select(p => p.Dictionary));
-        Follow(Items(Store.Get(Store.Get<PdfDictionary>(catalog, "Pages"), "Kids")), _document, node => Items(Store.Get(node, "Kids")));
-        Follow(document.Pages.SelectMany(NotesOf).Concat(Items(Store.Get(FormTree.AcroForm(Store), "Fields"))), _attached, Relatives);
+        Follow([Store.Get<PdfArray>(Store.Get<PdfDictionary>(catalog, "Pages"), "Kids")], _document, node => [Store.Get<PdfArray>(node, "Kids")]);
+        Follow(document.Pages.Select(NoteArray).Append(Store.Get<PdfArray>(FormTree.AcroForm(Store), "Fields")), _attached,
+            field => [Store.Get<PdfArray>(field, "Kids"), Store.Get<PdfDictionary>(field, "Parent")]);
     }
 
     /// <summary>The objects of the document.</summary>
@@ -58,23 +65,58 @@ internal sealed class PageSurvey
     public HashSet<PdfObject> AttachedTo(IEnumerable<PdfPage> pages)
     {
         var found = new HashSet<PdfObject>(ReferenceEqualityComparer.Instance);
-        Follow(pages.SelectMany(NotesOf), found, note => [Store.Get(note, "Parent")]);
+
+        // Parts may share a list of notes, or the chain of fields above theirs.
+        Uses.Budget.Count(Follow(pages.Select(NoteArray), found, note => [Store.Get<PdfDictionary>(note, "Parent")]));
         return found;
     }
 
-    /// <summary>The notes of a page.</summary>
-    public IEnumerable<PdfDictionary> NotesOf(PdfPage page) => Items(Store.Get(page.Dictionary, "Annots")).OfType<PdfDictionary>();
+    /// <summary>The items of an array but, when it is long, those that are notes outside <paramref name="attached"/>. The list of
+    /// the fields of a document leads to those of all its pages, and is copied with each part.</summary>
+    public IEnumerable<PdfObject> ItemsWith(PdfArray array, HashSet<PdfObject> attached)
+    {
+        if (array.Count <= Math.Max(LongArray, attached.Count))
+        {
+            return array.Items;
+        }
 
-    private IEnumerable<PdfObject?> Relatives(PdfDictionary field) => Items(Store.Get(field, "Kids")).Append(Store.Get(field, "Parent"));
+        if (!_noteItems.TryGetValue(array, out var known))
+        {
+            var items = array.Items.Select((item, index) => (Index: index, Value: item is PdfReference or PdfDictionary ? Store.Resolve(item) : null)).ToLookup(i => i.Value is { } value && IsAttached(value));
+            known = _noteItems[array] = new NoteItems(items[true].ToLookup(i => i.Value!, i => i.Index, ReferenceEqualityComparer.Instance), [.. items[false].Select(i => i.Index)]);
+        }
+
+        return known.Notes.Count == 0 ? array.Items : known.Others.Concat(attached.SelectMany(note => known.Notes[note])).Order().Select(index => array[index]).ToList();
+    }
+
+    /// <summary>Where the notes of a long array are, and its other items.</summary>
+    private sealed record NoteItems(ILookup<object?, int> Notes, IReadOnlyList<int> Others);
+
+    /// <summary>The notes of a page.</summary>
+    public IEnumerable<PdfDictionary> NotesOf(PdfPage page) => Items(NoteArray(page)).OfType<PdfDictionary>();
+
+    private PdfArray? NoteArray(PdfPage page) => Store.Get<PdfArray>(page.Dictionary, "Annots");
 
     private IEnumerable<PdfObject> Items(PdfObject? array) => ((array as PdfArray)?.Items ?? []).Select(Store.Resolve).OfType<PdfObject>();
 
-    // Adds the dictionaries and all they lead to, each once; a parent that is a page stops there.
-    private void Follow(IEnumerable<PdfObject?> from, HashSet<PdfObject> found, Func<PdfDictionary, IEnumerable<PdfObject?>> next)
+    // Adds the dictionaries, those the arrays list and all they lead to, each once; a parent that is a page stops there. An array
+    // many lead to is read once too. Returns how many objects were looked at.
+    private int Follow(IEnumerable<PdfObject?> from, HashSet<PdfObject> found, Func<PdfDictionary, IEnumerable<PdfObject?>> next)
     {
+        var steps = 0;
+        var arrays = new HashSet<PdfObject>(ReferenceEqualityComparer.Instance);
         var pending = new Stack<PdfObject?>(from);
         while (pending.TryPop(out var value))
         {
+            steps++;
+            if (value is PdfArray array && arrays.Add(array))
+            {
+                foreach (var item in Items(array).OfType<PdfDictionary>())
+                {
+                    pending.Push(item);
+                }
+            }
+
             if (value is not PdfDictionary dictionary || (found != _document && _document.Contains(dictionary)) || !found.Add(dictionary))
             {
                 continue;
@@ -85,6 +127,8 @@ internal sealed class PageSurvey
                 pending.Push(other);
             }
         }
+
+        return steps;
     }
 
     // An element of the structure tree does not have to say its type: it has a role and a parent, up to the root.
@@ -139,6 +183,12 @@ internal sealed class PageSelection(PageSurvey survey, IReadOnlyCollection<PdfPa
     /// <summary>What the contents of the document use.</summary>
     public ContentUses Uses => survey.Uses;
 
+    /// <summary>What copying the pages may cost.</summary>
+    public CopyBudget Budget => survey.Uses.Budget;
+
+    /// <summary>The items of an array but some of those that are notes of the pages left out.</summary>
+    public IEnumerable<PdfObject> ItemsOf(PdfArray array) => survey.ItemsWith(array, _attached);
+
     /// <summary>Whether a page is copied with this entry.</summary>
     public static bool Carries(string pageEntry) => PageEntries.Contains(pageEntry);
 
@@ -165,8 +215,17 @@ internal sealed class PageSelection(PageSurvey survey, IReadOnlyCollection<PdfPa
     }
 
     /// <summary>What the default appearances of the fields of the pages, and of the form itself, use.</summary>
-    public ContentUse FieldUse => _fieldUse ??= ContentUse.Of([.. _attached.OfType<PdfDictionary>().Append(FormTree.AcroForm(Store))
-        .Select(entry => Store.Get(entry, "DA")).OfType<PdfString>().SelectMany(appearance => appearance.Bytes.Append((byte)'\n'))]);
+    public ContentUse FieldUse => _fieldUse ??= ReadFieldUse();
+
+    private ContentUse ReadFieldUse()
+    {
+        byte[] appearances = [.. _attached.OfType<PdfDictionary>().Append(FormTree.AcroForm(Store))
+            .Select(entry => Store.Get(entry, "DA")).OfType<PdfString>().SelectMany(appearance => appearance.Bytes.Append((byte)'\n'))];
+
+        // Those of the form and of the fields above the notes are read again for each part.
+        Budget.Read(appearances.Length);
+        return ContentUse.Of(appearances, Store);
+    }
 
     /// <summary>The names of those of <paramref name="fonts"/> the fields of the pages, and the form itself, write their values
     /// with: all of them when a default appearance cannot be read with certainty.</summary>

@@ -31,9 +31,15 @@ Notable changes to this project are documented here, following the Keep a Change
   counted are the names of a content each time it is drawn again with other resources, the names it lacks in each of the resources of what draws it, and all the names there are when it
   cannot be read. It takes thousands of pages, each with resources of its own, that draw the same contents naming hundreds of resources: 20,000 pages that show the 200 drawings of a
   Type 3 font without `/Resources`, all naming one image of the page, are copied; when these drawings name 200 different images, more than about 9,900 pages are refused.
+- One call of these methods, all its new files together, is limited to twenty million steps (`InvalidDataException` beyond). A step is a name of a content looked up again for another
+  page or part, a note of a page or a field above it, or eight bytes read again of a content that pages join to one of their own (`/Contents [shared own]`). What is read once is not
+  counted. A form that names a thousand resources can be shared by 15,000 pages split one by one; 1,000 pages that share a content of 25,000 names, or 3,000 pages that each join
+  60 KB of shared content to their own, are refused. The limit grows when the caller asks for the same pages several times.
 
 ### Fixed
 
+- Several threads that used one `PdfDocument` at the same time could get wrong pages, texts or files without any error: an object one of them was loading was missing for the others. They
+  now get what each would get alone, and this is documented.
 - A page extracted twice, with a link to another page, no longer adds hidden copies of that other page: both copies of the link lead to the page extracted.
 - An inline image without a filter whose data holds the letters `EI` between spaces was cut there, and what followed it on the page could be misread. Its data now has the length its size
   gives, when `EI` follows it.

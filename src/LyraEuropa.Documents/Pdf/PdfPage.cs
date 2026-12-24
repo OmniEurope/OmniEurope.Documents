@@ -60,24 +60,19 @@ public sealed class PdfPage
     }
 
     /// <summary>The content of the page as <see cref="ContentBytes(out int)"/> gives it, with the streams it comes from
-    /// and where each one ends in it; <c>Whole</c> is false when a stream could not be read to its end.</summary>
-    internal (byte[] Content, IReadOnlyList<(PdfStream Stream, long End)> Parts, int Unreadable, bool Whole) ReadContents()
+    /// and where each one ends in it; <c>Whole</c> is false when a stream could not be read to its end.
+    /// <paramref name="whenRead"/> is told each stream decoded, with the length of its data.</summary>
+    internal (byte[] Content, IReadOnlyList<(PdfStream Stream, long End)> Parts, int Unreadable, bool Whole) ReadContents(Action<PdfStream, long>? whenRead = null)
     {
         var unreadable = 0;
         var whole = true;
-        var contents = Store.Get(Dictionary, "Contents");
-        var parts = contents switch
-        {
-            PdfStream stream => [stream],
-            PdfArray array => array.Items.Select(Store.Resolve).OfType<PdfStream>().ToList(),
-            _ => new List<PdfStream>(),
-        };
         var ends = new List<(PdfStream, long)>();
         using var output = new MemoryStream();
-        foreach (var part in parts)
+        foreach (var part in ContentStreams())
         {
             // A broken content stream part is skipped, and counted so the renderer reports it; the others still draw.
             var data = Store.ReadBytes(part, out var complete);
+            whenRead?.Invoke(part, data?.Length ?? 0);
             output.Write(data ?? []);
             unreadable += data is null ? 1 : 0;
             whole &= complete;
@@ -87,6 +82,14 @@ public sealed class PdfPage
 
         return (output.ToArray(), ends, unreadable, whole);
     }
+
+    /// <summary>The content streams of the page, in order.</summary>
+    internal IReadOnlyList<PdfStream> ContentStreams() => Store.Get(Dictionary, "Contents") switch
+    {
+        PdfStream stream => [stream],
+        PdfArray array => array.Items.Select(Store.Resolve).OfType<PdfStream>().ToList(),
+        _ => [],
+    };
 }
 
 /// <summary>Walks the page tree with inherited attributes.</summary>

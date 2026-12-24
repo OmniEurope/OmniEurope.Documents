@@ -247,6 +247,35 @@ public sealed class PdfPageCopyResourceTests
         Assert.Equal(2 + (2 * Parts), document.Store.StreamReads);
     }
 
+    // Many producers write /Contents as an array even of one stream.
+    [Theory]
+    [InlineData("[3 0 R]", 1)]
+    [InlineData("[3 0 R 4 0 R]", 2)]
+    public void Pages_that_list_the_same_contents_each_in_an_array_read_them_once(string contents, int streams)
+    {
+        var kids = string.Concat(Enumerable.Range(5, Parts).Select(i => $"{i} 0 R "));
+        var document = PdfDocument.Open(RawPdf.Objects(
+        [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            $"<< /Type /Pages /Kids [{kids}] /Count {Parts} >>",
+            Raw("", "/X1 Do"),
+            Raw("", "/X2 Do"),
+            .. Enumerable.Repeat($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents {contents} /Resources << >> >>", Parts),
+        ]));
+
+        Assert.Equal(Parts, PdfEditor.Split(document).Count);
+        Assert.Equal(streams, document.Store.StreamReads);
+    }
+
+    // The colour spaces of the images are looked up from each page that shares the content: once each, however many images.
+    [Fact]
+    public void A_content_names_the_colour_space_of_its_inline_images_once()
+    {
+        var images = string.Concat(Enumerable.Repeat("BI /W 1 /H 1 /BPC 8 /CS /G ID a EI BI /W 1 /H 1 /BPC 8 /CS [/I/C1 0<00>] ID a EI BI /W 1 /H 1 /BPC 8 /ColorSpace [/Indexed [/Separation /Ink /C2] 0 <00>] ID a EI\n", 500));
+
+        Assert.Equal([("ColorSpace", "C1"), ("ColorSpace", "C2"), ("ColorSpace", "G")], ContentUse.Of(RawPdf.Ascii(images)).Names.Order());
+    }
+
     [Theory]
     [InlineData("/Own Do", "", false)]
     [InlineData("/Own Do", "/Resources << >>", false)]
