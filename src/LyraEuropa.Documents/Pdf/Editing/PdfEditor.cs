@@ -54,7 +54,8 @@ public static class PdfEditor
     private static List<byte[]> Extract(PdfDocument document, List<List<PdfPage>> parts, CopyBudget? budget = null)
     {
         var survey = new PageSurvey(document, budget ?? CopyBudget.For(parts.Sum(p => p.Count), document.PageCount, document.Store.FileLength));
-        return parts.ConvertAll(pages => Build(pages.ConvertAll(p => (p, (int?)null)), document, selection: new PageSelection(survey, pages)));
+        using var buffer = new MemoryStream();
+        return parts.ConvertAll(pages => Build(pages.ConvertAll(p => (p, (int?)null)), document, selection: new PageSelection(survey, pages), buffer: buffer));
     }
 
     /// <summary>A new PDF with the pages of a range expression such as <c>1-3,5,8-</c>.</summary>
@@ -126,7 +127,7 @@ public static class PdfEditor
         return Build(document.Pages.Select(p => (p, (int?)null)).ToList(), document, PdfEncryptor.Create(encryption));
     }
 
-    private static byte[] Build(List<(PdfPage Page, int? Rotate)> pages, PdfDocument metadataSource, PdfEncryptor? encryptor = null, PageSelection? selection = null)
+    private static byte[] Build(List<(PdfPage Page, int? Rotate)> pages, PdfDocument metadataSource, PdfEncryptor? encryptor = null, PageSelection? selection = null, MemoryStream? buffer = null)
     {
         var table = new PdfObjectTable { WhenAdded = selection is null ? null : () => selection.Objects.Budget.Count(CopyBudget.StepsPerObject) };
         var catalog = table.Reserve();
@@ -167,7 +168,13 @@ public static class PdfEditor
         // Written again in each file.
         var information = Information(metadataSource.Information);
         selection?.Objects.Budget.Read(information.Entries.Sum(e => ((PdfString)e.Value).Bytes.LongLength));
-        var file = table.ToArray(catalog, table.Add(information), encryptor, selection?.Objects.Budget.Copied ?? 0);
+        using var own = buffer is null ? new MemoryStream() : null;
+        var output = buffer ?? own!;
+
+        // A large file is not copied again and again while the buffer grows: there is room for its strings and streams, and some for the rest.
+        var data = selection?.Objects.Budget.Copied ?? 0;
+        output.Capacity = (int)Math.Clamp(data + (data / 16) + 1024, output.Capacity, Array.MaxLength);
+        var file = table.ToArray(output, catalog, table.Add(information), encryptor);
         selection?.Objects.Budget.Finish(file.LongLength);
         return file;
     }
