@@ -4,7 +4,7 @@ using LyraEuropa.Documents.Pdf.Reading;
 
 namespace LyraEuropa.Documents.Pdf.Text;
 
-/// <summary>An operator of a content stream with its operands; inline images carry their dictionary and data.</summary>
+/// <summary>An operator of a content stream with the operands it takes; inline images carry their dictionary and data.</summary>
 internal readonly record struct ContentOperation(string Operator, IReadOnlyList<PdfObject> Operands, byte[]? InlineData = null)
 {
     /// <summary>Where the operation starts in the content it was read from.</summary>
@@ -40,10 +40,33 @@ internal readonly record struct Matrix(double A, double B, double C, double D, d
     private static double Value(PdfObject value) => value is PdfNumber n ? n.Value : 0;
 }
 
-/// <summary>Reads the operations of a content stream; never throws on malformed content.</summary>
+/// <summary>Reads the operations of a content stream. Malformed content is read as far as it goes, without an error, but for
+/// operands nested beyond what <see cref="PdfParser"/> reads, which throw <see cref="InvalidDataException"/>; who must not lose
+/// what follows a string, an array, a dictionary or an inline image without a certain end asks to be told. An operator takes its last
+/// operands, as viewers read it: those left over before them are dropped here, so that whoever extracts, draws or
+/// rewrites the content sees the same thing.</summary>
 internal static class ContentStreamReader
 {
-    public static IEnumerable<ContentOperation> Read(byte[] content)
+    // How many operands each operator takes (ISO 32000-1 annex A). Missing here: sc, SC, scn and SCN, whose count is that
+    // of the colour space in force, and the operators nobody knows, which keep all they are given.
+    private static readonly Dictionary<string, int> Taken = new(StringComparer.Ordinal)
+    {
+        ["q"] = 0, ["Q"] = 0, ["h"] = 0, ["S"] = 0, ["s"] = 0, ["f"] = 0, ["F"] = 0, ["f*"] = 0, ["B"] = 0, ["B*"] = 0, ["b"] = 0, ["b*"] = 0,
+        ["n"] = 0, ["W"] = 0, ["W*"] = 0, ["BT"] = 0, ["ET"] = 0, ["T*"] = 0, ["EMC"] = 0, ["BX"] = 0, ["EX"] = 0,
+        ["w"] = 1, ["J"] = 1, ["j"] = 1, ["M"] = 1, ["ri"] = 1, ["i"] = 1, ["gs"] = 1, ["Tc"] = 1, ["Tw"] = 1, ["Tz"] = 1, ["TL"] = 1, ["Tr"] = 1, ["Ts"] = 1,
+        ["Tj"] = 1, ["TJ"] = 1, ["'"] = 1, ["CS"] = 1, ["cs"] = 1, ["G"] = 1, ["g"] = 1, ["sh"] = 1, ["Do"] = 1, ["MP"] = 1, ["BMC"] = 1,
+        ["d"] = 2, ["m"] = 2, ["l"] = 2, ["Tf"] = 2, ["Td"] = 2, ["TD"] = 2, ["d0"] = 2, ["DP"] = 2, ["BDC"] = 2,
+        ["\""] = 3, ["RG"] = 3, ["rg"] = 3,
+        ["v"] = 4, ["y"] = 4, ["re"] = 4, ["K"] = 4, ["k"] = 4,
+        ["cm"] = 6, ["c"] = 6, ["Tm"] = 6, ["d1"] = 6,
+    };
+
+    private static PdfObject[] Last(List<PdfObject> operands, string op) =>
+        Taken.TryGetValue(op, out var count) && count < operands.Count ? [.. operands.Skip(operands.Count - count)] : [.. operands];
+
+    /// <summary>The operations of <paramref name="content"/>; <paramref name="whenDoubtful"/> is called at the end when
+    /// one of them may have taken what follows it.</summary>
+    public static IEnumerable<ContentOperation> Read(byte[] content, Action? whenDoubtful = null)
     {
         var lexer = new PdfLexer(content);
         var parser = new PdfParser(lexer);
@@ -55,12 +78,17 @@ internal static class ContentStreamReader
             var start = first ??= token.Position;
             if (token.Kind == PdfTokenKind.End)
             {
+                if (lexer.IsDoubtful)
+                {
+                    whenDoubtful?.Invoke();
+                }
+
                 yield break;
             }
 
             if (token.Kind == PdfTokenKind.Keyword && token.Text is not ("true" or "false" or "null"))
             {
-                var operation = token.Text == "BI" ? ReadInlineImage(lexer, parser) : new ContentOperation(token.Text, operands.ToArray());
+                var operation = token.Text == "BI" ? ReadInlineImage(lexer, parser) : new ContentOperation(token.Text, Last(operands, token.Text));
                 yield return operation with { Start = start, End = lexer.Position };
                 operands.Clear();
                 first = null;
@@ -91,6 +119,7 @@ internal static class ContentStreamReader
             var token = lexer.Next();
             if (token.Kind == PdfTokenKind.End || token.Text == "ID")
             {
+                lexer.IsDoubtful |= token.Kind == PdfTokenKind.End;
                 break;
             }
 
@@ -100,22 +129,9 @@ internal static class ContentStreamReader
             }
         }
 
-        var data = lexer.Data;
-        var start = (int)Math.Min(lexer.Position + 1, data.Length);
-        var end = start;
-        while (end + 2 <= data.Length)
-        {
-            if (data[end] == 'E' && data[end + 1] == 'I' && end > start && PdfLexer.IsWhiteSpace(data[end - 1])
-                && (end + 2 == data.Length || PdfLexer.IsWhiteSpace(data[end + 2]) || PdfLexer.IsDelimiter(data[end + 2])))
-            {
-                break;
-            }
-
-            end++;
-        }
-
-        var bytes = data.AsSpan(start, Math.Max(0, end - start - 1)).ToArray();
-        lexer.Position = Math.Min(end + 2, data.Length);
-        return new ContentOperation("BI", [dictionary], bytes);
+        var found = InlineImageData.Find(lexer.Data, (int)Math.Min(lexer.Position + 1, lexer.Data.Length), dictionary);
+        lexer.IsDoubtful |= found.IsDoubtful;
+        lexer.Position = found.Next;
+        return new ContentOperation("BI", [dictionary], lexer.Data[found.Data]);
     }
 }

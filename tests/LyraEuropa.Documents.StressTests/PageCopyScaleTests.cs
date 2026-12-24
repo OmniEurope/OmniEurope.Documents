@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: EUPL-1.2
+using System.Text;
+using LyraEuropa.Documents.Pdf;
+using LyraEuropa.Documents.Pdf.Editing;
+using LyraEuropa.Documents.Tests.Pdf;
+
+namespace LyraEuropa.Documents.StressTests;
+
+/// <summary>Copying some pages of a document follows what they reach: chains, loops and shared resources made to make that
+/// endless end within bounds.</summary>
+public sealed class PageCopyScaleTests
+{
+    private const int Chain = 20_000;
+    private const string Form = "/Type /XObject /Subtype /Form /BBox [0 0 9 9]";
+
+    [Fact]
+    public void A_long_chain_of_forms_without_resources_is_followed()
+    {
+        var names = string.Concat(Enumerable.Range(0, Chain).Select(i => $"/X{i} {6 + i} 0 R "));
+        var forms = Enumerable.Range(1, Chain).Select(i => RawPdf.Stream(Form, RawPdf.Ascii($"/X{i} Do")));
+
+        var result = First([$"<< /XObject << {names} >> >>", .. forms], "/X0 Do", "/Resources 5 0 R");
+
+        Assert.Equal(1, PdfDocument.Open(result).PageCount);
+        Assert.Contains($"/X{Chain - 1} Do", Encoding.Latin1.GetString(result), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_long_chain_of_colour_space_names_is_followed()
+    {
+        var names = string.Concat(Enumerable.Range(0, Chain).Select(i => $"/C{i} /C{i + 1} "));
+
+        Assert.NotEmpty(First([$"<< /ColorSpace << {names} >> >>"], "/C0 cs", "/Resources 5 0 R"));
+    }
+
+    [Fact]
+    public void Loops_end()
+    {
+        object[] objects =
+        [
+            "<< /T (a) /Parent 6 0 R /Kids [5 0 R 6 0 R 7 0 R] >>",
+            "<< /T (b) /Parent 5 0 R /Kids [5 0 R] >>",
+            "<< /Type /Annot /Subtype /Widget /Rect [1 1 9 9] /Parent 5 0 R /IRT 7 0 R /A << /S /GoTo /SD [8 0 R /Fit] >> >>",
+            "<< /S /P /P 9 0 R >>",
+            "<< /S /P /P 8 0 R >>",
+            RawPdf.Stream(Form + " /Resources << /XObject << /X1 10 0 R >> >>", RawPdf.Ascii("/X1 Do")),
+        ];
+
+        Assert.NotEmpty(First(objects, "/X1 Do /C1 cs", "/Annots [7 0 R] /Resources << /XObject << /X1 10 0 R >> /ColorSpace << /C1 /C1 >> >>"));
+    }
+
+    [Fact]
+    public void Thousands_of_pages_that_draw_thousands_of_shared_forms_are_refused()
+    {
+        const int pages = 3000;
+        var content = 3 + pages;
+        var names = string.Concat(Enumerable.Range(0, pages).Select(i => $"/X{i} {content + 2 + i} 0 R "));
+        var kids = string.Concat(Enumerable.Range(3, pages).Select(i => $"{i} 0 R "));
+        object[] objects =
+        [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            $"<< /Type /Pages /Kids [{kids}] /Count {pages} >>",
+            .. Enumerable.Repeat($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Contents {content} 0 R /Resources << /XObject {content + 1} 0 R >> >>", pages),
+            RawPdf.Stream("", RawPdf.Ascii("/X0 Do")),
+            $"<< {names} >>",
+            .. Enumerable.Range(1, pages).Select(i => RawPdf.Stream(Form, RawPdf.Ascii($"/X{i} Do"))),
+        ];
+        var source = PdfDocument.Open(RawPdf.Objects(objects));
+
+        Assert.Throws<InvalidDataException>(() => PdfEditor.ExtractPages(source, "1-2999"));
+    }
+
+    [Fact]
+    public void A_form_of_thousands_of_pages_is_split_page_by_page()
+    {
+        const int pages = 3000;
+        var kids = string.Concat(Enumerable.Range(4, pages).Select(i => $"{i} 0 R "));
+        var widgets = string.Concat(Enumerable.Range(4 + pages, pages).Select(i => $"{i} 0 R "));
+        object[] objects =
+        [
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [3 0 R] >> >>",
+            $"<< /Type /Pages /Kids [{kids}] /Count {pages} >>",
+            $"<< /T (root) /FT /Tx /Kids [{widgets}] >>",
+            .. Enumerable.Range(0, pages).Select(i => $"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Annots [{4 + pages + i} 0 R] >>"),
+            .. Enumerable.Range(0, pages).Select(i => $"<< /Type /Annot /Subtype /Widget /Rect [1 1 9 9] /T (f{i}) /V (value-{i}-) /Parent 3 0 R >>"),
+        ];
+
+        var parts = PdfEditor.Split(PdfDocument.Open(RawPdf.Objects(objects)));
+
+        Assert.Equal(pages, parts.Count);
+        Assert.All(parts.Index(), p => Assert.Equal($"value-{p.Index}-", Encoding.Latin1.GetString(p.Item).Split("/V (")[1].Split(')')[0]));
+        Assert.All(parts, p => Assert.Single(Encoding.Latin1.GetString(p).Split("/V (").Skip(1)));
+    }
+
+    [Fact]
+    public void Hundreds_of_unreadable_pages_that_share_thousands_of_names_are_copied()
+    {
+        const int pages = 500;
+        var names = string.Concat(Enumerable.Range(0, 5000).Select(i => $"/X{i} 5 0 R "));
+
+        var result = PdfEditor.ExtractPages(PdfDocument.Open(Shared(pages, "(", "/Resources 4 0 R", $"<< /XObject << {names} >> >>", RawPdf.Stream(Form, RawPdf.Ascii("f")))), $"1-{pages - 1}");
+
+        Assert.Equal(pages - 1, PdfDocument.Open(result).PageCount);
+        Assert.Contains("/X4999 ", Encoding.Latin1.GetString(result), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Thousands_of_pages_with_resources_of_their_own_show_the_glyphs_of_the_same_fonts()
+    {
+        const int pages = 3000;
+        var glyphs = string.Concat(Enumerable.Range(0, 256).Select(i => $"/g{i} 5 0 R "));
+        var codes = string.Concat(Enumerable.Range(0, 256).Select(i => i.ToString("X2", System.Globalization.CultureInfo.InvariantCulture)));
+        var font = $"<< /Type /Font /Subtype /Type3 /FontBBox [0 0 9 9] /FontMatrix [1 0 0 1 0 0] /CharProcs << {glyphs} >> /Encoding << /Differences [0 {string.Concat(Enumerable.Range(0, 256).Select(i => $"/g{i} "))}] >> >>";
+
+        var result = PdfEditor.ExtractPages(PdfDocument.Open(Shared(pages, $"/T3 9 Tf <{codes}> Tj", "/Resources << /Font << /T3 4 0 R >> >>", font, RawPdf.Stream("", RawPdf.Ascii("9 0 d0 0 0 9 9 re f")))), $"1-{pages - 1}");
+
+        Assert.Equal(pages - 1, PdfDocument.Open(result).PageCount);
+        Assert.Contains("/g255 ", Encoding.Latin1.GetString(result), StringComparison.Ordinal);
+    }
+
+    // A document of pages that share the content 3; the objects given start at 4.
+    private static byte[] Shared(int pages, string content, string page, params object[] objects) => RawPdf.Objects(
+    [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        $"<< /Type /Pages /Kids [{string.Concat(Enumerable.Range(4 + objects.Length, pages).Select(i => $"{i} 0 R "))}] /Count {pages} >>",
+        RawPdf.Stream("", RawPdf.Ascii(content)),
+        .. objects,
+        .. Enumerable.Repeat($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Contents 3 0 R {page} >>", pages),
+    ]);
+
+    // A document of two pages, 3 and the last object; the objects given start at 5. Returns the first page alone.
+    private static byte[] First(object[] objects, string content, string page) => PdfEditor.ExtractPages(PdfDocument.Open(RawPdf.Objects(
+    [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        $"<< /Type /Pages /Kids [3 0 R {5 + objects.Length} 0 R] /Count 2 >>",
+        $"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Contents 4 0 R {page} >>",
+        RawPdf.Stream("", RawPdf.Ascii(content)),
+        .. objects,
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] >>",
+    ])), [1]);
+}

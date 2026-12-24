@@ -167,7 +167,8 @@ internal sealed class RedactionHeldText
         return end;
     }
 
-    // The data of an inline image ends at an EI between white space, as the reader of the content takes it.
+    // The data of an inline image ends at its first EI between white space. The reader of the content takes a longer one by its
+    // size: what follows that EI is then looked at here too.
     private int ImageEnd(int start)
     {
         _strings.Clear();

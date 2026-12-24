@@ -260,7 +260,8 @@ internal sealed class PageRenderer : IPaintHost
             return;
         }
 
-        var values = operands.OfType<PdfNumber>().Select(n => n.Value).ToArray();
+        // One component too many: the last ones count, as for any operand.
+        var values = operands.OfType<PdfNumber>().Select(n => n.Value).TakeLast(space.Components).ToArray();
         var color = values.Length == 0 ? PdfColor.Black : GraphicsState.ToRgb(space, values);
         if (fill)
         {

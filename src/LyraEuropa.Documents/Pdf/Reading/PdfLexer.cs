@@ -25,7 +25,8 @@ internal readonly record struct PdfToken(PdfTokenKind Kind, PdfObject? Value, st
 /// <summary>
 /// Splits PDF syntax into tokens (ISO 32000-1 §7.2): white space and comments skipped, numbers, literal
 /// strings with escapes and nested parentheses, hexadecimal strings, names with #xx escapes, delimiters
-/// and keywords. Never throws on malformed input: unknown bytes become keywords.
+/// and keywords. Never throws on malformed input: unknown bytes become keywords, and <see cref="IsDoubtful"/> tells
+/// when a string may have taken what follows it.
 /// </summary>
 internal sealed class PdfLexer(byte[] data, long position = 0)
 {
@@ -42,6 +43,10 @@ internal sealed class PdfLexer(byte[] data, long position = 0)
     public long Position { get; set; } = position;
 
     public byte[] Data => data;
+
+    /// <summary>Whether something read so far (a string here; an array, a dictionary or an inline image for those who read
+    /// them from the tokens) has no end or holds what it cannot: it may have taken what follows it.</summary>
+    public bool IsDoubtful { get; set; }
 
     public static bool IsWhiteSpace(byte b) => b is 0 or 9 or 10 or 12 or 13 or 32;
 
@@ -205,6 +210,7 @@ internal sealed class PdfLexer(byte[] data, long position = 0)
             var b = data[Position++];
             if (!IsHex(b))
             {
+                IsDoubtful |= !IsWhiteSpace(b);
                 continue;
             }
 
@@ -224,6 +230,7 @@ internal sealed class PdfLexer(byte[] data, long position = 0)
             bytes.Add((byte)(high << 4));
         }
 
+        IsDoubtful |= Position >= data.Length;
         Position++;
         return new PdfString(bytes.ToArray(), hex: true);
     }
@@ -248,7 +255,7 @@ internal sealed class PdfLexer(byte[] data, long position = 0)
             }
             else if (b == ')' && --depth == 0)
             {
-                break;
+                return new PdfString(bytes.ToArray());
             }
 
             if (b == '\r')
@@ -265,6 +272,7 @@ internal sealed class PdfLexer(byte[] data, long position = 0)
             bytes.Add(b);
         }
 
+        IsDoubtful = true;
         return new PdfString(bytes.ToArray());
     }
 

@@ -117,6 +117,21 @@ public sealed class PdfRedactionEdgeTests
         Assert.Equal(0, result.RemovedGlyphs);
     }
 
+    // The image is beside the area: either its size covers a text some viewers show, or a reader that stops at the first EI
+    // takes the text after it for a string left open.
+    [Theory]
+    [InlineData("BI /W 54 /H 1 /BPC 8 /CS /G ID x EI Q BT /F1 12 Tf 10 20 Td (TOPSECRET) Tj ET 0 0 m n EI Q")]
+    [InlineData("BI /W 4 /H 2 /BPC 8 /CS /G ID a EI (bc EI Q BT /F1 12 Tf 10 20 Td (TOPSECRET) Tj ET")]
+    public void An_inline_image_that_holds_its_own_end_is_refused_beside_an_area(string image)
+    {
+        var source = RedactionPdf.TwoPages("q 10 0 0 10 10 160 cm " + image, "0 g", RedactionPdf.FontOnly, []);
+
+        foreach (var options in new[] { new PdfRedactionOptions(), RedactionPdf.Comparing })
+        {
+            Assert.Throws<PdfRedactionException>(() => PdfRedactor.Redact(PdfDocument.Open(source), [new PdfRedaction(1, RedactionPdf.Area)], options));
+        }
+    }
+
     [Fact]
     public void A_form_that_cannot_be_decoded_under_an_area_is_dropped_and_reported()
     {

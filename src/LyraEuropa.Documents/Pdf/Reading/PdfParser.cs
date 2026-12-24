@@ -6,7 +6,8 @@ namespace LyraEuropa.Documents.Pdf.Reading;
 /// <summary>
 /// Builds objects from tokens: arrays, dictionaries, indirect references (<c>n g R</c>), indirect object
 /// definitions (<c>n g obj ... endobj</c>) and streams. Nesting is bounded so hostile files cannot exhaust
-/// the stack.
+/// the stack: beyond 200 levels, reading throws <see cref="InvalidDataException"/>. An array or a dictionary without an end,
+/// or that holds an operator, makes the lexer doubtful (<see cref="PdfLexer.IsDoubtful"/>).
 /// </summary>
 internal sealed class PdfParser(PdfLexer lexer, Func<PdfReference, int?>? resolveLength = null)
 {
@@ -106,17 +107,18 @@ internal sealed class PdfParser(PdfLexer lexer, Func<PdfReference, int?>? resolv
             var token = lexer.Next();
             if (token.Kind is PdfTokenKind.ArrayEnd or PdfTokenKind.End)
             {
+                lexer.IsDoubtful |= token.Kind == PdfTokenKind.End;
                 return array;
-            }
-
-            if (token.Kind == PdfTokenKind.DictionaryEnd)
-            {
-                continue;
             }
 
             if (ReadObject(token, depth + 1) is { } item)
             {
                 array.Items.Add(item);
+            }
+            else
+            {
+                // An operator, or the end of a dictionary, has no place here: it is skipped.
+                lexer.IsDoubtful = true;
             }
         }
     }
@@ -129,12 +131,14 @@ internal sealed class PdfParser(PdfLexer lexer, Func<PdfReference, int?>? resolv
             var token = lexer.Next();
             if (token.Kind is PdfTokenKind.DictionaryEnd or PdfTokenKind.End)
             {
+                lexer.IsDoubtful |= token.Kind == PdfTokenKind.End;
                 return dictionary;
             }
 
             if (token.Kind != PdfTokenKind.Name)
             {
                 // Malformed key: skip it.
+                lexer.IsDoubtful = true;
                 continue;
             }
 
@@ -147,6 +151,7 @@ internal sealed class PdfParser(PdfLexer lexer, Func<PdfReference, int?>? resolv
 
             // A value that is not an object (a stray keyword) drops its key.
             var value = ReadObject(valueToken, depth + 1);
+            lexer.IsDoubtful |= value is null;
             if (value is not null and not PdfNull)
             {
                 dictionary.Set(key, value);

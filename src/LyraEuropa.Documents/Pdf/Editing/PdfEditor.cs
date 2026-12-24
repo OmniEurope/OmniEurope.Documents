@@ -9,7 +9,16 @@ namespace LyraEuropa.Documents.Pdf.Editing;
 /// <summary>
 /// Page-level operations that produce a new PDF: merge, extract (in any order, so also reorder),
 /// split, remove, rotate. Pages keep their content, resources, annotations and inherited attributes;
-/// document-level structures that name pages (outline, forms, tagged structure) are not carried over.
+/// document-level structures that name pages (outline, forms, tagged structure) are not carried over, but for the
+/// form fields shown on the pages a file made of some of them keeps.
+/// A file made of some pages of a document (<see cref="ExtractPages(PdfDocument, IEnumerable{int})"/>, <see cref="RemovePages"/>,
+/// <see cref="Split"/>, <see cref="SplitByRanges"/>) holds only what these pages use: no resource, note, field, value or
+/// attached file of the others. What a page kept shares stays whole: a font (its letters, not the texts that use it), a
+/// field shown on several pages (its name and value), and all the resources, its own and those of what draws it, of a content
+/// that cannot be read with certainty: damaged data, a string, an array, a dictionary or an inline image whose end is missing
+/// or doubtful, too deep a nesting. A content whose own resources lack a name keeps what this name leads to in those of
+/// everything that draws it, as viewers may look there.
+/// The title, author and other information of the document are kept.
 /// The output is encrypted only by <see cref="Encrypt"/>.
 /// </summary>
 public static class PdfEditor
@@ -28,11 +37,19 @@ public static class PdfEditor
     }
 
     /// <summary>A new PDF with the given 1-based pages, in the given order (pages may repeat).</summary>
+    /// <exception cref="InvalidDataException">The contents of the pages look up one another's resources so many times (two
+    /// million) that what they use cannot be told within bounds.</exception>
     public static byte[] ExtractPages(PdfDocument document, IEnumerable<int> pageNumbers)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(pageNumbers);
-        return Build(pageNumbers.Select(n => (document.GetPage(n), (int?)null)).ToList(), document);
+        return Extract(new Lazy<PageSurvey>(() => new PageSurvey(document)), document, pageNumbers);
+    }
+
+    private static byte[] Extract(Lazy<PageSurvey> survey, PdfDocument document, IEnumerable<int> pageNumbers)
+    {
+        var pages = pageNumbers.Select(document.GetPage).ToList();
+        return Build(pages.Select(p => (p, (int?)null)).ToList(), document, selection: new PageSelection(survey.Value, pages));
     }
 
     /// <summary>A new PDF with the pages of a range expression such as <c>1-3,5,8-</c>.</summary>
@@ -43,14 +60,17 @@ public static class PdfEditor
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentOutOfRangeException.ThrowIfLessThan(pagesPerPart, 1);
-        return Enumerable.Range(1, document.PageCount).Chunk(pagesPerPart).Select(chunk => ExtractPages(document, chunk)).ToList();
+        var survey = new Lazy<PageSurvey>(() => new PageSurvey(document));
+        return Enumerable.Range(1, document.PageCount).Chunk(pagesPerPart).Select(chunk => Extract(survey, document, chunk)).ToList();
     }
 
     /// <summary>One PDF per range expression (<c>"1-2", "3-"</c>).</summary>
     public static IReadOnlyList<byte[]> SplitByRanges(PdfDocument document, params IEnumerable<string> ranges)
     {
+        ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(ranges);
-        return ranges.Select(r => ExtractPages(document, r)).ToList();
+        var survey = new Lazy<PageSurvey>(() => new PageSurvey(document));
+        return ranges.Select(r => Extract(survey, document, PageRanges.Parse(r, document.PageCount))).ToList();
     }
 
     /// <summary>A new PDF without the given 1-based pages.</summary>
@@ -89,34 +109,64 @@ public static class PdfEditor
         return Build(document.Pages.Select(p => (p, (int?)null)).ToList(), document, PdfEncryptor.Create(encryption));
     }
 
-    private static byte[] Build(List<(PdfPage Page, int? Rotate)> pages, PdfDocument metadataSource, PdfEncryptor? encryptor = null)
+    private static byte[] Build(List<(PdfPage Page, int? Rotate)> pages, PdfDocument metadataSource, PdfEncryptor? encryptor = null, PageSelection? selection = null)
     {
         var table = new PdfObjectTable();
         var catalog = table.Reserve();
         var tree = table.Reserve();
-        var copier = new PdfObjectCopier(table);
+        var copier = Copier(table, selection);
         var bySource = pages.GroupBy(p => p.Page.Store).ToDictionary(g => g.Key, g => (ISet<int>)g.Select(x => x.Page.Reference?.Number ?? -1).ToHashSet());
+        var numbers = new Dictionary<PdfPage, PdfReference?>();
         foreach (var (page, _) in pages)
         {
-            copier.Reserve(page);
+            numbers[page] = copier.Reserve(page);
         }
 
         var kids = new List<PdfObject>();
-        var seen = new HashSet<(PdfObjectStore, int)>();
+        var copied = new HashSet<PdfPage>();
+        var copiers = new List<PdfObjectCopier> { copier };
         foreach (var (page, rotate) in pages)
         {
-            // A page used twice must be two page objects.
-            var copy = seen.Add((page.Store, page.Number)) ? page : null;
-            kids.Add(copy is not null
-                ? copier.CopyPage(page, tree, bySource[page.Store], rotate)
-                : new PdfObjectCopier(table).CopyPage(page, tree, bySource[page.Store], rotate));
+            if (copied.Add(page))
+            {
+                kids.Add(copier.CopyPage(page, tree, bySource[page.Store], rotate));
+                continue;
+            }
+
+            // A page used twice must be two page objects; the links of the second lead to the same pages as those of the first.
+            var again = Copier(table, selection);
+            foreach (var (other, copy) in numbers.Where(n => n.Key != page))
+            {
+                again.Point(other, copy);
+            }
+
+            kids.Add(again.CopyPage(page, tree, bySource[page.Store], rotate));
+            copiers.Add(again);
         }
 
         table.Set(tree, new PdfDictionary().SetName("Type", "Pages").Set("Kids", new PdfArray(kids)).SetNumber("Count", kids.Count));
-        table.Set(catalog, new PdfDictionary().SetName("Type", "Catalog").Set("Pages", tree));
+        table.Set(catalog, new PdfDictionary().SetName("Type", "Catalog").Set("Pages", tree).Set("AcroForm", Form(copiers)));
         using var output = new MemoryStream();
         table.Write(output, catalog, table.Add(Information(metadataSource.Information)), encryptor: encryptor);
         return output.ToArray();
+    }
+
+    // A page taken twice has its fields twice, under the same names.
+    private static PdfDictionary? Form(List<PdfObjectCopier> copiers)
+    {
+        var forms = copiers.Select(c => c.CopyForm()).OfType<PdfDictionary>().ToList();
+        return forms.Count == 0 ? null : forms[0].Set("Fields", new PdfArray(forms.SelectMany(f => ((PdfArray)f["Fields"]!).Items)));
+    }
+
+    private static PdfObjectCopier Copier(PdfObjectTable table, PageSelection? selection)
+    {
+        var copier = new PdfObjectCopier(table);
+        if (selection is not null)
+        {
+            copier.Limit(selection);
+        }
+
+        return copier;
     }
 
     /// <summary>The producer of a file rewritten from an existing PDF: its own producer followed by the library's name,
