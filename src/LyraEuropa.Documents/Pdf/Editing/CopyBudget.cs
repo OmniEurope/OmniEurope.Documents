@@ -8,6 +8,8 @@ namespace LyraEuropa.Documents.Pdf.Editing;
 /// copied or not; eight bytes given by any filter of a stream, or by none; eight words of a content; eight references followed;
 /// 64 bytes of a string or of the data of a stream copied; a name of a content looked up in the resources of another one. An object
 /// of a new file takes <see cref="StepsPerObject"/>.
+/// The size of the new files is limited beside the work (<see cref="MaxOutput"/>), as they are all held in memory until the call
+/// returns: an image that thousands of pages share takes little work to copy, but is whole in the file of each of them.
 /// </summary>
 /// <param name="passes">How many times the pages asked for go through the document: the caller, not the document, asks for more
 /// than one.</param>
@@ -26,15 +28,32 @@ internal sealed class CopyBudget(int passes = 1, long fileLength = 0)
     /// <summary>How many steps each object of a new file takes: it is kept with what it needs until the file is written.</summary>
     public const int StepsPerObject = 8;
 
+    /// <summary>How many bytes the new files of a call may hold together, besides <see cref="OutputPerByte"/>.</summary>
+    public const long MaxOutput = 512L << 20;
+
+    /// <summary>How many bytes more of new files each byte of the document allows, each time its pages are asked for.</summary>
+    public const int OutputPerByte = 4;
+
     // The parts of a step.
     private const int Step = 64;
     private const int Eighth = Step / 8;
 
     private readonly long _limit = (MaxPerCall + (StepsPerByte * fileLength)) * passes * Step;
+    private readonly long _maxOutput = MaxOutput + (OutputPerByte * fileLength * passes);
     private long _spent;
+
+    // The bytes of the files written, and those of the strings and streams copied for the next one.
+    private long _written;
+    private long _copied;
 
     /// <summary>The steps counted so far.</summary>
     public long Spent => _spent / Step;
+
+    /// <summary>The bytes of the new files written so far.</summary>
+    public long Written => _written;
+
+    /// <summary>The bytes of strings and streams copied for the next file.</summary>
+    public long Copied => _copied;
 
     /// <summary>Whether the call did more than it may: it must then end, whatever was being read.</summary>
     public bool IsExceeded => _spent > _limit;
@@ -53,11 +72,35 @@ internal sealed class CopyBudget(int passes = 1, long fileLength = 0)
     /// <summary>Counts eighths of a step: bytes decoded, words read, references followed.</summary>
     public void Read(long eighths) => Add(eighths * Eighth);
 
-    /// <summary>Counts the bytes of a string or of the data of a stream written again.</summary>
-    public void Write(long bytes) => Add(bytes);
+    /// <summary>Counts the bytes of a string or of the data of a stream written again, in the work and in the file they are for.</summary>
+    /// <exception cref="InvalidDataException">The call does more than it may, or its files are too large together.</exception>
+    public void Write(long bytes)
+    {
+        _copied += bytes;
+        CheckOutput();
+        Add(bytes);
+    }
+
+    /// <summary>Counts a new file, once written, by its size: what was copied for it is part of it.</summary>
+    /// <exception cref="InvalidDataException">The files of the call are too large together.</exception>
+    public void Finish(long length)
+    {
+        _written += length;
+        _copied = 0;
+        CheckOutput();
+    }
 
     public static InvalidDataException Exceeded() =>
         new("The pages share contents, fonts, notes or other objects that lead to too much work to copy them. Fewer pages at a time can work.");
+
+    private void CheckOutput()
+    {
+        if (_written + _copied > _maxOutput)
+        {
+            throw new InvalidDataException(FormattableString.Invariant($"The new files would take more than {_maxOutput >> 20} MiB together: each holds again the images, fonts or other data that its pages share with others. ")
+                + "Copy fewer pages at a time, or put more pages in each file.");
+        }
+    }
 
     private void Add(long parts)
     {

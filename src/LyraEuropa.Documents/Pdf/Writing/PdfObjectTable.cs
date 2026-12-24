@@ -47,9 +47,24 @@ internal sealed class PdfObjectTable(int firstNumber = 1)
     /// file is marked PDF 2.0 (the version of the AES-256 handler).</summary>
     public void Write(Stream output, PdfReference root, PdfReference? info, string version = "1.7", PdfEncryptor? encryptor = null)
     {
+        using var body = Body(root, info, version, encryptor);
+        body.Position = 0;
+        body.CopyTo(output);
+    }
+
+    /// <summary>The file, as <see cref="Write"/> writes it. <paramref name="copied"/> is how many bytes of strings and streams it is
+    /// known to hold, 0 when nobody counted them: it only spares memory.</summary>
+    public byte[] ToArray(PdfReference root, PdfReference? info, PdfEncryptor? encryptor = null, long copied = 0)
+    {
+        using var body = Body(root, info, "1.7", encryptor, copied);
+        return body.ToArray();
+    }
+
+    private MemoryStream Body(PdfReference root, PdfReference? info, string version, PdfEncryptor? encryptor, long copied = 0)
+    {
         var encrypt = encryptor is null ? null : Add(encryptor.Dictionary);
         version = encryptor is null ? version : "2.0";
-        using var body = new MemoryStream();
+        var body = new MemoryStream(LikelySize(copied));
         PdfSerializer.Ascii(body, $"%PDF-{version}\n");
         body.Write([(byte)'%', 0xE2, 0xE3, 0xCF, 0xD3, (byte)'\n']);
         var offsets = new long[_objects.Count];
@@ -79,7 +94,11 @@ internal sealed class PdfObjectTable(int firstNumber = 1)
         PdfSerializer.Ascii(body, "trailer\n");
         PdfSerializer.Write(trailer, body);
         PdfSerializer.Ascii(body, $"\nstartxref\n{xref.ToString(CultureInfo.InvariantCulture)}\n%%EOF\n");
-        body.Position = 0;
-        body.CopyTo(output);
+        return body;
     }
+
+    // The data of the streams, which is most of a large file, and some room for the rest: a buffer that grows is copied, and its
+    // old ones wait to be collected, which counts when a call makes thousands of files.
+    private int LikelySize(long copied) =>
+        (int)Math.Min(1 << 30, 1024 + (256L * _objects.Count) + Math.Max(copied, _objects.OfType<PdfStream>().Sum(stream => stream.Data.LongLength)));
 }

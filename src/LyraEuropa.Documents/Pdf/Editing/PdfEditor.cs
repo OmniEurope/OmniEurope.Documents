@@ -20,7 +20,8 @@ namespace LyraEuropa.Documents.Pdf.Editing;
 /// everything that draws it, as viewers may look there.
 /// The title, author and other information of the document are kept.
 /// The work of such a call is limited, as a small file can ask for hours of it: see <see cref="Split"/>. The limit grows with the
-/// size of the document. The new files themselves are not limited but by it: a font that all pages share is in each of them.
+/// size of the document. The size of the new files is limited too, all those of a call together: a font or an image that all pages
+/// share is in each of them.
 /// The output is encrypted only by <see cref="Encrypt"/>.
 /// </summary>
 public static class PdfEditor
@@ -39,7 +40,7 @@ public static class PdfEditor
     }
 
     /// <summary>A new PDF with the given 1-based pages, in the given order (pages may repeat).</summary>
-    /// <exception cref="InvalidDataException">Copying the pages takes more steps than <see cref="Split"/> allows, or more than two
+    /// <exception cref="InvalidDataException">Copying the pages takes more steps, or more bytes, than <see cref="Split"/> allows, or more than two
     /// million lookups of the names of contents in the resources of others: thousands of pages, each with resources of its own,
     /// draw the same contents, which name hundreds of resources. Fewer pages at a time can work.</exception>
     public static byte[] ExtractPages(PdfDocument document, IEnumerable<int> pageNumbers)
@@ -65,7 +66,9 @@ public static class PdfEditor
     /// content, for each part that uses it; eight bytes given by each filter of a stream read, eight words of a content or eight
     /// references followed; or 64 bytes of strings and streams copied. Each object of a new file takes eight. Or one part takes more lookups than
     /// <see cref="ExtractPages(PdfDocument, IEnumerable{int})"/> allows. Only what many pages share, or data that unpack to
-    /// hundreds of times their size, can take so many; fewer pages at a time can work.</exception>
+    /// hundreds of times their size, can take so many; fewer pages at a time can work. Or all the parts together take more than
+    /// 512 MiB, and four bytes more for each byte of the document: they are returned in memory, and each holds again the images and
+    /// fonts its pages share with others. Fewer pages at a time, or more pages in each part, can then work.</exception>
     public static IReadOnlyList<byte[]> Split(PdfDocument document, int pagesPerPart = 1)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -78,8 +81,8 @@ public static class PdfEditor
         Extract(document, document.Pages.Chunk(pagesPerPart).Select(pages => pages.ToList()).ToList(), budget);
 
     /// <summary>One PDF per range expression (<c>"1-2", "3-"</c>).</summary>
-    /// <exception cref="InvalidDataException">The parts take more lookups or steps than <see cref="Split"/> allows; ranges that
-    /// overlap are allowed as many steps more as they go through the document.</exception>
+    /// <exception cref="InvalidDataException">The parts take more lookups, steps or bytes than <see cref="Split"/> allows; ranges
+    /// that overlap are allowed as many more steps, and bytes for each byte of the document, as they go through it.</exception>
     public static IReadOnlyList<byte[]> SplitByRanges(PdfDocument document, params IEnumerable<string> ranges)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -164,9 +167,9 @@ public static class PdfEditor
         // Written again in each file.
         var information = Information(metadataSource.Information);
         selection?.Objects.Budget.Read(information.Entries.Sum(e => ((PdfString)e.Value).Bytes.LongLength));
-        using var output = new MemoryStream();
-        table.Write(output, catalog, table.Add(information), encryptor: encryptor);
-        return output.ToArray();
+        var file = table.ToArray(catalog, table.Add(information), encryptor, selection?.Objects.Budget.Copied ?? 0);
+        selection?.Objects.Budget.Finish(file.LongLength);
+        return file;
     }
 
     // A page taken twice has its fields twice, under the same names.

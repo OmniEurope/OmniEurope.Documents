@@ -186,6 +186,28 @@ public sealed class PageCopyScaleTests
         Assert.Equal(pages, PdfEditor.Split(source).Count);
     }
 
+    // Each file holds the image again: a logo on every page of a long document passes, thousands of times more than the source do not.
+    [Theory]
+    [InlineData(1000, true)]
+    [InlineData(5000, false)]
+    public void A_split_of_pages_that_share_an_image_is_limited_by_the_size_of_its_files(int pages, bool isCopied)
+    {
+        const int size = 300 * 1024;
+        var image = RawPdf.Stream("/Type /XObject /Subtype /Image /Width 640 /Height 480 /ColorSpace /DeviceGray /BitsPerComponent 8", new byte[size]);
+        var source = PdfDocument.Open(Shared(pages, "/I Do", "/Resources << /XObject << /I 4 0 R >> >>", image));
+
+        if (isCopied)
+        {
+            Assert.InRange(PdfEditor.Split(source).Sum(file => file.LongLength), (long)pages * size, long.MaxValue);
+        }
+        else
+        {
+            Assert.Contains("MiB together", Assert.Throws<InvalidDataException>(() => PdfEditor.Split(source)).Message, StringComparison.Ordinal);
+        }
+
+        Assert.InRange(PdfEditor.ExtractPages(source, $"1-{pages - 1}").Length, size, 10 * size);
+    }
+
     // Each part alone is within the limit of a file.
     [Fact]
     public void A_split_whose_parts_share_too_many_names_is_refused()

@@ -32,6 +32,9 @@ Notable changes to this project are documented here, following the Keep a Change
   first time too: an item of an array or an entry of a dictionary is a step, and so are a name of a content for each part that uses it, eight bytes given by each filter of a stream
   read, eight words of a content, eight references followed, and 64 bytes of strings and streams copied; an object of a new file is eight steps. The limit grows when the caller asks for the same pages several times. The
   message says that what the pages share is the cause, and that fewer pages at a time can work.
+- The new files of one such call are limited to 512 MiB together, and four bytes more for each byte of the document (`InvalidDataException` beyond): they are all returned in memory,
+  and a document of 350 KB whose 5,000 pages show the same image made 1.5 GB of files. A 300 KB logo on every page of a document of 1,000 pages is still split page by page. The message
+  says to copy fewer pages at a time, or to put more pages in each file.
 - One new file is also limited to two million lookups of the names of contents in the resources of others (`InvalidDataException` beyond). It takes thousands of pages, each with
   resources of its own, that draw the same contents naming hundreds of resources: 20,000 pages that show the 200 drawings of a Type 3 font without `/Resources`, all naming one image of
   the page, are copied; when these drawings name 200 different images, more than about 9,900 pages are refused.

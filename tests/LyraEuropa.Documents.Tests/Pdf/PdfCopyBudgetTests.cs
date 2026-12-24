@@ -214,6 +214,55 @@ public sealed class PdfCopyBudgetTests
         Assert.Throws<InvalidDataException>(() => CopyBudget.For(10, 10, 1000).Count(CopyBudget.MaxPerCall + (1000 * CopyBudget.StepsPerByte) + 1));
     }
 
+    // What is copied for a file and the files already written count together; once written, a file counts by its size alone.
+    [Fact]
+    public void The_new_files_of_a_call_are_limited_together()
+    {
+        var budget = new CopyBudget();
+        budget.Write(CopyBudget.MaxOutput / 2);
+        budget.Finish(CopyBudget.MaxOutput / 2);
+        budget.Write(CopyBudget.MaxOutput / 2);
+
+        var refused = Assert.Throws<InvalidDataException>(() => budget.Write(1));
+
+        Assert.StartsWith("The new files would take more than 512 MiB together", refused.Message, StringComparison.Ordinal);
+        Assert.EndsWith("Copy fewer pages at a time, or put more pages in each file.", refused.Message, StringComparison.Ordinal);
+        Assert.False(budget.IsExceeded);
+        new CopyBudget().Finish(CopyBudget.MaxOutput);
+        Assert.Throws<InvalidDataException>(() => new CopyBudget().Finish(CopyBudget.MaxOutput + 1));
+    }
+
+    [Fact]
+    public void The_new_files_may_be_larger_for_a_larger_document_and_for_pages_asked_for_again()
+    {
+        const long more = CopyBudget.OutputPerByte * 1000;
+
+        CopyBudget.For(10, 10, 1000).Finish(CopyBudget.MaxOutput + more);
+        CopyBudget.For(30, 10, 1000).Finish(CopyBudget.MaxOutput + (3 * more));
+        Assert.Throws<InvalidDataException>(() => CopyBudget.For(10, 10, 1000).Finish(CopyBudget.MaxOutput + more + 1));
+        Assert.Throws<InvalidDataException>(() => CopyBudget.For(30, 10, 1000).Finish(CopyBudget.MaxOutput + (3 * more) + 1));
+    }
+
+    // The image is copied into the file of each page: with room for all but the last byte, the last file is refused.
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public void A_split_counts_the_size_of_every_file(int less, bool isCopied)
+    {
+        var document = Document(i => $"/Contents {54 + i} 0 R /Resources << /XObject << /I 53 0 R >> >>", _ => "/I Do", RawPdf.Stream("/Type /XObject /Subtype /Image /Width 100 /Height 100 /ColorSpace /DeviceGray /BitsPerComponent 8", new byte[10_000]));
+        var all = new CopyBudget();
+        var size = PdfEditor.SplitWithin(document, 1, all).Sum(file => file.LongLength);
+        var budget = new CopyBudget();
+        budget.Finish(CopyBudget.MaxOutput - size + less);
+
+        var refused = Record.Exception(() => PdfEditor.SplitWithin(document, 1, budget));
+
+        Assert.InRange(size, Pages * 10_000, long.MaxValue);
+        Assert.Equal(size, all.Written);
+        Assert.Equal(isCopied, refused is null);
+        Assert.True(isCopied || refused is InvalidDataException);
+    }
+
     // The size of the file allows more work, so that a large document made of pages of its own is copied.
     [Fact]
     public void A_call_is_allowed_more_for_a_larger_file()

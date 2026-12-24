@@ -322,7 +322,9 @@ Every reader is bounded by default, sized for real office documents rather than 
 - PDF pages copied (`PdfEditor.ExtractPages`, `RemovePages`, `Split`, `SplitByRanges`): twenty million steps for a whole call,
   and sixteen more for each byte of the document, a step being an item or an entry gone through or eight bytes decoded; two
   million lookups in the resources of other contents for one new file (`InvalidDataException` beyond). Fewer pages at a time can
-  then work.
+  then work. The new files of a call are also limited to 512 MiB together, and four bytes more for each byte of the document, as
+  they are all returned in memory and each holds again the images and fonts its pages share: a 300 KB logo on every page passes in a
+  document of about 1,700 pages split page by page. Beyond, copy fewer pages at a time, or put more pages in each file.
 - Excel to CSV: `maxCells` bounds the used range written.
 
 ## Requirements
