@@ -10,6 +10,15 @@ internal sealed class ResourceScope(PdfDictionary? own)
     /// <summary>Its own resources.</summary>
     public PdfDictionary? Own => own;
 
+    /// <summary>Whether nothing draws it: it is that of the resources of a page or of a field.</summary>
+    public bool IsOutermost { get; init; }
+
+    /// <summary>The contents without resources of their own read as if they were part of it.</summary>
+    public HashSet<PdfStream> Contents { get; } = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>The scope all the contents without resources of their own that it draws share, once there is one.</summary>
+    public ResourceScope? Lent { get; set; }
+
     /// <summary>The scopes it is drawn from.</summary>
     public HashSet<ResourceScope> Callers { get; } = [];
 

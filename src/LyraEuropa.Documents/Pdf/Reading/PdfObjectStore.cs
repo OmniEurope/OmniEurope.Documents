@@ -108,10 +108,14 @@ internal sealed class PdfObjectStore
     /// <summary>Fully decoded bytes of a stream that has no image filter (content streams, CMaps, fonts).</summary>
     public byte[] DecodeBytes(PdfStream stream) => Decode(stream).Data;
 
+    /// <summary>How many times <see cref="ReadBytes"/> decoded a stream.</summary>
+    internal int StreamReads { get; private set; }
+
     /// <summary>The bytes of a stream as far as they can be read, null when they cannot;
     /// <paramref name="whole"/> is false when some are missing.</summary>
     public byte[]? ReadBytes(PdfStream stream, out bool whole)
     {
+        StreamReads++;
         try
         {
             var data = Decode(stream, out var damaged).Data;

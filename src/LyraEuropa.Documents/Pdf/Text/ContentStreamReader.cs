@@ -127,6 +127,11 @@ internal static class ContentStreamReader
             {
                 dictionary.Set(((PdfName)token.Value!).Value, value);
             }
+            else
+            {
+                // Not the start of an image, but data of the one before: the rest of the content may be taken for its entries.
+                lexer.IsDoubtful = true;
+            }
         }
 
         var found = InlineImageData.Find(lexer.Data, (int)Math.Min(lexer.Position + 1, lexer.Data.Length), dictionary);

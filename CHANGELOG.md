@@ -27,8 +27,10 @@ Notable changes to this project are documented here, following the Keep a Change
 
 - The fields shown on the pages kept by `PdfEditor.ExtractPages`, `RemovePages`, `Split` and `SplitByRanges` are again part of a form: they can be read and filled, and a field shown
   several times, which some viewers did not draw at all in these files, is drawn.
-- `PdfEditor.ExtractPages`, `RemovePages`, `Split` and `SplitByRanges` throw `InvalidDataException` for a file made so that the resources of its pages cannot be followed within bounds
-  (two million lookups in the resources of another content).
+- `PdfEditor.ExtractPages`, `RemovePages`, `Split` and `SplitByRanges` throw `InvalidDataException` when telling what the pages use takes more than two million lookups. Those
+  counted are the names of a content each time it is drawn again with other resources, the names it lacks in each of the resources of what draws it, and all the names there are when it
+  cannot be read. It takes thousands of pages, each with resources of its own, that draw the same contents naming hundreds of resources: 20,000 pages that show the 200 drawings of a
+  Type 3 font without `/Resources`, all naming one image of the page, are copied; when these drawings name 200 different images, more than about 9,900 pages are refused.
 
 ### Fixed
 

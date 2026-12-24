@@ -29,7 +29,7 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
     public void Limit(PageSelection selection)
     {
         _selection = selection;
-        _used = new UsedResources(selection.Store, target, value => Copy(selection.Store, value, NoPages, 0));
+        _used = new UsedResources(selection.Store, selection.Uses, target, value => Copy(selection.Store, value, NoPages, 0));
     }
 
     // The pages copied have their numbers already: no other is copied from what the resources lead to.

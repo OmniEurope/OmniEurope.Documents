@@ -5,14 +5,9 @@ using LyraEuropa.Documents.Pdf.Text;
 namespace LyraEuropa.Documents.Pdf.Editing;
 
 /// <summary>What a content stream uses of the resources it is drawn with, whichever they are: the names, and the codes
-/// it shows with each font.</summary>
+/// it shows with each font. It never changes once read.</summary>
 internal sealed class ContentUse
 {
-    private readonly HashSet<(string Category, string Name)> _names = [];
-    private readonly Dictionary<string, HashSet<byte>> _codes = new(StringComparer.Ordinal);
-    private readonly HashSet<byte> _borrowed = [];
-    private readonly List<PdfObject> _spaces = [];
-
     private ContentUse()
     {
     }
@@ -27,25 +22,17 @@ internal sealed class ContentUse
     public bool ReadsAll { get; private init; }
 
     /// <summary>The resources named, with their category.</summary>
-    public IReadOnlyCollection<(string Category, string Name)> Names => _names;
+    public IReadOnlyCollection<(string Category, string Name)> Names { get; private init; } = [];
 
     /// <summary>The colour spaces of the inline images.</summary>
-    public IReadOnlyList<PdfObject> Spaces => _spaces;
+    public IReadOnlyList<PdfObject> Spaces { get; private init; } = [];
 
     /// <summary>The codes shown while no font was named: those of the font of whatever draws the content.</summary>
-    public IReadOnlyCollection<byte> Borrowed => _borrowed;
+    public IReadOnlyCollection<byte> Borrowed { get; private init; } = [];
 
     /// <summary>The codes shown with each font, and with each graphics state, which may set one: a state counts for
     /// all the content shows.</summary>
-    public IEnumerable<(string Category, string Name, IReadOnlyCollection<byte> Codes)> Shown
-    {
-        get
-        {
-            var all = _codes.Values.SelectMany(c => c).Concat(_borrowed).ToHashSet();
-            return _codes.Select(c => ("Font", c.Key, (IReadOnlyCollection<byte>)c.Value))
-                .Concat(_names.Where(n => n.Category == "ExtGState").Select(n => (n.Category, n.Name, (IReadOnlyCollection<byte>)all)));
-        }
-    }
+    public IReadOnlyCollection<(string Category, string Name, IReadOnlyCollection<byte> Codes)> Shown { get; private init; } = [];
 
     /// <summary>What a decoded content uses: <see cref="Everything"/> when where one of its strings, arrays, dictionaries or
     /// inline images ends is doubtful, or when it is nested too deeply to be read.</summary>
@@ -54,8 +41,9 @@ internal sealed class ContentUse
         try
         {
             var isDoubtful = false;
-            var use = Read(ContentStreamReader.Read(content, () => isDoubtful = true));
-            return isDoubtful ? Everything : use;
+            var reading = new Reading();
+            reading.Read(ContentStreamReader.Read(content, () => isDoubtful = true));
+            return isDoubtful ? Everything : reading.Result();
         }
         catch (InvalidDataException)
         {
@@ -63,66 +51,88 @@ internal sealed class ContentUse
         }
     }
 
-    private static ContentUse Read(IEnumerable<ContentOperation> operations)
+    /// <summary>A content being read.</summary>
+    private sealed class Reading
     {
-        var use = new ContentUse();
-        var saved = new Stack<string?>();
-        string? font = null;
-        foreach (var operation in operations)
+        private readonly HashSet<(string Category, string Name)> _names = [];
+        private readonly Dictionary<string, HashSet<byte>> _codes = new(StringComparer.Ordinal);
+        private readonly HashSet<byte> _borrowed = [];
+        private readonly List<PdfObject> _spaces = [];
+
+        public ContentUse Result()
         {
-            switch (operation.Operator)
+            byte[] all = [.. _codes.Values.SelectMany(c => c).Concat(_borrowed).Distinct()];
+            return new ContentUse
             {
-                case "q":
-                    saved.Push(font);
-                    break;
-                case "Q":
-                    font = saved.Count > 0 ? saved.Pop() : font;
-                    break;
-                case "Tf" when operation.Operands is [.., PdfName name, _]:
-                    font = name.Value;
-                    use._names.Add(("Font", font));
-                    break;
-                case "Tj" or "TJ" or "'" or "\"" when operation.Operands is [.., var text]:
-                    use.Show(font, text);
-                    break;
-                default:
-                    use.Name(operation);
-                    break;
+                Names = [.. _names],
+                Spaces = [.. _spaces],
+                Borrowed = [.. _borrowed],
+                Shown =
+                [
+                    .. _codes.Select(c => ("Font", c.Key, (IReadOnlyCollection<byte>)[.. c.Value])),
+                    .. _names.Where(n => n.Category == "ExtGState").Select(n => (n.Category, n.Name, (IReadOnlyCollection<byte>)all)),
+                ],
+            };
+        }
+
+        public void Read(IEnumerable<ContentOperation> operations)
+        {
+            var saved = new Stack<string?>();
+            string? font = null;
+            foreach (var operation in operations)
+            {
+                switch (operation.Operator)
+                {
+                    case "q":
+                        saved.Push(font);
+                        break;
+                    case "Q":
+                        font = saved.Count > 0 ? saved.Pop() : font;
+                        break;
+                    case "Tf" when operation.Operands is [.., PdfName name, _]:
+                        font = name.Value;
+                        _names.Add(("Font", font));
+                        break;
+                    case "Tj" or "TJ" or "'" or "\"" when operation.Operands is [.., var text]:
+                        Show(font, text);
+                        break;
+                    default:
+                        Name(operation);
+                        break;
+                }
             }
         }
 
-        return use;
-    }
-
-    private void Name(ContentOperation operation)
-    {
-        if (operation.Operator == "BI" && operation.Operands is [PdfDictionary image])
+        private void Name(ContentOperation operation)
         {
-            _spaces.AddRange(new[] { image["CS"], image["ColorSpace"] }.OfType<PdfObject>());
+            if (operation.Operator == "BI" && operation.Operands is [PdfDictionary image])
+            {
+                _spaces.AddRange(new[] { image["CS"], image["ColorSpace"] }.OfType<PdfObject>());
+            }
+            else if (operation.Operands is [.., PdfName name] && CategoryOf(operation.Operator) is { } category)
+            {
+                _names.Add((category, name.Value));
+            }
         }
-        else if (operation.Operands is [.., PdfName name] && CategoryOf(operation.Operator) is { } category)
-        {
-            _names.Add((category, name.Value));
-        }
-    }
 
-    private static string? CategoryOf(string op) => op switch
-    {
-        "Do" => "XObject",
-        "gs" => "ExtGState",
-        "scn" or "SCN" => "Pattern",
-        "sh" => "Shading",
-        "cs" or "CS" => "ColorSpace",
-        "BDC" or "DP" => "Properties",
-        _ => null,
-    };
-
-    private void Show(string? font, PdfObject text)
-    {
-        var codes = font is null ? _borrowed : _codes.TryGetValue(font, out var known) ? known : _codes[font] = [];
-        foreach (var shown in (text is PdfArray array ? array.Items : [text]).OfType<PdfString>())
+        private static string? CategoryOf(string op) => op switch
         {
-            codes.UnionWith(shown.Bytes);
+            "Do" => "XObject",
+            "gs" => "ExtGState",
+            "scn" or "SCN" => "Pattern",
+            "sh" => "Shading",
+            "cs" or "CS" => "ColorSpace",
+            "BDC" or "DP" => "Properties",
+            _ => null,
+        };
+
+        private void Show(string? font, PdfObject text)
+        {
+            var codes = font is null ? _borrowed : _codes.TryGetValue(font, out var known) ? known : _codes[font] = [];
+            foreach (var shown in (text is PdfArray array ? array.Items : [text]).OfType<PdfString>())
+            {
+                codes.UnionWith(shown.Bytes);
+            }
         }
     }
 }

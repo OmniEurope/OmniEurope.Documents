@@ -118,6 +118,40 @@ public sealed class PageCopyScaleTests
         Assert.Contains("/g255 ", Encoding.Latin1.GetString(result), StringComparison.Ordinal);
     }
 
+    // The glyphs, or the forms, have no resources: each of them names an image of the page that shows it.
+    [Theory]
+    [InlineData(6000, 200, 1, true)]
+    [InlineData(20_000, 200, 1, true)]
+    [InlineData(6000, 200, 200, true)]
+    [InlineData(6000, 140, 1, false)]
+    [InlineData(6000, 140, 140, false)]
+    public void Thousands_of_pages_with_resources_of_their_own_draw_hundreds_of_contents_without_any(int pages, int drawn, int images, bool isFont)
+    {
+        var first = 5 + drawn;
+        var codes = string.Concat(Enumerable.Range(0, drawn).Select(i => i.ToString("X2", System.Globalization.CultureInfo.InvariantCulture)));
+        var glyphs = string.Concat(Enumerable.Range(0, drawn).Select(i => $"/g{i} {5 + i} 0 R "));
+        var font = $"<< /Type /Font /Subtype /Type3 /FontBBox [0 0 9 9] /FontMatrix [1 0 0 1 0 0] /CharProcs << {glyphs} >> /Encoding << /Differences [0 {string.Concat(Enumerable.Range(0, drawn).Select(i => $"/g{i} "))}] >> >>";
+        var content = isFont ? $"/T3 9 Tf <{codes}> Tj" : string.Concat(Enumerable.Range(0, drawn).Select(i => $"/g{i} Do "));
+        var names = string.Concat(Enumerable.Range(0, images).Select(i => $"/I{i} {first} 0 R "));
+
+        // The names of the forms are written once, in a dictionary the resources of all the pages lead to.
+        var page = isFont ? $"/Resources << /Font << /T3 4 0 R >> /XObject << {names} /Secret {first + 1} 0 R >> >>" : $"/Resources << /XObject {first + 2} 0 R /Unused 0 >>";
+        var result = PdfEditor.ExtractPages(PdfDocument.Open(Shared(pages, content, page,
+        [
+            font,
+            .. Enumerable.Range(0, drawn).Select(i => RawPdf.Stream(isFont ? "" : Form, RawPdf.Ascii($"{(isFont ? "9 0 d0 " : "")}/I{i % images} Do"))),
+            RawPdf.Stream("/Type /XObject /Subtype /Image /Width 6 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8", RawPdf.Ascii("needed")),
+            RawPdf.Stream("/Type /XObject /Subtype /Image /Width 6 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8", RawPdf.Ascii("secret")),
+            $"<< {glyphs} {names} /Secret {first + 1} 0 R >>",
+        ])), $"1-{pages - 1}");
+
+        var text = Encoding.Latin1.GetString(result);
+        Assert.Equal(pages - 1, PdfDocument.Open(result).PageCount);
+        Assert.Contains("needed", text, StringComparison.Ordinal);
+        Assert.Contains($"/I{images - 1} ", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("secret", text, StringComparison.Ordinal);
+    }
+
     // A document of pages that share the content 3; the objects given start at 4.
     private static byte[] Shared(int pages, string content, string page, params object[] objects) => RawPdf.Objects(
     [

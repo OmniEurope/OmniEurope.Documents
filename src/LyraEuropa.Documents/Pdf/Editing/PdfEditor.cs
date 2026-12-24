@@ -37,8 +37,8 @@ public static class PdfEditor
     }
 
     /// <summary>A new PDF with the given 1-based pages, in the given order (pages may repeat).</summary>
-    /// <exception cref="InvalidDataException">The contents of the pages look up one another's resources so many times (two
-    /// million) that what they use cannot be told within bounds.</exception>
+    /// <exception cref="InvalidDataException">Telling what the pages use takes more than two million lookups: thousands of pages,
+    /// each with resources of its own, draw the same contents, which name hundreds of resources.</exception>
     public static byte[] ExtractPages(PdfDocument document, IEnumerable<int> pageNumbers)
     {
         ArgumentNullException.ThrowIfNull(document);

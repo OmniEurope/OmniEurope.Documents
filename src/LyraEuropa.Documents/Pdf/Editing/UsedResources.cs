@@ -14,10 +14,11 @@ namespace LyraEuropa.Documents.Pdf.Editing;
 /// it up there, some in the nearest, some in those of the page. Content that cannot be read with certainty may use anything:
 /// its resources, and what they lack of those of its callers, are then copied whole.
 /// </summary>
-internal sealed class UsedResources(PdfObjectStore store, PdfObjectTable target, Func<PdfObject, PdfObject> copy)
+internal sealed class UsedResources(PdfObjectStore store, ContentUses uses, PdfObjectTable target, Func<PdfObject, PdfObject> copy)
 {
-    /// <summary>How many times contents may look up names in the resources of what draws them, or be unreadable and use all
-    /// that is named: a small file can draw thousands of them from thousands of pages.</summary>
+    /// <summary>How many names may be looked up again: those of a content drawn once more with other resources, those looked up
+    /// in the resources of whatever draws it, and all there is to name when it cannot be read. A small file can draw thousands
+    /// of contents from thousands of pages.</summary>
     internal const int MaxBorrowed = 2_000_000;
 
     private static readonly string[] Categories = ["XObject", "Font", "ExtGState", "Pattern", "Shading", "ColorSpace", "Properties"];
@@ -31,7 +32,7 @@ internal sealed class UsedResources(PdfObjectStore store, PdfObjectTable target,
     private readonly Dictionary<PdfDictionary, PdfReference> _resources = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<PdfDictionary, CategoryCopy> _categories = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<PdfDictionary, Type3Copy> _drawnFonts = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<PdfObject, ContentUse> _pageUses = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<ContentUse> _applied = [];
     private readonly Dictionary<PdfDictionary, ResourceScope> _scopes = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<PdfStream, ResourceScope> _contents = new(ReferenceEqualityComparer.Instance);
     private readonly Queue<Action> _pending = new();
@@ -88,20 +89,8 @@ internal sealed class UsedResources(PdfObjectStore store, PdfObjectTable target,
             return;
         }
 
-        // Pages may share their content.
-        var contents = store.Get(page.Dictionary, "Contents") ?? page.Dictionary;
-        if (_pageUses.TryGetValue(contents, out var use))
-        {
-            Count(use.Names.Count);
-        }
-        else
-        {
-            var (content, _, unreadable, whole) = page.ReadContents();
-            use = _pageUses[contents] = whole && unreadable == 0 ? ContentUse.Of(content) : ContentUse.Everything;
-        }
-
         var scope = ScopeOf(resources);
-        Apply(scope, use);
+        Apply(scope, uses.Of(page));
         Space(scope, store.Get(store.Get<PdfDictionary>(page.Dictionary, "Group"), "CS"));
     }
 
@@ -138,7 +127,7 @@ internal sealed class UsedResources(PdfObjectStore store, PdfObjectTable target,
 
     // The scope of a page is that of its resources: nothing draws it.
     private ResourceScope ScopeOf(PdfDictionary resources) =>
-        _scopes.TryGetValue(resources, out var known) ? known : _scopes[resources] = new ResourceScope(resources);
+        _scopes.TryGetValue(resources, out var known) ? known : _scopes[resources] = new ResourceScope(resources) { IsOutermost = true };
 
     private ResourceScope ContentOf(PdfStream content)
     {
@@ -148,12 +137,50 @@ internal sealed class UsedResources(PdfObjectStore store, PdfObjectTable target,
         }
 
         var scope = _contents[content] = new ResourceScope(store.Get<PdfDictionary>(content, "Resources"));
-        _pending.Enqueue(() =>
-        {
-            Apply(scope, store.ReadBytes(content, out var whole) is { } data && whole ? ContentUse.Of(data) : ContentUse.Everything);
-            Space(scope, store.Get(store.Get<PdfDictionary>(content, "Group"), "CS"));
-        });
+        _pending.Enqueue(() => Read(scope, content));
         return scope;
+    }
+
+    private void Read(ResourceScope scope, PdfStream content)
+    {
+        Apply(scope, uses.Of(content));
+        Space(scope, store.Get(store.Get<PdfDictionary>(content, "Group"), "CS"));
+    }
+
+    // Contents without resources of their own, drawn from one place, all look up what they name in the same ones: they share
+    // one scope, so that the glyphs of a font are not each looked up in the resources of thousands of pages.
+    private void Follow(ResourceScope scope, PdfStream content)
+    {
+        if (store.Get<PdfDictionary>(content, "Resources") is { Entries.Count: > 0 })
+        {
+            Link(scope, ContentOf(content));
+            return;
+        }
+
+        var shared = SharedBy(scope);
+        if (shared.Contents.Add(content))
+        {
+            _pending.Enqueue(() => Read(shared, content));
+        }
+    }
+
+    // The scope itself when what it names is looked up in the same resources. Otherwise it has some, where its own names stop,
+    // while those of a content without any go on to the resources of its callers.
+    private ResourceScope SharedBy(ResourceScope scope)
+    {
+        if (scope.IsOutermost || scope.Own is null)
+        {
+            return scope;
+        }
+
+        if (scope.Lent is not { } shared)
+        {
+            shared = scope.Lent = new ResourceScope(null);
+            shared.Outer.Add(scope.Own);
+            Link(scope, shared);
+        }
+
+        return shared;
     }
 
     private void Link(ResourceScope caller, ResourceScope drawn)
@@ -231,6 +258,12 @@ internal sealed class UsedResources(PdfObjectStore store, PdfObjectTable target,
         if (!scope.Uses.Add(use))
         {
             return;
+        }
+
+        // The first time, the size of the content bounds them.
+        if (!_applied.Add(use))
+        {
+            Count(use.Names.Count);
         }
 
         if (use.ReadsAll)
@@ -319,7 +352,8 @@ internal sealed class UsedResources(PdfObjectStore store, PdfObjectTable target,
             Open(scope);
         }
 
-        Count(scope.Outer.Count);
+        // The first of them is paid with the names of the content.
+        Count(Math.Max(0, scope.Outer.Count - 1));
         foreach (var resources in scope.Outer)
         {
             _pending.Enqueue(() => Take(scope, resources, category, name));
@@ -364,7 +398,7 @@ internal sealed class UsedResources(PdfObjectStore store, PdfObjectTable target,
         State(scope, store.Get<PdfDictionary>(drawing, "ExtGState"), []);
         if (IsContent(drawing))
         {
-            Link(scope, ContentOf((PdfStream)drawing));
+            Follow(scope, (PdfStream)drawing);
         }
     }
 
@@ -379,7 +413,7 @@ internal sealed class UsedResources(PdfObjectStore store, PdfObjectTable target,
     {
         if (store.Get(store.Get<PdfDictionary>(state, "SMask"), "G") is PdfStream group)
         {
-            Link(scope, ContentOf(group));
+            Follow(scope, group);
         }
 
         if (store.Get(state, "Font") is PdfArray { Count: > 0 } set && store.Resolve(set[0]) is PdfDictionary font && IsType3(font))
@@ -396,7 +430,11 @@ internal sealed class UsedResources(PdfObjectStore store, PdfObjectTable target,
             return;
         }
 
-        Count(1);
+        if (!KnownSpaces.Contains(name))
+        {
+            Count(1);
+        }
+
         Use(scope, "ColorSpace", name, []);
         if (found is not null && found != scope.Own)
         {
@@ -462,7 +500,7 @@ internal sealed class UsedResources(PdfObjectStore store, PdfObjectTable target,
             written.Set(name, copy(value));
             if (store.Resolve(value) is PdfStream procedure)
             {
-                Link(font.Scope, ContentOf(procedure));
+                Follow(font.Scope, procedure);
             }
         }
     }

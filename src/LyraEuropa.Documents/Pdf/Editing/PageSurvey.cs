@@ -25,6 +25,7 @@ internal sealed class PageSurvey
     public PageSurvey(PdfDocument document)
     {
         Store = document.Store;
+        Uses = new ContentUses(Store);
         var catalog = Store.Catalog;
         _structureRoot = Store.Get<PdfDictionary>(catalog, "StructTreeRoot");
         _document.Add(catalog);
@@ -37,6 +38,9 @@ internal sealed class PageSurvey
 
     /// <summary>The objects of the document.</summary>
     public PdfObjectStore Store { get; }
+
+    /// <summary>What the contents of the document use.</summary>
+    public ContentUses Uses { get; }
 
     /// <summary>How many parents were read to tell the elements of the structure tree: each is read once.</summary>
     internal int StructureSteps { get; private set; }
@@ -131,6 +135,9 @@ internal sealed class PageSelection(PageSurvey survey, IReadOnlyCollection<PdfPa
 
     /// <summary>The objects of the document.</summary>
     public PdfObjectStore Store => survey.Store;
+
+    /// <summary>What the contents of the document use.</summary>
+    public ContentUses Uses => survey.Uses;
 
     /// <summary>Whether a page is copied with this entry.</summary>
     public static bool Carries(string pageEntry) => PageEntries.Contains(pageEntry);
