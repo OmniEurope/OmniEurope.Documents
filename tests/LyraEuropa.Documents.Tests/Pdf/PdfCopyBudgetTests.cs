@@ -75,6 +75,10 @@ public sealed class PdfCopyBudgetTests
             .. Enumerable.Repeat("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] >>", Pages),
             $"<< /Title ({new string('a', n)}) >>",
         ])).Replace("/Root 1 0 R", "/Root 1 0 R /Info 53 0 R", StringComparison.Ordinal))),
+        ["operands too many"] = n => Drawing(Many("", n, "0 ", "n")),
+        ["notes a list repeats"] = n => Document(_ => "/VP 53 0 R /Annots [54 0 R]", null, Many("[", n, "54 0 R ", "]"), Widget),
+        ["fonts a form may be written with"] = n => Document(_ => "/Contents 54 0 R /Resources << /XObject << /X 55 0 R >> /Font 53 0 R >>", null, Many("<< ", n / 10, "/K# << /Subtype /Type3 /CharProcs << >> >> ", ">>"),
+            RawPdf.Stream("", RawPdf.Ascii(Many("", n / 10, "/K# 9 Tf <00> Tj ", "/X Do"))), RawPdf.Stream(Form, RawPdf.Ascii("<01> Tj"))),
         ["bytes of a program that is a text"] = n => Fonts("/CharProcs << /K0 53 0 R >> /Encoding << /Differences [97 /K0] >> /FontDescriptor << /FontFile 54 0 R >>", RawPdf.Stream("", new byte[n])),
         ["objects of a new file"] = n => Document(_ => "/VP 53 0 R", null, [$"[{string.Concat(Enumerable.Range(54, n).Select(i => $"{i} 0 R "))}]", .. Enumerable.Repeat("0", n)]),
         ["bytes of a program fonts share"] = n => Fonts("/CharProcs << /K0 53 0 R >> /Encoding << /Differences [97 /K0] >> /FontDescriptor 54 0 R", "<< /Type /FontDescriptor /FontFile 55 0 R >>", RawPdf.Stream("/Filter [/Fl /Fl]", Flate([.. Flate(RawPdf.Ascii("0 ")), .. new byte[n]]))),
@@ -154,6 +158,9 @@ public sealed class PdfCopyBudgetTests
     [InlineData("letters of a drawing of a font", 1.5625)]
     [InlineData("letters of the title", 6.25)]
     [InlineData("objects of a new file", 463.625)]
+    [InlineData("operands too many", 2.6875)]
+    [InlineData("notes a list repeats", 57.375)]
+    [InlineData("fonts a form may be written with", 76.6614)]
     [InlineData("bytes of a program that is a text", 19.5312)]
     [InlineData("bytes of a program fonts share", 6.2566)]
     public void All_that_is_gone_through_costs(string shape, double expected)
@@ -235,6 +242,32 @@ public sealed class PdfCopyBudgetTests
 
         Assert.Throws<InvalidDataException>(() => objects.Read(stream, out _));
         Assert.True(budget.IsExceeded);
+    }
+
+    // A small stream may unpack to a hundred megabytes: no more of it is made than the call may still read.
+    [Fact]
+    public void No_more_is_decoded_than_what_is_left()
+    {
+        var budget = new CopyBudget();
+        var objects = Counted(budget, "/Filter /FlateDecode", Flate(new byte[50_000_000]), out var stream);
+        budget.Read(budget.BytesLeft - 200_000);
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Throws<InvalidDataException>(() => objects.Read(stream, out _));
+
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 5_000_000);
+    }
+
+    // Each page gives the form other resources to look its names up in; what they lead to is kept until the file is written.
+    [Theory]
+    [InlineData(39_000, true)]
+    [InlineData(42_000, false)]
+    public void The_names_looked_up_in_the_resources_of_others_are_limited_for_each_file(int names, bool isCopied)
+    {
+        var document = Document(i => $"/Contents 53 0 R /Resources << /XObject << /X 54 0 R /U {i} >> >>", null, RawPdf.Stream("", RawPdf.Ascii("/X Do")), RawPdf.Stream(Form, RawPdf.Ascii(Many("", names, "/K# Do ", ""))));
+
+        Assert.Equal(isCopied, Record.Exception(() => PdfEditor.SplitWithin(document, Pages, new CopyBudget())) is not InvalidDataException);
+        Assert.Equal(Pages, PdfEditor.SplitWithin(document, 1, new CopyBudget()).Count);
     }
 
     [Fact]
