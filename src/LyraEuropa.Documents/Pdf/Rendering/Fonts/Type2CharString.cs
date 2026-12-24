@@ -16,13 +16,10 @@ internal sealed class Type2CharString(byte[] data, List<(int Start, int End)> gl
 
     // Far more than any letter takes; subroutines that call others again and again would go on for ever.
     private const int MostSteps = 1_000_000;
-    private readonly List<GlyphCommand> _commands = [];
+    private readonly GlyphPen _pen = new();
     private readonly List<double> _stack = [];
-    private double _x;
-    private double _y;
     private int _stems;
     private bool _widthDone;
-    private bool _open;
     private bool _ended;
     private int _steps;
 
@@ -42,15 +39,15 @@ internal sealed class Type2CharString(byte[] data, List<(int Start, int End)> gl
             End();
         }
 
-        Close();
+        _pen.Close();
         if (IsUnfinished)
         {
             // Part of a letter would pass for another one: it draws nothing.
-            _commands.Clear();
+            _pen.Commands.Clear();
             Parts = null;
         }
 
-        return _commands;
+        return _pen.Commands;
     }
 
     private void Execute(int start, int end, int depth)
@@ -131,20 +128,20 @@ internal sealed class Type2CharString(byte[] data, List<(int Start, int End)> gl
         {
             case 21:
                 Width(2);
-                MoveTo(Arg(0), Arg(1));
+                _pen.Move(Arg(0), Arg(1));
                 break;
             case 22:
                 Width(1);
-                MoveTo(Arg(0), 0);
+                _pen.Move(Arg(0), 0);
                 break;
             case 4:
                 Width(1);
-                MoveTo(0, Arg(0));
+                _pen.Move(0, Arg(0));
                 break;
             case 5:
                 for (var i = 0; i + 1 < _stack.Count; i += 2)
                 {
-                    LineTo(_stack[i], _stack[i + 1]);
+                    _pen.Line(_stack[i], _stack[i + 1]);
                 }
 
                 break;
@@ -156,12 +153,12 @@ internal sealed class Type2CharString(byte[] data, List<(int Start, int End)> gl
                 break;
             case 24:
                 Curves(0, _stack.Count - 2);
-                LineTo(_stack[^2], _stack[^1]);
+                _pen.Line(_stack[^2], _stack[^1]);
                 break;
             case 25:
                 for (var i = 0; i + 1 < _stack.Count - 6; i += 2)
                 {
-                    LineTo(_stack[i], _stack[i + 1]);
+                    _pen.Line(_stack[i], _stack[i + 1]);
                 }
 
                 Curves(_stack.Count - 6, _stack.Count);
@@ -183,16 +180,16 @@ internal sealed class Type2CharString(byte[] data, List<(int Start, int End)> gl
         switch (op)
         {
             case 35 when s.Count >= 12:
-                Curve(s[0], s[1], s[2], s[3], s[4], s[5]);
-                Curve(s[6], s[7], s[8], s[9], s[10], s[11]);
+                _pen.Curve(s[0], s[1], s[2], s[3], s[4], s[5]);
+                _pen.Curve(s[6], s[7], s[8], s[9], s[10], s[11]);
                 break;
             case 34 when s.Count >= 7:
-                Curve(s[0], 0, s[1], s[2], s[3], 0);
-                Curve(s[4], 0, s[5], -s[2], s[6], 0);
+                _pen.Curve(s[0], 0, s[1], s[2], s[3], 0);
+                _pen.Curve(s[4], 0, s[5], -s[2], s[6], 0);
                 break;
             case 36 when s.Count >= 9:
-                Curve(s[0], s[1], s[2], s[3], s[4], 0);
-                Curve(s[5], 0, s[6], s[7], s[8], -(s[1] + s[3] + s[7]));
+                _pen.Curve(s[0], s[1], s[2], s[3], s[4], 0);
+                _pen.Curve(s[5], 0, s[6], s[7], s[8], -(s[1] + s[3] + s[7]));
                 break;
             case 37 when s.Count >= 11:
                 Flex1(s);
@@ -207,14 +204,14 @@ internal sealed class Type2CharString(byte[] data, List<(int Start, int End)> gl
     {
         var dx = s[0] + s[2] + s[4] + s[6] + s[8];
         var dy = s[1] + s[3] + s[5] + s[7] + s[9];
-        Curve(s[0], s[1], s[2], s[3], s[4], s[5]);
+        _pen.Curve(s[0], s[1], s[2], s[3], s[4], s[5]);
         if (Math.Abs(dx) > Math.Abs(dy))
         {
-            Curve(s[6], s[7], s[8], s[9], s[10], -dy);
+            _pen.Curve(s[6], s[7], s[8], s[9], s[10], -dy);
         }
         else
         {
-            Curve(s[6], s[7], s[8], s[9], -dx, s[10]);
+            _pen.Curve(s[6], s[7], s[8], s[9], -dx, s[10]);
         }
     }
 
@@ -260,7 +257,7 @@ internal sealed class Type2CharString(byte[] data, List<(int Start, int End)> gl
         var horizontal = horizontalFirst;
         foreach (var value in _stack)
         {
-            LineTo(horizontal ? value : 0, horizontal ? 0 : value);
+            _pen.Line(horizontal ? value : 0, horizontal ? 0 : value);
             horizontal = !horizontal;
         }
     }
@@ -269,7 +266,7 @@ internal sealed class Type2CharString(byte[] data, List<(int Start, int End)> gl
     {
         for (var i = from; i + 6 <= to; i += 6)
         {
-            Curve(_stack[i], _stack[i + 1], _stack[i + 2], _stack[i + 3], _stack[i + 4], _stack[i + 5]);
+            _pen.Curve(_stack[i], _stack[i + 1], _stack[i + 2], _stack[i + 3], _stack[i + 4], _stack[i + 5]);
         }
     }
 
@@ -288,11 +285,11 @@ internal sealed class Type2CharString(byte[] data, List<(int Start, int End)> gl
         {
             if (vertical)
             {
-                Curve(cross, _stack[i], _stack[i + 1], _stack[i + 2], 0, _stack[i + 3]);
+                _pen.Curve(cross, _stack[i], _stack[i + 1], _stack[i + 2], 0, _stack[i + 3]);
             }
             else
             {
-                Curve(_stack[i], cross, _stack[i + 1], _stack[i + 2], _stack[i + 3], 0);
+                _pen.Curve(_stack[i], cross, _stack[i + 1], _stack[i + 2], _stack[i + 3], 0);
             }
 
             cross = 0;
@@ -308,47 +305,14 @@ internal sealed class Type2CharString(byte[] data, List<(int Start, int End)> gl
             var last = i + 4 == _stack.Count - 1 ? _stack[^1] : 0;
             if (vertical)
             {
-                Curve(0, _stack[i], _stack[i + 1], _stack[i + 2], _stack[i + 3], last);
+                _pen.Curve(0, _stack[i], _stack[i + 1], _stack[i + 2], _stack[i + 3], last);
             }
             else
             {
-                Curve(_stack[i], 0, _stack[i + 1], _stack[i + 2], last, _stack[i + 3]);
+                _pen.Curve(_stack[i], 0, _stack[i + 1], _stack[i + 2], last, _stack[i + 3]);
             }
 
             vertical = !vertical;
-        }
-    }
-
-    private void MoveTo(double dx, double dy)
-    {
-        Close();
-        _x += dx;
-        _y += dy;
-        _commands.Add(new GlyphCommand('M', _x, _y));
-        _open = true;
-    }
-
-    private void LineTo(double dx, double dy)
-    {
-        _x += dx;
-        _y += dy;
-        _commands.Add(new GlyphCommand('L', _x, _y));
-    }
-
-    private void Curve(double dx1, double dy1, double dx2, double dy2, double dx3, double dy3)
-    {
-        var (x1, y1) = (_x + dx1, _y + dy1);
-        var (x2, y2) = (x1 + dx2, y1 + dy2);
-        (_x, _y) = (x2 + dx3, y2 + dy3);
-        _commands.Add(new GlyphCommand('C', x1, y1, x2, y2, _x, _y));
-    }
-
-    private void Close()
-    {
-        if (_open)
-        {
-            _commands.Add(new GlyphCommand('Z'));
-            _open = false;
         }
     }
 }

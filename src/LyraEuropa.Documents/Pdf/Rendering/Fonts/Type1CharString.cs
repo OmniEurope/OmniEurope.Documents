@@ -8,21 +8,16 @@ namespace LyraEuropa.Documents.Pdf.Rendering.Fonts;
 /// subroutines, flex (other subroutines 0 to 2), hint replacement (3), and accented characters (seac) built
 /// from two glyphs of the standard encoding.
 /// </summary>
-internal sealed class Type1CharString(IReadOnlyList<byte[]> subrs, IReadOnlyDictionary<string, byte[]> charStrings)
+internal sealed class Type1CharString(IReadOnlyList<byte[]> subrs, IReadOnlyDictionary<string, byte[]> charStrings, double offsetX = 0, double offsetY = 0)
 {
     private const int MaxDepth = 10;
 
     // Far more than any letter takes, those it is made of included; subroutines that call others again and again would go on for ever.
     private const int MostSteps = 1_000_000;
-    private readonly List<GlyphCommand> _commands = [];
+    private readonly GlyphPen _pen = new(offsetX, offsetY);
     private readonly List<double> _stack = [];
     private readonly Stack<double> _results = new();
     private List<(double X, double Y)>? _flex;
-    private double _x;
-    private double _y;
-    private double _offsetX;
-    private double _offsetY;
-    private bool _open;
     private bool _ended;
     private int _steps;
 
@@ -32,14 +27,14 @@ internal sealed class Type1CharString(IReadOnlyList<byte[]> subrs, IReadOnlyDict
     public List<GlyphCommand> Run(byte[] program)
     {
         Execute(program, 0);
-        Close();
+        _pen.Close();
         if (IsUnfinished)
         {
             // Part of a letter would pass for another one: it draws nothing.
-            _commands.Clear();
+            _pen.Commands.Clear();
         }
 
-        return _commands;
+        return _pen.Commands;
     }
 
     private void Execute(byte[] program, int depth)
@@ -86,7 +81,7 @@ internal sealed class Type1CharString(IReadOnlyList<byte[]> subrs, IReadOnlyDict
         switch (op)
         {
             case 13:
-                (_x, _y) = (Arg(0), 0);
+                _pen.Position = (Arg(0), 0);
                 break;
             case 21:
                 Move(Arg(0), Arg(1));
@@ -98,25 +93,25 @@ internal sealed class Type1CharString(IReadOnlyList<byte[]> subrs, IReadOnlyDict
                 Move(0, Arg(0));
                 break;
             case 5:
-                Line(Arg(0), Arg(1));
+                _pen.Line(Arg(0), Arg(1));
                 break;
             case 6:
-                Line(Arg(0), 0);
+                _pen.Line(Arg(0), 0);
                 break;
             case 7:
-                Line(0, Arg(0));
+                _pen.Line(0, Arg(0));
                 break;
             case 8:
-                Curve(Arg(0), Arg(1), Arg(2), Arg(3), Arg(4), Arg(5));
+                _pen.Curve(Arg(0), Arg(1), Arg(2), Arg(3), Arg(4), Arg(5));
                 break;
             case 30:
-                Curve(0, Arg(0), Arg(1), Arg(2), Arg(3), 0);
+                _pen.Curve(0, Arg(0), Arg(1), Arg(2), Arg(3), 0);
                 break;
             case 31:
-                Curve(Arg(0), 0, Arg(1), Arg(2), 0, Arg(3));
+                _pen.Curve(Arg(0), 0, Arg(1), Arg(2), 0, Arg(3));
                 break;
             case 9:
-                Close();
+                _pen.Close();
                 break;
             case 10:
                 CallSubr(depth);
@@ -134,7 +129,7 @@ internal sealed class Type1CharString(IReadOnlyList<byte[]> subrs, IReadOnlyDict
         switch (op)
         {
             case 7:
-                (_x, _y) = (Arg(0), Arg(1));
+                _pen.Position = (Arg(0), Arg(1));
                 break;
             case 6:
                 Accented(depth);
@@ -151,7 +146,7 @@ internal sealed class Type1CharString(IReadOnlyList<byte[]> subrs, IReadOnlyDict
                 _stack.Add(_results.Count > 0 ? _results.Pop() : 0);
                 return;
             case 33:
-                (_x, _y) = (Arg(0) + _offsetX, Arg(1) + _offsetY);
+                _pen.Position = (Arg(0) + offsetX, Arg(1) + offsetY);
                 break;
         }
 
@@ -192,12 +187,12 @@ internal sealed class Type1CharString(IReadOnlyList<byte[]> subrs, IReadOnlyDict
                 _flex = [];
                 break;
             case 0 when _flex is { Count: >= 7 } points:
-                _commands.Add(new GlyphCommand('C', points[1].X, points[1].Y, points[2].X, points[2].Y, points[3].X, points[3].Y));
-                _commands.Add(new GlyphCommand('C', points[4].X, points[4].Y, points[5].X, points[5].Y, points[6].X, points[6].Y));
-                (_x, _y) = (points[6].X - _offsetX, points[6].Y - _offsetY);
+                _pen.Commands.Add(new GlyphCommand('C', points[1].X, points[1].Y, points[2].X, points[2].Y, points[3].X, points[3].Y));
+                _pen.Commands.Add(new GlyphCommand('C', points[4].X, points[4].Y, points[5].X, points[5].Y, points[6].X, points[6].Y));
+                _pen.Position = (points[6].X - offsetX, points[6].Y - offsetY);
                 _flex = null;
-                _results.Push(_y);
-                _results.Push(_x);
+                _results.Push(_pen.Position.Y);
+                _results.Push(_pen.Position.X);
                 return;
             case 3:
                 _results.Push(3);
@@ -222,7 +217,7 @@ internal sealed class Type1CharString(IReadOnlyList<byte[]> subrs, IReadOnlyDict
         _stack.Clear();
         var baseName = StandardName(baseCode);
         var accentName = StandardName(accentCode);
-        Close();
+        _pen.Close();
         if (baseName is not null && charStrings.TryGetValue(baseName, out var baseProgram))
         {
             Part(baseProgram, 0, 0, depth);
@@ -238,11 +233,11 @@ internal sealed class Type1CharString(IReadOnlyList<byte[]> subrs, IReadOnlyDict
 
     private void Part(byte[] program, double dx, double dy, int depth)
     {
-        var part = new Type1CharString(subrs, charStrings) { _offsetX = dx, _offsetY = dy, _steps = _steps };
+        var part = new Type1CharString(subrs, charStrings, dx, dy) { _steps = _steps };
         part.Execute(program, depth + 1);
         _steps = part._steps;
-        part.Close();
-        _commands.AddRange(part._commands);
+        part._pen.Close();
+        _pen.Commands.AddRange(part._pen.Commands);
     }
 
     private string? StandardName(int code)
@@ -255,40 +250,13 @@ internal sealed class Type1CharString(IReadOnlyList<byte[]> subrs, IReadOnlyDict
 
     private void Move(double dx, double dy)
     {
-        _x += dx;
-        _y += dy;
-        if (_flex is not null)
+        if (_flex is null)
         {
-            _flex.Add((_x + _offsetX, _y + _offsetY));
+            _pen.Move(dx, dy);
             return;
         }
 
-        Close();
-        _commands.Add(new GlyphCommand('M', _x + _offsetX, _y + _offsetY));
-        _open = true;
-    }
-
-    private void Line(double dx, double dy)
-    {
-        _x += dx;
-        _y += dy;
-        _commands.Add(new GlyphCommand('L', _x + _offsetX, _y + _offsetY));
-    }
-
-    private void Curve(double dx1, double dy1, double dx2, double dy2, double dx3, double dy3)
-    {
-        var (x1, y1) = (_x + dx1, _y + dy1);
-        var (x2, y2) = (x1 + dx2, y1 + dy2);
-        (_x, _y) = (x2 + dx3, y2 + dy3);
-        _commands.Add(new GlyphCommand('C', x1 + _offsetX, y1 + _offsetY, x2 + _offsetX, y2 + _offsetY, _x + _offsetX, _y + _offsetY));
-    }
-
-    private void Close()
-    {
-        if (_open)
-        {
-            _commands.Add(new GlyphCommand('Z'));
-            _open = false;
-        }
+        _pen.Skip(dx, dy);
+        _flex.Add(_pen.Drawn);
     }
 }
