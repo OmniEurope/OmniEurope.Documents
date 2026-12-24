@@ -67,12 +67,15 @@ public static class PdfEditor
     // One file for each list of pages, all within one budget.
     private static List<byte[]> Extract(PdfDocument document, List<List<PdfPage>> parts, CopyBudget? budget = null)
     {
-        var repeated = parts.Sum(pages => pages.Count - pages.Distinct().Count());
-        budget ??= CopyBudget.For(parts.Sum(p => p.Count), document.PageCount, document.Store.FileLength, repeated);
-        budget.Repeat(repeated);
+        static int Repeated(List<PdfPage> pages) => pages.Count - pages.Distinct().Count();
+        budget ??= CopyBudget.For(parts.Sum(p => p.Count), document.PageCount, document.Store.FileLength, parts.Sum(Repeated));
         var survey = new PageSurvey(document, budget);
         using var buffer = new MemoryStream();
-        return parts.ConvertAll(pages => Build(pages.ConvertAll(p => (p, (int?)null)), document, selection: new PageSelection(survey, pages), buffer: buffer, budget: budget));
+        return parts.ConvertAll(pages =>
+        {
+            budget.Repeat(Repeated(pages));
+            return Build(pages.ConvertAll(p => (p, (int?)null)), document, selection: new PageSelection(survey, pages), buffer: buffer, budget: budget);
+        });
     }
 
     /// <summary>A new PDF with the pages of a range expression such as <c>1-3,5,8-</c>.</summary>
@@ -100,7 +103,9 @@ public static class PdfEditor
 
     /// <summary>One PDF per range expression (<c>"1-2", "3-"</c>).</summary>
     /// <exception cref="InvalidDataException">The parts take more lookups, steps or bytes than <see cref="Split"/> allows; ranges
-    /// that overlap are allowed as many more steps, and bytes for each byte of the document, as they go through it.</exception>
+    /// that overlap are allowed as many more steps, and bytes for each byte of the document, as they go through it. Or a range asks for
+    /// the same pages several times (<c>"1-,1-"</c>), and the objects copied again for it take more than 384 MiB of memory: this limit is that of
+    /// <see cref="ExtractPages(PdfDocument, IEnumerable{int})"/>, for each part and not for all together, as they are made one after the other.</exception>
     public static IReadOnlyList<byte[]> SplitByRanges(PdfDocument document, params IEnumerable<string> ranges)
     {
         ArgumentNullException.ThrowIfNull(document);

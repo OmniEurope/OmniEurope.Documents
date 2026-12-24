@@ -280,6 +280,74 @@ public sealed class PdfPageRepeatTests
         Assert.Contains("opened again for each copy", refused.Message, StringComparison.Ordinal);
     }
 
+    // The files of a call are made one after the other, and nothing of the copies is kept once theirs is written.
+    [Fact]
+    public void What_is_copied_again_may_hold_as_much_memory_in_each_file()
+    {
+        const int repeated = 200_000;
+        Assert.InRange(3L * repeated * CopyBudget.HeldPerRepeat, CopyBudget.MaxHeld + 1, long.MaxValue);
+        var budget = new CopyBudget();
+        for (var file = 0; file < 3; file++)
+        {
+            budget.Repeat(repeated);
+            Assert.Equal((long)repeated * CopyBudget.HeldPerRepeat, budget.Held);
+            budget.Finish(1);
+            Assert.Equal(0, budget.Held);
+        }
+
+        Assert.Equal(3L * repeated * CopyBudget.StepsPerRepeat, budget.Spent);
+        budget.IsRepeating = true;
+        budget.Hold(CopyBudget.MaxHeld);
+        Assert.Throws<InvalidDataException>(() => budget.Hold(1));
+    }
+
+    // A page that leads to an array of empty dictionaries, seventeen megabytes once copied: twice in each of thirty files it takes no more
+    // memory than twice in one, while thirty times in one of three files is too many.
+    [Fact]
+    public void Files_that_each_have_a_page_twice_are_not_counted_together()
+    {
+        var document = PdfDocument.Open(RawPdf.Objects("<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /VP 4 0 R >>",
+            $"[{string.Concat(Enumerable.Repeat("<<>>", 200_000))}]"));
+
+        var files = PdfEditor.SplitByRanges(document, Enumerable.Repeat("1,1", 30));
+        var refused = Assert.Throws<InvalidDataException>(() => PdfEditor.SplitByRanges(document, "1,1", string.Join(',', Enumerable.Repeat("1", 30)), "1"));
+
+        Assert.Equal(30, files.Count);
+        Assert.All(files, file => Assert.Equal(files[0], file));
+        Assert.Equal(2, PdfDocument.Open(files[0]).PageCount);
+        Assert.Contains(Asked, refused.Message, StringComparison.Ordinal);
+    }
+
+    // The widgets of the page, listed again and again by their field: the list made for each copy is not remembered for the next files.
+    [Fact]
+    public void Nothing_made_for_a_copy_is_remembered_with_the_document()
+    {
+        var document = PdfDocument.Open(RawPdf.Objects("<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Annots [5 0 R] >>", $"<< /T (a) /FT /Tx /Kids [{string.Concat(Enumerable.Repeat("5 0 R ", 200))}] >>",
+            "<< /Type /Annot /Subtype /Widget /Rect [0 0 9 9] /Parent 4 0 R >>"));
+        var page = document.GetPage(1);
+        var survey = new PageSurvey(document);
+        var selection = new PageSelection(survey, [page]);
+        var table = new LyraEuropa.Documents.Pdf.Writing.PdfObjectTable();
+        var tree = table.Reserve();
+        var first = new PdfObjectCopier(table);
+        first.Limit(selection);
+        var number = (page.Store, page.Reference!.Number);
+        var numbers = new Dictionary<(PdfObjectStore, int), PdfReference> { [number] = first.CopyPage(page, tree, new HashSet<int> { number.Number }) };
+
+        for (var i = 0; i < 5; i++)
+        {
+            var again = new PdfObjectCopier(table);
+            again.Limit(selection);
+            again.Repeat(page, number, numbers, first, selection.Objects);
+            again.CopyPage(page, tree, new HashSet<int> { number.Number });
+            Assert.Single(again.CopyOwnFields());
+        }
+
+        Assert.Equal(1, survey.LongArrays);
+        Assert.Equal(6, table.Objects.Count(o => o.Value is PdfDictionary d && d["Kids"] is PdfArray { Count: 200 }));
+    }
+
     // On a platform of 64 bits: an object and its list, then the places the list has, and beyond sixteen entries where each one is.
     [Fact]
     public void A_copied_array_or_dictionary_is_counted_with_the_memory_it_takes()

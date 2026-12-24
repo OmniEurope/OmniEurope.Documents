@@ -52,7 +52,7 @@ internal sealed class PdfFontDecoder
     private readonly Dictionary<int, string> _builtIn = [];
     private readonly bool _isEmbedded;
     private readonly bool _isKnownMap;
-    private readonly Lazy<int> _spaces;
+    private readonly Lazy<long> _spaces;
     private readonly Lazy<(double X0, double Y0, double X1, double Y1)?>? _glyphBounds;
 
     public PdfFontDecoder(PdfObjectStore store, PdfDictionary font)
@@ -61,7 +61,7 @@ internal sealed class PdfFontDecoder
         var subtype = store.Get(font, "Subtype") is PdfName s ? s.Value : "Type1";
         BaseFont = store.Get(font, "BaseFont") is PdfName b ? b.Value : subtype;
         IsComposite = subtype == "Type0";
-        _spaces = new Lazy<int>(() => _toUnicode?.Texts.Count(t => t == " ") ?? 0);
+        _spaces = new Lazy<long>(() => _toUnicode?.Spaces ?? 0);
         _toUnicode = Map(store, store.Get(font, "ToUnicode"));
         if (IsComposite)
         {

@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: EUPL-1.2
-using System.Text;
 using LyraEuropa.Documents.Pdf.Objects;
 using LyraEuropa.Documents.Pdf.Reading;
 
@@ -13,7 +12,7 @@ namespace LyraEuropa.Documents.Pdf.Text;
 internal sealed class PdfCMap
 {
     private readonly List<(int Length, uint Low, uint High)> _codeSpaces = [];
-    private readonly Dictionary<uint, (string Text, int Length)> _unicode = [];
+    private readonly CodeTexts _unicode = new();
     private readonly List<CidRange> _cidRanges = [];
     private readonly List<CidRange> _undefinedRanges = [];
     private bool _isIdentity;
@@ -67,6 +66,7 @@ internal sealed class PdfCMap
             }
         }
 
+        cmap._unicode.Settle();
         return cmap;
     }
 
@@ -89,12 +89,18 @@ internal sealed class PdfCMap
     }
 
     /// <summary>Every text a code is mapped to.</summary>
-    public IEnumerable<string> Texts => _unicode.Values.Select(u => u.Text);
+    public IEnumerable<string> Texts => _unicode.All;
 
-    public string? ToUnicode(uint code) => _unicode.TryGetValue(code, out var entry) ? entry.Text : null;
+    /// <summary>The texts of more than one character codes are mapped to. A map of a few kilobytes can have billions of them.</summary>
+    public IEnumerable<string> Words => _unicode.Words;
+
+    /// <summary>How many codes are mapped to a space.</summary>
+    public long Spaces => _unicode.Spaces;
+
+    public string? ToUnicode(uint code) => _unicode.Of(code);
 
     /// <summary>How many bytes the map writes a code with where it gives its text, 0 when it does not.</summary>
-    public int TextCodeLength(uint code) => _unicode.TryGetValue(code, out var entry) ? entry.Length : 0;
+    public int TextCodeLength(uint code) => _unicode.LengthOf(code);
 
     /// <summary>The glyph identifier of a code, the code itself when the map gives none.</summary>
     public int ToCid(uint code, int length = 0) => MappedCid(code, length) ?? (int)code;
@@ -141,11 +147,7 @@ internal sealed class PdfCMap
         _codeSpaces.InsertRange(0, parent._codeSpaces);
         _cidRanges.InsertRange(0, parent._cidRanges);
         _undefinedRanges.InsertRange(0, parent._undefinedRanges);
-        foreach (var (code, entry) in parent._unicode)
-        {
-            _unicode.TryAdd(code, entry);
-        }
-
+        _unicode.Complete(parent._unicode);
         (_isIdentity, IsVertical, Base) = (_isIdentity || parent._isIdentity, IsVertical || parent.IsVertical, parent.Base);
     }
 
@@ -210,7 +212,7 @@ internal sealed class PdfCMap
                 }, 2);
                 break;
             case "beginbfchar":
-                ReadPairs(lexer, "endbfchar", (source, target, _) => _unicode[Code(source)] = (Utf16(target), source.Length), 2);
+                ReadPairs(lexer, "endbfchar", (source, target, _) => _unicode.Add(Code(source), 1, target, source.Length), 2);
                 break;
             case "beginbfrange":
                 ReadRanges(lexer);
@@ -300,12 +302,10 @@ internal sealed class PdfCMap
             {
                 ReadRangeArray(lexer, from, count, lowBytes.Length);
             }
-            else if (Bytes(target) is { Length: > 0 } start)
+            else if (count > 0 && Bytes(target) is { Length: > 0 } start)
             {
-                for (uint i = 0; i < count; i++)
-                {
-                    _unicode[from + i] = (Utf16(Increment(start, i)), lowBytes.Length);
-                }
+                // <low> <high> <start>: the destination plus the place of the code in the range.
+                _unicode.Add(from, count, start, lowBytes.Length);
             }
         }
     }
@@ -323,23 +323,9 @@ internal sealed class PdfCMap
 
             if (Bytes(item) is { } text && i < count)
             {
-                _unicode[from + i] = (Utf16(text), length);
+                _unicode.Add(from + i, 1, text, length);
             }
         }
-    }
-
-    // <low> <high> <start>: the destination bytes plus the code's offset in the range, carried big-endian.
-    private static byte[] Increment(byte[] start, uint add)
-    {
-        var value = (byte[])start.Clone();
-        for (var k = value.Length - 1; k >= 0 && add > 0; k--)
-        {
-            var sum = value[k] + (add & 0xFF);
-            value[k] = (byte)sum;
-            add = (add >> 8) + (sum >> 8);
-        }
-
-        return value;
     }
 
     private static byte[]? Bytes(PdfToken token) => token.Value is PdfString s ? s.Bytes : null;
@@ -354,9 +340,6 @@ internal sealed class PdfCMap
 
         return code;
     }
-
-    private static string Utf16(byte[] bytes) =>
-        bytes.Length == 1 ? ((char)bytes[0]).ToString() : Encoding.BigEndianUnicode.GetString(bytes, 0, bytes.Length & ~1);
 
     private static PdfCMap CreateIdentity()
     {

@@ -328,15 +328,24 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
             }
 
             _objects?.Budget.Write(key.Length);
-            destination.Set(key, Limited(store, source, key) ?? Copy(store, OwnKids(source, key) ?? value, pages, depth + 1));
+            destination.Set(key, Limited(store, source, key) ?? OwnKids(store, source, key, pages, depth + 1) ?? Copy(store, value, pages, depth + 1));
         }
     }
 
     // A page copied once more has its own copy of the fields it shows, with its widgets alone: those of the other pages have theirs.
-    private PdfArray? OwnKids(PdfDictionary source, string key) =>
-        key == "Kids" && _ownNotes is not null && _selection is { } selection && selection.IsAttached(source) && selection.Objects.Get<PdfArray>(source, key) is { } kids
-            ? new PdfArray(selection.ItemsAmong(kids, _ownNotes))
-            : null;
+    // The list of these is made for this copy alone: it is not read as those of the document, which are remembered for the next files.
+    private PdfArray? OwnKids(PdfObjectStore store, PdfDictionary source, string key, ISet<int>? pages, int depth)
+    {
+        if (key != "Kids" || _ownNotes is null || _selection is not { } selection || !selection.IsAttached(source) || selection.Objects.Get<PdfArray>(source, key) is not { } kids)
+        {
+            return null;
+        }
+
+        var own = new PdfArray(selection.ItemsAmong(kids, _ownNotes));
+        var copy = new PdfArray(selection.Objects.Items(own).Where(item => !Purged(store, item)).Select(item => Copy(store, item, pages, depth + 1)));
+        selection.Objects.Budget.HoldArray(copy.Count);
+        return copy;
+    }
 
     // The resources of a content or of a field, and the drawings of a font, take only what is used, once it is known.
     private PdfReference? Limited(PdfObjectStore store, PdfDictionary source, string key) => key switch

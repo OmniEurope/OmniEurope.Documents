@@ -13,7 +13,8 @@ namespace LyraEuropa.Documents.Pdf.Editing;
 /// The size of the new files is limited beside the work (<see cref="MaxOutput"/>), as they are all held in memory until the call
 /// returns: an image that thousands of pages share takes little work to copy, but is whole in the file of each of them.
 /// A page asked for again in one file is copied again, and all its copies are held until that file is written: they allow no more work nor bytes,
-/// and the memory their objects take has a limit of its own, whatever the size of the document (<see cref="MaxHeld"/>).
+/// and the memory their objects take has a limit of its own, whatever the size of the document (<see cref="MaxHeld"/>). The files of a
+/// call are made one after the other, and nothing of these copies is kept once theirs is written: this limit is for each file.
 /// </summary>
 /// <param name="passes">How many times the pages asked for go through the document: the caller, not the document, asks for more
 /// than one.</param>
@@ -41,7 +42,7 @@ internal sealed class CopyBudget(int passes = 1, long fileLength = 0)
     /// <summary>How many bytes more of new files each byte of the document allows, each time its pages are asked for.</summary>
     public const int OutputPerByte = 4;
 
-    /// <summary>How many bytes of memory the objects copied for pages asked for again may take together. It does not grow with the
+    /// <summary>How many bytes of memory the objects copied for pages asked for again in one file may take together. It does not grow with the
     /// document: a small one may hold an array of hundreds of thousands of empty dictionaries, each written with five bytes and held
     /// with eighty.</summary>
     public const long MaxHeld = 384L << 20;
@@ -73,7 +74,8 @@ internal sealed class CopyBudget(int passes = 1, long fileLength = 0)
     private long _written;
     private long _copied;
 
-    // What was counted for pages asked for again, of the work and of the bytes copied, and the memory their objects take.
+    // What was counted for pages asked for again, of the work and of the bytes copied, and the memory their objects take in the file
+    // being made.
     private long _spentAgain;
     private long _copiedAgain;
     private long _held;
@@ -90,7 +92,7 @@ internal sealed class CopyBudget(int passes = 1, long fileLength = 0)
     /// <summary>The bytes of strings and streams copied for the next file.</summary>
     public long Copied => _copied;
 
-    /// <summary>The bytes of memory taken by the objects copied for pages asked for again.</summary>
+    /// <summary>The bytes of memory taken by the objects copied for pages asked for again in the file being made.</summary>
     public long Held => _held;
 
     /// <summary>Whether the call did more than it may: it must then end, whatever was being read.</summary>
@@ -105,7 +107,7 @@ internal sealed class CopyBudget(int passes = 1, long fileLength = 0)
     public static CopyBudget For(int asked, int pages, long fileLength = 0, int repeated = 0) =>
         new(Math.Max(1, (int)Math.Ceiling((asked - repeated) / (double)Math.Max(1, pages))), fileLength);
 
-    /// <summary>Counts the pages asked for again in the same file, before any is copied.</summary>
+    /// <summary>Counts the pages asked for again in the file about to be made, before any is copied.</summary>
     /// <exception cref="InvalidDataException">There are too many of them.</exception>
     public void Repeat(int pages)
     {
@@ -169,12 +171,13 @@ internal sealed class CopyBudget(int passes = 1, long fileLength = 0)
     /// <exception cref="InvalidDataException">The files of the call are too large together.</exception>
     public void Check(long length) => CheckOutput(length);
 
-    /// <summary>Counts a new file, once written, by its size: what was copied for it is part of it.</summary>
+    /// <summary>Counts a new file, once written, by its size: what was copied for it is part of it, and no longer held.</summary>
     /// <exception cref="InvalidDataException">The files of the call are too large together.</exception>
     public void Finish(long length)
     {
         _written += length;
         _copied = 0;
+        _held = 0;
         CheckOutput(0);
     }
 

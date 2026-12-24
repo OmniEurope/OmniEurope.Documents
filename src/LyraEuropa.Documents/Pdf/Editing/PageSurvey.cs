@@ -54,6 +54,9 @@ internal sealed class PageSurvey
     /// <summary>How many parents were read to tell the elements of the structure tree: each is read once.</summary>
     internal int StructureSteps { get; private set; }
 
+    /// <summary>How many long arrays are remembered with the notes they hold: arrays of the document only, however many files are made.</summary>
+    internal int LongArrays => _noteItems.Count;
+
     /// <summary>Whether an object is a page, or belongs to the document rather than to a page.</summary>
     public bool IsOfDocument(PdfObject value) => _document.Contains(value) || (value is PdfDictionary dictionary && (IsNamed(dictionary, "Catalog") || IsStructure(dictionary)));
 

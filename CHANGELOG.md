@@ -39,8 +39,9 @@ Notable changes to this project are documented here, following the Keep a Change
   (`PdfEditor.Split(document, 10)`), or copy some of its pages at a time (`PdfEditor.ExtractPages`, `SplitByRanges`) and save each result before the next call. The message says so, or, when
   most of the size comes from a page asked for several times in one file, to ask for it fewer times or to open the document again for each copy.
 - What pages asked for several times in one file (`1-,1-`) copy again may take 384 MiB of memory, whatever the size of the document (`InvalidDataException` beyond): the steps
-  allowed grow with it, and a document of 1 MB asked for twice could end in `OutOfMemoryException`.
-- `PdfEditor.Merge` given the same document several times limits in the same way the work of what it copies again and the size of the new file (`InvalidDataException` beyond). Without such a repetition
+  allowed grow with it, and a document of 1 MB asked for twice could end in `OutOfMemoryException`. This limit is for each new file: `PdfEditor.SplitByRanges` makes its files one
+  after the other, and nothing of these copies is kept once a file is written.
+- `PdfEditor.Merge` given the same document several times limits in the same way the work and the memory (384 MiB) of what it copies again, and the size of the new file (`InvalidDataException` beyond). Without such a repetition
   it has no limit, as before: opened again for each copy, a document is another one, and what its pages share is written once for each. The message says so, and the README gives an example.
 - One new file is also limited to two million lookups of the names of contents in the resources of others (`InvalidDataException` beyond). It takes thousands of pages, each with
   resources of its own, that draw the same contents naming hundreds of resources: 20,000 pages that show the 200 drawings of a Type 3 font without `/Resources`, all naming one image of
@@ -58,6 +59,9 @@ Notable changes to this project are documented here, following the Keep a Change
 - A page extracted twice, with a link to another page, no longer adds hidden copies of that other page: both copies of the link lead to the page extracted.
 - Reading the letters of a font whose `ToUnicode` map has a range that ends at the last code of four bytes never ended and took all the memory. Such a range is
   now read as any other, and one whose ends are inverted maps nothing.
+- Reading the letters of a font took memory for every code of the ranges of its `ToUnicode` map: a file of 3 KB whose map has 400 ranges of 65,536 codes ended in
+  `OutOfMemoryException`. A range now takes the memory of one line, whatever the number of its codes. The words that the maps kept by `PdfRedactor` give to codes are searched
+  for the text removed up to eight million letters in a document; beyond, the pages are reported with the gap `RedactUncheckedContent`.
 - An inline image without a filter whose data holds the letters `EI` between spaces was cut there, and what followed it on the page could be misread. Its data now has the length its size
   gives, when `EI` follows it.
 
