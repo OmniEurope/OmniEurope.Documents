@@ -293,26 +293,27 @@ internal sealed class PdfCMap
                 continue;
             }
 
-            var from = Code(lowBytes);
-            var to = Math.Min(Code(highBytes), from + 0xFFFF);
+            // How many codes, not the last one: the code after 0xFFFFFFFF is 0. A range whose ends are inverted has none.
+            var (from, to) = (Code(lowBytes), Code(highBytes));
+            var count = to < from ? 0 : Math.Min(to - from, 0xFFFF) + 1;
             if (target.Kind == PdfTokenKind.ArrayStart)
             {
-                ReadRangeArray(lexer, from, to, lowBytes.Length);
+                ReadRangeArray(lexer, from, count, lowBytes.Length);
             }
             else if (Bytes(target) is { Length: > 0 } start)
             {
-                for (var code = from; code <= to; code++)
+                for (uint i = 0; i < count; i++)
                 {
-                    _unicode[code] = (Utf16(Increment(start, code - from)), lowBytes.Length);
+                    _unicode[from + i] = (Utf16(Increment(start, i)), lowBytes.Length);
                 }
             }
         }
     }
 
     // <low> <high> [<text> <text> ...]: one destination string per code.
-    private void ReadRangeArray(PdfLexer lexer, uint from, uint to, int length)
+    private void ReadRangeArray(PdfLexer lexer, uint from, uint count, int length)
     {
-        for (var code = from; ; code++)
+        for (uint i = 0; ; i++)
         {
             var item = lexer.Next();
             if (item.Kind is PdfTokenKind.ArrayEnd or PdfTokenKind.End)
@@ -320,9 +321,9 @@ internal sealed class PdfCMap
                 return;
             }
 
-            if (Bytes(item) is { } text && code <= to)
+            if (Bytes(item) is { } text && i < count)
             {
-                _unicode[code] = (Utf16(text), length);
+                _unicode[from + i] = (Utf16(text), length);
             }
         }
     }

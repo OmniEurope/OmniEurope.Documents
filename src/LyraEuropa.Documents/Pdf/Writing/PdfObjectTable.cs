@@ -54,15 +54,16 @@ internal sealed class PdfObjectTable(int firstNumber = 1)
     }
 
     /// <summary>The file, as <see cref="Write"/> writes it, made in <paramref name="buffer"/>, which holds nothing worth keeping: a
-    /// call that makes thousands of files gives the same one for all of them.</summary>
-    public byte[] ToArray(MemoryStream buffer, PdfReference root, PdfReference? info, PdfEncryptor? encryptor = null)
+    /// call that makes thousands of files gives the same one for all of them. <paramref name="whenWritten"/> is told the length of
+    /// the file after each object; it may throw to stop.</summary>
+    public byte[] ToArray(MemoryStream buffer, PdfReference root, PdfReference? info, PdfEncryptor? encryptor = null, Action<long>? whenWritten = null)
     {
         buffer.SetLength(0);
-        WriteBody(buffer, root, info, "1.7", encryptor);
+        WriteBody(buffer, root, info, "1.7", encryptor, whenWritten);
         return buffer.ToArray();
     }
 
-    private void WriteBody(MemoryStream body, PdfReference root, PdfReference? info, string version, PdfEncryptor? encryptor)
+    private void WriteBody(MemoryStream body, PdfReference root, PdfReference? info, string version, PdfEncryptor? encryptor, Action<long>? whenWritten = null)
     {
         var encrypt = encryptor is null ? null : Add(encryptor.Dictionary);
         version = encryptor is null ? version : "2.0";
@@ -76,6 +77,7 @@ internal sealed class PdfObjectTable(int firstNumber = 1)
             var value = _objects[i] ?? PdfNull.Instance;
             PdfSerializer.Write(encryptor is null || encrypt!.Number == firstNumber + i ? value : encryptor.Encrypt(value), body);
             PdfSerializer.Ascii(body, "\nendobj\n");
+            whenWritten?.Invoke(body.Position);
         }
 
         var id = DocumentCrypto.Sha256(body.GetBuffer().AsSpan(0, (int)body.Length))[..16];

@@ -105,6 +105,67 @@ public sealed class PdfPageRepeatTests
     private static IEnumerable<int> PdfFields(PdfObjectStore store, PdfArray fields) => fields.Items.Cast<PdfReference>().SelectMany(reference =>
         store.Get<PdfArray>((PdfDictionary)store.Resolve(reference)!, "Kids") is { } kids ? PdfFields(store, kids) : [reference.Number]);
 
+    // A button of page 1 resets a field and a tree of fields of page 2, then hides a widget of this tree.
+    private static PdfDocument Acting() => PdfDocument.Open(RawPdf.Objects(
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R 6 0 R 8 0 R] /CO [6 0 R] /SigFlags 3 >> >>",
+        "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 1 9] /Annots [5 0 R] >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 2 9] /Annots [6 0 R 7 0 R] >>",
+        "<< /Type /Annot /Subtype /Widget /Rect [0 0 9 9] /FT /Btn /T (reset) /A << /S /ResetForm /Fields [6 0 R 8 0 R] /Next << /S /Hide /T 7 0 R >> >> >>",
+        "<< /Type /Annot /Subtype /Widget /Rect [0 0 9 9] /FT /Tx /T (a) >>",
+        "<< /Type /Annot /Subtype /Widget /Rect [0 0 9 9] /FT /Tx /T (b) /Parent 8 0 R >>",
+        "<< /T (tree) /Kids [7 0 R] >>"));
+
+    [Theory]
+    [InlineData(1, 2, 1, 2)]
+    [InlineData(1, 1, 2)]
+    [InlineData(1, 2, 1)]
+    [InlineData(2, 1, 1)]
+    [InlineData(2, 2, 1, 1, 1)]
+    public void The_actions_of_every_copy_name_the_fields_of_the_first_copy_of_the_other_pages(params int[] asked)
+    {
+        var result = PdfDocument.Open(PdfEditor.ExtractPages(Acting(), asked));
+
+        var store = result.Store;
+        List<int> Notes(PdfPage page) => store.Get<PdfArray>(page.Dictionary, "Annots")!.Items.Cast<PdfReference>().Select(n => n.Number).ToList();
+        PdfDictionary Entries(int number) => (PdfDictionary)store.Resolve(new PdfReference(number, 0))!;
+        var form = store.Get<PdfDictionary>(store.Catalog, "AcroForm")!;
+        var fields = store.Get<PdfArray>(form, "Fields")!.Items.Cast<PdfReference>().Select(f => f.Number).ToList();
+        var shown = Notes(result.Pages.First(p => p.MediaBox.Width > 1.5));
+        int[] expected = [shown[0], ((PdfReference)Entries(shown[1])["Parent"]!).Number, shown[1]];
+
+        Assert.All(result.Pages.Where(p => p.MediaBox.Width < 1.5), page =>
+        {
+            var action = store.Get<PdfDictionary>(Entries(Assert.Single(Notes(page))), "A")!;
+            Assert.Equal(expected, store.Get<PdfArray>(action, "Fields")!.Items.Append(store.Get<PdfDictionary>(action, "Next")!["T"]!).Select(f => ((PdfReference)f).Number));
+        });
+        Assert.Subset(fields.ToHashSet(), expected[..2].ToHashSet());
+        Assert.Equal(asked.Sum(n => n == 1 ? 1 : 3), store.ObjectNumbers.Count(n => store.Resolve(new PdfReference(n, 0)) is PdfDictionary d && d.ContainsKey("T") && !d.ContainsKey("S")));
+        Assert.Equal((false, false), (form.ContainsKey("CO"), form.ContainsKey("SigFlags")));
+    }
+
+    // Without a form too, and when the other page comes later.
+    [Theory]
+    [InlineData(1, 1, 2)]
+    [InlineData(2, 1, 1)]
+    public void The_replies_of_every_copy_lead_to_the_note_of_the_first_copy_of_the_other_page(params int[] asked)
+    {
+        var result = PdfDocument.Open(PdfEditor.ExtractPages(PdfDocument.Open(RawPdf.Objects(
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 1 9] /Annots [5 0 R] >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 2 9] /Annots [6 0 R] >>",
+            "<< /Type /Annot /Subtype /Text /Rect [0 0 9 9] /IRT 6 0 R >>",
+            "<< /Type /Annot /Subtype /Text /Rect [0 0 9 9] /Contents (first) >>")), asked));
+
+        var store = result.Store;
+        PdfReference Note(PdfPage page) => (PdfReference)Assert.Single(store.Get<PdfArray>(page.Dictionary, "Annots")!.Items);
+        var first = Note(result.Pages.Single(p => p.MediaBox.Width > 1.5));
+        Assert.Equal("first", store.Get<PdfString>((PdfDictionary)store.Resolve(first)!, "Contents")!.ToText());
+        Assert.All(result.Pages.Where(p => p.MediaBox.Width < 1.5), page => Assert.Equal(first, ((PdfDictionary)store.Resolve(Note(page))!)["IRT"]));
+        Assert.Equal(3, store.ObjectNumbers.Count(n => store.Resolve(new PdfReference(n, 0)) is PdfDictionary d && d["Subtype"] is PdfName { Value: "Text" }));
+    }
+
     private static PdfDocument Many(int pages, string page = "") => PdfDocument.Open(RawPdf.Objects(
     [
         "<< /Type /Catalog /Pages 2 0 R >>",
@@ -198,5 +259,51 @@ public sealed class PdfPageRepeatTests
         var budget = new CopyBudget();
         budget.Repeat(100);
         Assert.Equal(100 * CopyBudget.StepsPerRepeat, budget.Spent);
+        Assert.Equal(100 * CopyBudget.HeldPerRepeat, budget.Held);
+    }
+
+    // The work allowed grows with the document, not the memory its copies take.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1_000_000)]
+    [InlineData(1_000_000_000)]
+    public void What_is_copied_again_may_hold_as_much_memory_whatever_the_size_of_the_document(long fileLength)
+    {
+        var budget = CopyBudget.For(20, 10, fileLength, 10);
+        budget.Hold(CopyBudget.MaxHeld + 1);
+        budget.IsRepeating = true;
+        budget.Hold(CopyBudget.MaxHeld);
+
+        var refused = Assert.Throws<InvalidDataException>(() => budget.Hold(1));
+
+        Assert.Contains(Asked, refused.Message, StringComparison.Ordinal);
+        Assert.Contains("opened again for each copy", refused.Message, StringComparison.Ordinal);
+    }
+
+    // On a platform of 64 bits: an object and its list, then the places the list has, and beyond sixteen entries where each one is.
+    [Fact]
+    public void A_copied_array_or_dictionary_is_counted_with_the_memory_it_takes()
+    {
+        static long Held(Action<CopyBudget> hold)
+        {
+            var budget = new CopyBudget { IsRepeating = true };
+            hold(budget);
+            return budget.Held;
+        }
+
+        Assert.Equal([56, 56 + 24 + 32, 56 + 24 + 64], new[] { 0, 1, 5 }.Select(n => Held(b => b.HoldArray(n))));
+        Assert.Equal([72, 72 + 24 + 64, 72 + 24 + 256, 72 + 24 + 512 + 80 + (17 * 56)], new[] { 0, 1, 16, 17 }.Select(n => Held(b => b.HoldDictionary(n))));
+        Assert.Equal(CopyBudget.HeldPerObject, Held(b => b.AddObject(isFree: true)));
+    }
+
+    // What takes more in the file than when it is copied: the letters of a name written as numbers.
+    [Fact]
+    public void A_file_is_measured_while_it_is_written()
+    {
+        var budget = new CopyBudget();
+        budget.Finish(CopyBudget.MaxOutput - 100);
+        budget.Check(100);
+
+        Assert.Contains("MiB together", Assert.Throws<InvalidDataException>(() => budget.Check(101)).Message, StringComparison.Ordinal);
     }
 }

@@ -38,6 +38,28 @@ public sealed class PdfCMapTests
         Assert.Equal("E", cmap.ToUnicode(5));
     }
 
+    // The code after the last one is 0: a range that ends there once went round for ever, and its first codes were lost or given to others.
+    [Theory]
+    [InlineData("<FFFF0000> <FFFFFFFF> <0041>", 0xFFFF0000, 0x10000)]
+    [InlineData("<00000000> <FFFFFFFF> <0041>", 0x00000000, 0x10000)]
+    [InlineData("<FFFFFFFE> <FFFFFFFF> <0041>", 0xFFFFFFFE, 2)]
+    [InlineData("<FFFFFFFF> <FFFFFFFF> <0041>", 0xFFFFFFFF, 1)]
+    [InlineData("<FFFFFFFE> <FFFFFFFF> [<0041> <0042> <0043> <0044>]", 0xFFFFFFFE, 2)]
+    [InlineData("<0012> <0010> <0041>", 0, 0)]
+    [InlineData("<0012> <0010> [<0041> <0042> <0043>]", 0, 0)]
+    [InlineData("<FFFFFFFF> <00000000> <0041>", 0, 0)]
+    public async Task A_range_maps_its_codes_and_no_other(string range, uint first, int count)
+    {
+        var data = Encoding.ASCII.GetBytes($"2 beginbfrange {range} <30000000> <30000000> <0058> endbfrange");
+
+        var cmap = await Task.Run(() => PdfCMap.Parse(data), TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+
+        Assert.Equal(count + 1, cmap.Texts.Count());
+        Assert.Equal("X", cmap.ToUnicode(0x30000000));
+        Assert.Equal(Enumerable.Range(0, Math.Min(count, 4)).Select(i => ((char)('A' + i)).ToString()), Enumerable.Range(0, Math.Min(count, 4)).Select(i => cmap.ToUnicode(first + (uint)i)));
+        Assert.Equal(count > 0, cmap.ToUnicode(first + (uint)Math.Max(0, count - 1)) is not null);
+    }
+
     [Theory]
     [InlineData("1 begincodespacerange <> <> endcodespacerange", 1)]
     [InlineData("2 begincodespacerange <> <> <0000> <FFFF> endcodespacerange", 2)]

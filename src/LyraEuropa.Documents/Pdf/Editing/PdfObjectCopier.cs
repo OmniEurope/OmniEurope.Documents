@@ -28,10 +28,11 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
     private CountedObjects? _objects;
 
     // Set for a page asked for again: the numbers of all the pages asked for, which all such copiers read, the one that is not to be
-    // read there, and what belongs to its notes.
+    // read there, what belongs to its notes, and the copier of the first copies.
     private IReadOnlyDictionary<(PdfObjectStore, int), PdfReference>? _pages;
     private (PdfObjectStore, int) _repeated;
     private HashSet<PdfObject>? _ownNotes;
+    private PdfObjectCopier? _first;
 
     /// <summary>Limits the pages copied from now on to what <paramref name="selection"/>, of their document, lets them carry.</summary>
     public void Limit(PageSelection selection)
@@ -42,11 +43,12 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
     }
 
     /// <summary>Makes this copier that of <paramref name="page"/>, copied once more: what leads to another page leads to the one
-    /// <paramref name="pages"/> gives, and what leads to the page itself, <paramref name="number"/> there, to the new copy. The work
-    /// is counted by <paramref name="objects"/>.</summary>
-    public void Repeat(PdfPage page, (PdfObjectStore, int) number, IReadOnlyDictionary<(PdfObjectStore, int), PdfReference> pages, CountedObjects objects)
+    /// <paramref name="pages"/> gives, and what leads to the page itself, <paramref name="number"/> there, to the new copy; what leads
+    /// to a note or a field of other pages only leads to the copy <paramref name="first"/> makes of it. The work is counted by
+    /// <paramref name="objects"/>.</summary>
+    public void Repeat(PdfPage page, (PdfObjectStore, int) number, IReadOnlyDictionary<(PdfObjectStore, int), PdfReference> pages, PdfObjectCopier first, CountedObjects objects)
     {
-        (_repeated, _pages, _objects) = (number, pages, objects);
+        (_repeated, _pages, _first, _objects) = (number, pages, first, objects);
         _ownNotes = _selection?.AttachedTo(page);
     }
 
@@ -80,7 +82,9 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
         var store = page.Store;
         var reference = page.Reference is { } r ? Map(store, r) : target.Reserve();
         var copy = new PdfDictionary();
-        foreach (var (key, value) in Entries(entries ?? page.Dictionary))
+        var carried = Entries(entries ?? page.Dictionary);
+        _objects?.Budget.HoldDictionary(carried.Count);
+        foreach (var (key, value) in carried)
         {
             if (IsCarried(key) && !Omitted(store, page.Dictionary, key, value))
             {
@@ -124,7 +128,8 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
     }
 
     /// <summary>The form of the pages copied: the fields they show, whose widgets some viewers draw only from a form, and what
-    /// is needed to write in them. Null when they show none.</summary>
+    /// is needed to write in them. The order its values are calculated in (CO) and what it says of its signatures (SigFlags) are not
+    /// kept. Null when they show none.</summary>
     public PdfDictionary? CopyForm()
     {
         if (_selection is not { } selection || selection.Form is not { } source)
@@ -160,6 +165,9 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
         Drain();
         return kept;
     }
+
+    /// <summary>Copies what the pages copied once more lead to, of the notes and fields of the first copies.</summary>
+    public void CopyPending() => Drain();
 
     private List<PdfObject> CopyFields()
     {
@@ -236,7 +244,9 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
                 CopyEntries(store, dictionary, dictionaryCopy, pages, depth);
                 return dictionaryCopy;
             case PdfArray array:
-                return new PdfArray((_selection?.ItemsOf(array) ?? _objects?.Items(array) ?? array.Items).Where(item => !Purged(store, item)).Select(item => Copy(store, item, pages, depth + 1)));
+                var arrayCopy = new PdfArray((_selection?.ItemsOf(array) ?? _objects?.Items(array) ?? array.Items).Where(item => !Purged(store, item)).Select(item => Copy(store, item, pages, depth + 1)));
+                _objects?.Budget.HoldArray(arrayCopy.Count);
+                return arrayCopy;
             case PdfString text:
                 _objects?.Budget.Write(text.Bytes.LongLength);
                 return text;
@@ -279,6 +289,12 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
             return PdfNull.Instance;
         }
 
+        // A copy of its own would be a field no page shows, outside the form: an action would change nothing.
+        if (_ownNotes is not null && _selection?.IsAttached(resolved) == true && !_ownNotes.Contains(resolved))
+        {
+            return _first!.CopyReference(store, reference, pages, depth);
+        }
+
         if (_replacements.TryGetValue(resolved, out var replacement))
         {
             return _copied[(store, reference.Number)] = Replaced(store, resolved, replacement, pages);
@@ -297,7 +313,9 @@ internal sealed class PdfObjectCopier(PdfObjectTable target, Func<PdfObjectStore
 
     private void CopyEntries(PdfObjectStore store, PdfDictionary source, PdfDictionary destination, ISet<int>? pages, int depth)
     {
-        foreach (var (key, value) in Entries(source))
+        var entries = Entries(source);
+        _objects?.Budget.HoldDictionary(entries.Count);
+        foreach (var (key, value) in entries)
         {
             if (Omitted(store, source, key, value))
             {

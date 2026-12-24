@@ -269,6 +269,36 @@ public sealed class PageCopyScaleTests
         Assert.InRange(allocated, 0, times * pages * each);
     }
 
+    // About a megabyte whose pages lead to one array of empty dictionaries: each copy of a page has the array again. The work allowed
+    // grows with the document, and these copies once took all the memory.
+    [Theory]
+    [InlineData(150, 200_000, true)]
+    [InlineData(150, 300_000, false)]
+    public void Pages_that_share_an_array_of_empty_dictionaries_are_not_copied_again_without_end(int pages, int items, bool isMerged)
+    {
+        const long most = 1L << 30;
+        var source = PdfDocument.Open(Shared(pages, "0 g", "/VP 4 0 R", $"[{string.Concat(Enumerable.Repeat("<<>>", items))}]"));
+        Assert.Equal(pages, PdfDocument.Open(PdfEditor.Merge(source)).PageCount);
+        Assert.Equal(pages, PdfDocument.Open(PdfEditor.ExtractPages(source, "1-")).PageCount);
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var refused = Assert.Throws<InvalidDataException>(() => isMerged ? PdfEditor.Merge(source, source) : PdfEditor.ExtractPages(source, "1-,1-"));
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Contains("asked for too many times", refused.Message, StringComparison.Ordinal);
+        Assert.InRange(allocated, 0, most);
+    }
+
+    // The bytes of the name are six times as many in the file: counted only when copied, two gigabytes of it were written.
+    [Fact]
+    public void A_page_asked_for_again_with_a_name_that_is_longer_once_written_is_refused()
+    {
+        var name = new string('\u00e9', 1_000_000);
+        var source = PdfDocument.Open(Shared(1, "0 g", "/VP 4 0 R", $"[/{name}]"));
+
+        Assert.Contains("MiB together", Assert.Throws<InvalidDataException>(() => PdfEditor.ExtractPages(source, Enumerable.Repeat(1, 450))).Message, StringComparison.Ordinal);
+    }
+
     // A document of pages that share the content 3; the objects given start at 4.
     private static byte[] Shared(int pages, string content, string page, params object[] objects) => RawPdf.Objects(
     [
